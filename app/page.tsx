@@ -61,7 +61,7 @@ import {
 } from '../lib/satellite';
 import { MODEL_CATALOG, getModelById } from '../lib/model-registry';
 import { parsePal, type PalTable } from '../lib/pal';
-import { DEFAULT_ALERT_SETTINGS, loadAlertSettings, saveAlertSettings, applyAlertSettingsToAlert, shouldSpeakAlert, formatAlertSpeech, type AlertSettings } from '../lib/alerts/settings';
+import { DEFAULT_ALERT_SETTINGS, loadAlertSettings, saveAlertSettings, applyAlertSettingsToAlert, type AlertSettings } from '../lib/alerts/settings';
 
 type RadarProduct =
   | 'ref'
@@ -123,6 +123,59 @@ const FORCASTER_WORKSPACE_KEY = 'mesovortex_forecaster_workspace_v1';
 const DEFAULT_MESONET_NETWORK = 'ISUSM';
 const DEFAULT_AWOS_NETWORK = 'IA_ASOS';
 const PANE_MODES: PaneMode[] = ['Radar', 'Satellite', 'Composite', 'Models'];
+
+/** Menu grouped by task instead of one flat 13-item list. */
+const MENU_GROUPS: Array<{ label: string; items: Array<{ id: string; label: string }> }> = [
+  {
+    label: 'Workspaces',
+    items: [
+      { id: 'Weather', label: 'View status' },
+      { id: 'Models', label: 'Model data' },
+      { id: 'Satellite', label: 'Satellite data' },
+      { id: 'Tropics', label: 'Tropical cyclones' },
+      { id: 'Discussions', label: 'SPC discussions' },
+    ],
+  },
+  {
+    label: 'Alerts & reports',
+    items: [
+      { id: 'Alerts', label: 'Alerts' },
+      { id: 'Spotters', label: 'Spotter network' },
+      { id: 'Reports', label: 'Storm reports' },
+    ],
+  },
+  {
+    label: 'Observations',
+    items: [
+      { id: 'Surface', label: 'Surface observations' },
+      { id: 'METAR', label: 'METAR observations' },
+      { id: 'ASOS', label: 'ASOS stations' },
+      { id: 'Lightning', label: 'GLM lightning' },
+    ],
+  },
+  {
+    label: 'Data & settings',
+    items: [{ id: 'Settings', label: 'Settings' }],
+  },
+];
+
+/** Friendly panel titles; never show a raw state key in the header. */
+const PANEL_LABELS: Record<string, string> = {
+  Weather: 'View status',
+  Surface: 'Surface observations',
+  METAR: 'METAR observations',
+  ASOS: 'ASOS stations',
+  Alerts: 'Alerts',
+  Spotters: 'Spotter network',
+  Reports: 'Storm reports',
+  Models: 'Model data',
+  Satellite: 'Satellite data',
+  Tropics: 'Tropical cyclones',
+  Discussions: 'SPC discussions',
+  Lightning: 'GLM lightning',
+  DataSources: 'Data sources',
+  Settings: 'Settings',
+};
 
 type UserPrefs = {
   projectionMode: 'mercator' | 'globe';
@@ -321,8 +374,6 @@ export default function MesoVortexWorkstation() {
   const [colorTable, setColorTable] = useState(initialPrefs.colorTable);
   const [velocityUnit, setVelocityUnit] = useState<'mph' | 'knots' | 'kmh'>('mph');
   const [warningPopup, setWarningPopup] = useState(true);
-  const [warningVoiceEnabled, setWarningVoiceEnabled] = useState(false);
-  const [warningVoicePack, setWarningVoicePack] = useState<'default' | 'short'>('default');
   const [importedPal, setImportedPal] = useState<PalTable | null>(null);
   const [importedPalStatus, setImportedPalStatus] = useState<string>('');
 
@@ -385,7 +436,6 @@ export default function MesoVortexWorkstation() {
   const [exportStatus, setExportStatus] = useState('');
   const [tripleMode, setTripleMode] = useState(false);
   const [thirdPane, setThirdPane] = useState<PaneMode>('Composite');
-  const spokenBannerIdRef = useRef<string | null>(null);
 
   const [alertsOpen, setAlertsOpen] = useState(initialPrefs.alertsOpen);
   const [alertSettingsOpen, setAlertSettingsOpen] = useState(false);
@@ -499,6 +549,19 @@ export default function MesoVortexWorkstation() {
     try { window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspacePanels)); } catch {}
   }, [workspacePanels]);
 
+  // One predictable escape path: close the menu first, then the open side panel.
+  // A modal (Alert Settings) owns Escape while it is open.
+  useEffect(() => {
+    if (!menuOpen && !openPanel) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (menuOpen) setMenuOpen(false);
+      else if (!alertSettingsOpen) setOpenPanel(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [menuOpen, openPanel, alertSettingsOpen]);
+
   useEffect(() => {
     try { window.localStorage.setItem(FORCASTER_WORKSPACE_KEY, forecasterWorkspace ? '1' : '0'); } catch {}
   }, [forecasterWorkspace]);
@@ -563,30 +626,6 @@ export default function MesoVortexWorkstation() {
     settings: alertSettings,
     bannerVisible: warningPopup && alertSettings.warningDisplayBehavior !== 'sidebar-only',
   });
-
-  useEffect(() => {
-    if (!alertBanner) return;
-    const speakEnabled = alertSettings.speech.enabled || warningVoiceEnabled;
-    if (!speakEnabled) return;
-    if (spokenBannerIdRef.current === alertBanner.id) return;
-    if (!shouldSpeakAlert(alertBanner.event, alertBanner.category, { ...alertSettings, speech: { ...alertSettings.speech, enabled: true } }) && !(warningVoiceEnabled && !alertSettings.speech.enabled)) return;
-    // If using legacy toggle only, allow warning categories as before; prefer alertSettings rules.
-    const allow = alertSettings.speech.enabled
-      ? shouldSpeakAlert(alertBanner.event, alertBanner.category, alertSettings)
-      : warningVoiceEnabled;
-    if (!allow) return;
-    spokenBannerIdRef.current = alertBanner.id;
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const text = alertSettings.speech.enabled
-      ? formatAlertSpeech(alertBanner.event, alertBanner.areaDesc, alertBanner.senderName)
-      : (warningVoicePack === 'short' ? `${alertBanner.event}.` : `The National Weather Service has issued a ${alertBanner.event}${alertBanner.areaDesc ? ` for ${alertBanner.areaDesc}` : ''}.`);
-    try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.rate = 1; u.pitch = 1;
-      window.speechSynthesis.speak(u);
-    } catch {}
-  }, [alertBanner, warningVoiceEnabled, warningVoicePack, alertSettings]);
 
   const currentSite =
     RADAR_SITES.find((s) => s.id === radarSite) || RADAR_SITES[0];
@@ -1438,7 +1477,6 @@ export default function MesoVortexWorkstation() {
                     // between single-site and national product domains.
                     if (modeTab === 'Composite') {
                       setProduct('comp_ref');
-                      setCompositeOptionsExpanded(true);
                     }
                     if (modeTab === 'Radar') setProduct('ref');
                     setExpertMode(false);
@@ -1474,21 +1512,36 @@ export default function MesoVortexWorkstation() {
                       onClick={() => setCompositeOptionsExpanded((v) => !v)}
                       className="rounded-full border border-slate-700 bg-[#111827] px-2 py-1.5 text-[11px] text-slate-300 hover:bg-slate-700"
                       aria-expanded={compositeOptionsExpanded}
+                      aria-label="Composite source details"
                     >
-                      {compositeOptionsExpanded ? '▾' : '▸'} Composite options
+                      {compositeOptionsExpanded ? '▾' : '▸'} Source details
                     </button>
                     {compositeOptionsExpanded && (
                       <div className="fixed right-2 top-16 z-50 max-h-[55vh] w-[min(16rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-slate-700 bg-[#0b1220] p-2 text-[11px] shadow-xl">
-                        {COMPOSITE_SOURCES.map((s) => (
-                          <div key={s.id} className="flex items-start gap-2 border-b border-slate-800 py-1.5 last:border-0">
-                            <span className={s.status === 'VERIFIED' ? 'text-emerald-300' : 'text-amber-300'}>{s.status === 'VERIFIED' ? '●' : '○'}</span>
-                            <div className="min-w-0 flex-1">
-                              <div className="font-bold text-slate-200">{s.label}</div>
-                              <div className="text-slate-400">{s.provenance}</div>
-                              <div className="text-slate-500">Refresh: {s.refreshMinutes ?? '—'} min · Latency: {s.latencyMinutes ?? '—'} min · Scope: {s.scope}</div>
-                            </div>
-                          </div>
-                        ))}
+                        <div className="mb-1 px-1 text-[10px] font-black uppercase tracking-wider text-slate-500">Composite sources</div>
+                        {COMPOSITE_SOURCES.map((s) => {
+                          const verified = s.status === 'VERIFIED';
+                          const active = compositeSource === s.id;
+                          return (
+                            <button
+                              key={s.id}
+                              type="button"
+                              disabled={!verified}
+                              onClick={() => setCompositeSource(s.id)}
+                              className={`flex w-full items-start gap-2 rounded border-b border-slate-800 px-1 py-1.5 text-left last:border-0 ${
+                                verified ? 'cursor-pointer hover:bg-slate-800/60' : 'cursor-not-allowed opacity-70'
+                              } ${active ? 'bg-sky-900/30' : ''}`}
+                            >
+                              <span className={verified ? 'text-emerald-300' : 'text-amber-300'}>{active ? '●' : verified ? '○' : '—'}</span>
+                              <div className="min-w-0 flex-1">
+                                <div className={`font-bold ${active ? 'text-sky-200' : 'text-slate-200'}`}>{s.label}</div>
+                                <div className="text-slate-400">{s.provenance}</div>
+                                <div className="text-slate-500">Refresh: {s.refreshMinutes ?? '—'} min · Latency: {s.latencyMinutes ?? '—'} min · Scope: {s.scope}</div>
+                                <div className={verified ? 'text-slate-500' : 'text-amber-300'}>{verified ? (active ? 'Selected' : 'Click to select') : 'DATA UNAVAILABLE'}</div>
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -1978,34 +2031,29 @@ export default function MesoVortexWorkstation() {
               <span className="font-black text-sm tracking-wide text-sky-300">MesoVortex</span>
               <button onClick={() => setMenuOpen(false)} className="text-slate-400 hover:text-white">✕</button>
             </div>
-            <div className="space-y-1 text-[13px] font-semibold">
-              {[
-                ['Weather','Weather'],
-                ['Alerts','Alerts'],
-                ['Spotters','Spotters'],
-                ['Reports','Reports'],
-                ['Models','Models'],
-                ['Satellite','Satellite'],
-                ['Tropics','Tropics'],
-                ['Discussions','Discussions'],
-                ['Surface','Surface Observations'],
-                ['METAR','METAR Observations'],
-                ['ASOS','ASOS Stations'],
-                ['Lightning','Lightning'],
-                ['Settings','Settings'],
-              ].map(([id,label]) => (
-                <button key={id} type="button"
-                  onClick={() => {
-                    if (id === 'METAR') setSurfaceSource('metar');
-                    if (id === 'ASOS') setSurfaceSource('asos');
-                    setOpenPanel(id);
-                    setMenuOpen(false);
-                  }}
-                  className={`w-full rounded-lg px-3 py-2 text-left transition ${openPanel===id ? 'bg-sky-900/30 text-sky-300 border border-sky-700' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`}>
-                  {label}
-                </button>
+            <nav aria-label="Workstation panels" className="space-y-3 text-[13px] font-semibold">
+              {MENU_GROUPS.map((group) => (
+                <div key={group.label}>
+                  <div className="mb-1 px-1 text-[10px] font-black uppercase tracking-wider text-slate-500">{group.label}</div>
+                  <div className="space-y-0.5">
+                    {group.items.map(({ id, label }) => (
+                      <button key={id} type="button"
+                        aria-current={openPanel === id ? 'page' : undefined}
+                        onClick={() => {
+                          if (id === 'METAR') setSurfaceSource('metar');
+                          if (id === 'ASOS') setSurfaceSource('asos');
+                          setOpenPanel(id);
+                          setMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left transition ${openPanel===id ? 'bg-sky-900/30 text-sky-300 border border-sky-700' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`}>
+                        <span>{label}</span>
+                        {openPanel === id && <span className="text-[10px] text-sky-400">open</span>}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               ))}
-            </div>
+            </nav>
             <div className="mt-3 border-t border-slate-800 pt-3">
               <div className="mb-1 text-[10px] font-black uppercase tracking-wider text-slate-500">Map</div>
               <div className="flex flex-wrap gap-1">
@@ -2109,7 +2157,10 @@ export default function MesoVortexWorkstation() {
       {openPanel && (
         <div className="absolute right-4 top-20 bottom-24 z-40 w-[22rem] max-h-[72vh] overflow-auto rounded-md border border-slate-700 bg-[#111827] p-4 shadow-lg text-slate-100">
           <div className="flex items-center justify-between gap-2 mb-3">
-            <div className="text-[11px] font-black uppercase tracking-wider text-sky-300">{openPanel}</div>
+            <div className="min-w-0">
+              <div className="truncate text-[11px] font-black uppercase tracking-wider text-sky-300">{PANEL_LABELS[openPanel] ?? openPanel}</div>
+              <div className="text-[10px] text-slate-500">Esc closes this panel</div>
+            </div>
             <button type="button" onClick={() => setOpenPanel(null)} className="rounded-md px-2 py-0.5 text-slate-400 hover:bg-slate-800 hover:text-white" aria-label="Close panel">✕</button>
           </div>
 
@@ -2393,17 +2444,19 @@ export default function MesoVortexWorkstation() {
                 {OVERLAY_MODES.map((mode) => (
                   <div key={mode.id} className="rounded border border-slate-800 p-2">
                     <div className="mb-1 text-[10px] font-bold text-sky-300">{mode.label} mode</div>
-                    <div className="flex flex-wrap gap-x-3 gap-y-1">
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-1">
                       {OVERLAY_MODE_FIELDS[mode.id].map((key) => {
                         const field = OVERLAY_FIELDS.find((item) => item.key === key);
+                        const label = field?.label ?? key;
                         return (
-                          <label key={key} className="flex items-center gap-1 text-[10px]">
+                          <label key={key} title={label} className="flex min-w-0 items-center gap-1 text-[10px]">
                             <input
                               type="checkbox"
+                              className="shrink-0"
                               checked={overlayProfiles[mode.id][key]}
                               onChange={(e) => setOverlayProfiles((prev) => ({ ...prev, [mode.id]: { ...prev[mode.id], [key]: e.target.checked } }))}
                             />
-                            {field?.label ?? key}
+                            <span className="truncate">{label}</span>
                           </label>
                         );
                       })}
@@ -2416,15 +2469,16 @@ export default function MesoVortexWorkstation() {
                   {OVERLAY_MODES.map((mode) => (
                     <div key={mode.id} className="mb-1 rounded border border-slate-800 p-1.5">
                       <div className="text-[10px] font-bold text-slate-300">{mode.label}</div>
-                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                      <div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-1">
                         {WORKSPACE_PANEL_FIELDS.map((field) => (
-                          <label key={field.key} className="flex items-center gap-1 text-[10px]">
+                          <label key={field.key} title={field.label} className="flex min-w-0 items-center gap-1 text-[10px]">
                             <input
                               type="checkbox"
+                              className="shrink-0"
                               checked={workspacePanels[mode.id][field.key]}
                               onChange={(e) => setWorkspacePanels((prev) => ({ ...prev, [mode.id]: { ...prev[mode.id], [field.key]: e.target.checked } }))}
                             />
-                            {field.label}
+                            <span className="truncate">{field.label}</span>
                           </label>
                         ))}
                       </div>
@@ -2459,14 +2513,12 @@ export default function MesoVortexWorkstation() {
               </div>
 
               <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
-                <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Warning Settings</div>
-                                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={warningPopup} onChange={(e)=>setWarningPopup(e.target.checked)} />Show warning popup details</label>
-                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={warningVoiceEnabled} onChange={(e)=>setWarningVoiceEnabled(e.target.checked)} />Voice alerts (browser speech)</label>
-                <div className="flex gap-1">
-                  <button type="button" onClick={()=>setWarningVoicePack('default')} className={`rounded-full px-2 py-1 text-[11px] font-bold ${warningVoicePack==='default'?'bg-cyan-600 text-white':'bg-slate-800 text-slate-200'}`}>Default voice</button>
-                  <button type="button" onClick={()=>setWarningVoicePack('short')} className={`rounded-full px-2 py-1 text-[11px] font-bold ${warningVoicePack==='short'?'bg-cyan-600 text-white':'bg-slate-800 text-slate-200'}`}>Short voice</button>
-                </div>
-                <div className="text-[10px] text-slate-500">Default: "The National Weather Service has issued a..." Custom sound files can be added later; no fake audio assets included.</div>
+                <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Alerts</div>
+                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={warningPopup} onChange={(e)=>setWarningPopup(e.target.checked)} />Show warning banners</label>
+                <button type="button" onClick={()=>setAlertSettingsOpen(true)} className="w-full rounded-lg bg-slate-800 px-3 py-2 text-left text-[11px] font-bold text-slate-200 hover:bg-slate-700">
+                  Open Alert Settings →
+                </button>
+                <div className="text-[10px] text-slate-500">Voice, sounds, colors, per-type overrides, and reminder cadence live in one place: Alert Settings.</div>
               </div>
 
               <div className="rounded-lg border border-slate-800 bg-[#111827] p-2">
@@ -2477,12 +2529,8 @@ export default function MesoVortexWorkstation() {
                 </div>
                 <div className="mt-2"><div className="mb-1 flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-500"><span>3D Pitch/Tilt</span><span>{mapPitch}°</span></div><input type="range" min={0} max={60} step={5} value={mapPitch} onChange={(e)=>setMapPitch(Number(e.target.value))} className="w-full" /></div>
               </div>
-                  <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
-                <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Expert / Multi-View</div>
-                <button type="button" onClick={()=>{ setExpertMode((v)=>!v); setQuadMode(false); }} className={`w-full rounded-lg px-3 py-2 text-xs font-black ${expertMode?'bg-cyan-600 text-white':'bg-slate-800 text-slate-200'}`}>{expertMode?'Disable Expert Mode':'Enable Expert Mode'}</button>
-                <button type="button" onClick={()=>{ setTripleMode((v)=>!v); setExpertMode(true); setQuadMode(false); }} className={`w-full rounded-lg px-3 py-2 text-xs font-black ${tripleMode?'bg-indigo-600 text-white':'bg-slate-800 text-slate-200'}`}>{tripleMode?'Disable Triple View':'Enable Triple View'}</button>
-                <button type="button" onClick={()=>{ setQuadMode((v)=>!v); setExpertMode(false); setTripleMode(false); }} className={`w-full rounded-lg px-3 py-2 text-xs font-black ${quadMode?'bg-violet-600 text-white':'bg-slate-800 text-slate-200'}`}>{quadMode?'Disable Quad View':'Enable Quad View'}</button>
-                <div className="text-[10px] text-slate-500">Dual/Triple use Expert panes with synced camera. Quad uses 4 synced panes. Product comparison is limited to verified available products per pane.</div>
+              <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 text-[10px] text-slate-500">
+                Pane layout (Expert, Triple, Quad) is controlled from the top toolbar so there is only one place to switch it.
               </div>
 
               <ToolboxPanel

@@ -87,6 +87,14 @@ export function AlertSettingsPanel({ settings, onChange, onClose, onPreviewNotif
   const setSpeech = (patch: Partial<AlertSettings['speech']>) => set({ speech: { ...settings.speech, ...patch } });
   const setCustomSounds = (patch: Partial<AlertSettings['customSounds']>) => set({ customSounds: { ...settings.customSounds, ...patch } });
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#050a12] p-4">
       <div className="w-full max-w-3xl max-h-[85vh] overflow-hidden rounded-2xl border border-slate-700 bg-[#0b1220] text-slate-100 shadow-2xl">
@@ -96,8 +104,8 @@ export function AlertSettingsPanel({ settings, onChange, onClose, onPreviewNotif
             <div className="text-[10px] text-slate-500">Integrated alert customization. Stored locally in this browser.</div>
           </div>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => onChange(DEFAULT_ALERT_SETTINGS)} className="rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:bg-slate-800">Reset</button>
-            <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white">✕</button>
+            <button type="button" onClick={() => { if (window.confirm('Reset every alert setting, including colors, voice, and sounds?')) onChange(DEFAULT_ALERT_SETTINGS); }} className="rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:bg-slate-800">Reset all…</button>
+            <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white" aria-label="Close alert settings">✕</button>
           </div>
         </div>
 
@@ -118,25 +126,6 @@ export function AlertSettingsPanel({ settings, onChange, onClose, onPreviewNotif
             <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#111827] px-3 py-2 text-[11px] font-semibold text-slate-200">
               <span>Professional emergency boundary effects (can be disabled)</span>
               <input type="checkbox" checked={settings.emergencyEffects} onChange={(e) => set({ emergencyEffects: e.target.checked })} />
-            </label>
-            <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#111827] px-3 py-2 text-[11px] font-semibold text-slate-200">
-              <span>Voice announcements</span>
-              <input type="checkbox" checked={settings.speech.enabled} onChange={(e) => setSpeech({ enabled: e.target.checked })} />
-            </label>
-            <label className="block rounded-lg border border-slate-800 bg-[#111827] px-3 py-2 text-[11px] font-semibold text-slate-200">
-              <div className="mb-1">Alert voice (default: deep, calm, authoritative)</div>
-              <select
-                value={settings.voiceURI || ''}
-                onChange={(e) => set({ voiceURI: e.target.value || null })}
-                className="w-full rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px]"
-              >
-                <option value="">System default — authoritative profile</option>
-                {voices.map((voice) => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} ({voice.lang})</option>)}
-              </select>
-            </label>
-            <label className="block rounded-lg border border-slate-800 bg-[#111827] px-3 py-2 text-[11px] font-semibold text-slate-200">
-              <div className="flex justify-between"><span>Voice pitch</span><span className="text-slate-400">{settings.voicePitch.toFixed(1)}</span></div>
-              <input type="range" min={0.5} max={1.2} step={0.1} value={settings.voicePitch} onChange={(e) => set({ voicePitch: Number(e.target.value) })} className="mt-2 w-full" aria-label="Alert voice pitch" />
             </label>
             <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-[#111827] px-3 py-2 text-[11px] font-semibold text-slate-200">
               <span>Active Emergency Mode reminders (Tornado Emergency)</span>
@@ -195,15 +184,20 @@ export function AlertSettingsPanel({ settings, onChange, onClose, onPreviewNotif
           </section>
 
           <section className="space-y-2">
-            <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">Legacy map colors (per-product colors in categories above)</div>
-            <ColorRow label="Tornado Warning" value={settings.colors.tornadoWarning} onChange={(v) => setColors({ tornadoWarning: v })} />
-            <ColorRow label="Severe Thunderstorm Warning" value={settings.colors.severeThunderstormWarning} onChange={(v) => setColors({ severeThunderstormWarning: v })} />
-            <ColorRow label="Flash Flood Warning" value={settings.colors.flashFloodWarning} onChange={(v) => setColors({ flashFloodWarning: v })} />
-            <ColorRow label="Severe Weather Statement" value={settings.colors.severeWeatherStatement} onChange={(v) => setColors({ severeWeatherStatement: v })} />
-            <ColorRow label="Tornado Watch" value={settings.colors.tornadoWatch} onChange={(v) => setColors({ tornadoWatch: v })} />
-            <ColorRow label="Severe Thunderstorm Watch" value={settings.colors.severeThunderstormWatch} onChange={(v) => setColors({ severeThunderstormWatch: v })} />
-            <ColorRow label="Advisory Colors" value={settings.colors.advisory} onChange={(v) => setColors({ advisory: v })} />
-            <ColorRow label="Statement Colors" value={settings.colors.statement} onChange={(v) => setColors({ statement: v })} />
+            <details className="rounded-lg border border-slate-800 bg-[#111827] p-2">
+              <summary className="cursor-pointer text-[10px] font-black uppercase tracking-wider text-slate-400">Fallback map colors (advanced)</summary>
+              <div className="mt-2 space-y-1">
+                <ColorRow label="Tornado Warning" value={settings.colors.tornadoWarning} onChange={(v) => setColors({ tornadoWarning: v })} />
+                <ColorRow label="Severe Thunderstorm Warning" value={settings.colors.severeThunderstormWarning} onChange={(v) => setColors({ severeThunderstormWarning: v })} />
+                <ColorRow label="Flash Flood Warning" value={settings.colors.flashFloodWarning} onChange={(v) => setColors({ flashFloodWarning: v })} />
+                <ColorRow label="Severe Weather Statement" value={settings.colors.severeWeatherStatement} onChange={(v) => setColors({ severeWeatherStatement: v })} />
+                <ColorRow label="Tornado Watch" value={settings.colors.tornadoWatch} onChange={(v) => setColors({ tornadoWatch: v })} />
+                <ColorRow label="Severe Thunderstorm Watch" value={settings.colors.severeThunderstormWatch} onChange={(v) => setColors({ severeThunderstormWatch: v })} />
+                <ColorRow label="Advisory Colors" value={settings.colors.advisory} onChange={(v) => setColors({ advisory: v })} />
+                <ColorRow label="Statement Colors" value={settings.colors.statement} onChange={(v) => setColors({ statement: v })} />
+              </div>
+              <div className="mt-1 text-[10px] text-slate-500">Used only when a category has no custom color. Per-product colors above take precedence.</div>
+            </details>
 
             <div className="text-[10px] font-black uppercase tracking-wider text-sky-400 pt-2">Sidebar / Display</div>
             <label className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-[#111827] px-3 py-2 text-[11px] font-semibold text-slate-200"><span>Sidebar pinned by default</span><input type="checkbox" checked={settings.sidebarPinned} onChange={(e)=>set({sidebarPinned:e.target.checked})} /></label>
@@ -259,6 +253,21 @@ export function AlertSettingsPanel({ settings, onChange, onClose, onPreviewNotif
                 <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={settings.speech.warnings} onChange={(e)=>setSpeech({warnings:e.target.checked})} />Warning Speech</label>
                 <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={settings.speech.statements} onChange={(e)=>setSpeech({statements:e.target.checked})} />Statement Speech</label>
                 <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={settings.speech.watches} onChange={(e)=>setSpeech({watches:e.target.checked})} />Watch Speech</label>
+                <div className="pt-2">
+                  <div className="mb-1 text-[10px] text-slate-400">Alert voice (default: deep, calm, authoritative)</div>
+                  <select
+                    value={settings.voiceURI || ''}
+                    onChange={(e) => set({ voiceURI: e.target.value || null })}
+                    className="w-full rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px]"
+                  >
+                    <option value="">System default — authoritative profile</option>
+                    {voices.map((voice) => <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} ({voice.lang})</option>)}
+                  </select>
+                </div>
+                <div className="pt-1">
+                  <div className="flex justify-between text-[10px] text-slate-400"><span>Voice pitch</span><span>{settings.voicePitch.toFixed(1)}</span></div>
+                  <input type="range" min={0.5} max={1.2} step={0.1} value={settings.voicePitch} onChange={(e) => set({ voicePitch: Number(e.target.value) })} className="mt-1 w-full" aria-label="Alert voice pitch" />
+                </div>
                 <div className="pt-2 text-[10px] text-slate-500 leading-snug">Announces Tornado/Severe Thunderstorm/Flash Flood Warnings, Severe Weather Statements, Tornado/Severe Thunderstorm Watches when enabled. Fog, administrative, and routine non-convective products are never announced.</div>
               </div>
             </div>

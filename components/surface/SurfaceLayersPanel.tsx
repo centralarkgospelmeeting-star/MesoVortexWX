@@ -63,7 +63,7 @@ export function SurfaceLayersPanel({ layers, statuses, counts, stations, errors,
         <span className={`w-14 font-mono ${STATUS_TONE[masterStatus]}`}>
           {masterStatus === 'unavailable' ? 'NO DATA' : masterStatus === 'loading' ? 'LOADING' : masterStatus === 'error' ? 'ERROR' : masterCount}
         </span>
-        <span className="truncate text-slate-500">{masterEnabled ? 'All supported observation networks' : 'All supported observation networks'}</span>
+        <span className="truncate text-slate-500">{masterEnabled ? 'All verified networks plot together' : 'Off — no observation networks'}</span>
       </div>
 
       {/* Advanced users may narrow networks; hidden behind a collapsed control. */}
@@ -94,11 +94,14 @@ export function SurfaceLayersPanel({ layers, statuses, counts, stations, errors,
         </div>
       </details>
 
-      {Object.entries(errors).map(([layer, message]) => (
-        <div key={layer} className="rounded border border-red-500/30 bg-red-950/20 px-1.5 py-1 text-red-300">
-          {layer.toUpperCase()}: {message}
-        </div>
-      ))}
+      {Object.entries(errors).map(([layer, message]) => {
+        const label = SURFACE_LAYERS.find((l) => l.id === layer)?.name ?? layer.toUpperCase();
+        return (
+          <div key={layer} className="rounded border border-red-500/30 bg-red-950/20 px-1.5 py-1 text-red-300">
+            {label}: {message}
+          </div>
+        );
+      })}
 
       <div className="border-t border-slate-800 pt-1.5">
         <div className="mb-1 font-black uppercase tracking-wider text-slate-400">Station plots</div>
