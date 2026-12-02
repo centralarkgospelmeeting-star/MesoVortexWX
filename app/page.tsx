@@ -14,6 +14,7 @@ import { WeatherWiseAlertsPanel } from '../components/WeatherWiseAlertsPanel';
 import { AlertLocationMonitor } from '../components/alerts/AlertLocationMonitor';
 import { BroadcastAlertGraphic } from '../components/BroadcastAlertGraphic';
 import { BroadcastControls } from '../components/BroadcastControls';
+import { ForecastWorkspace } from '../components/model/ForecastWorkspace';
 import { AlertSettingsPanel } from '../components/AlertSettingsPanel';
 import { RADAR_SITES } from '../lib/radar-config';
 import { getRadarCapability } from '../lib/radar/capability-matrix';
@@ -2507,12 +2508,13 @@ export default function MesoVortexWorkstation() {
 
           {openPanel === 'Models' && (
             <div className="space-y-2 text-[11px] text-slate-300">
+              <ForecastWorkspace />
               <input value={modelSearch} onChange={(e)=>setModelSearch(e.target.value)} placeholder="Search models..." className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 outline-none placeholder:text-slate-500" />
               <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Model</div>
                 <select value={modelId} onChange={(e)=>{ setModelId(e.target.value); const m=getModelById(e.target.value); if(m && !m.fields.find(f=>f.id===modelField)) setModelField(m.fields[0]?.id||'temp'); }} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] font-semibold text-slate-200 outline-none">
                   {MODEL_CATALOG.filter(m=>{ const q=modelSearch.toLowerCase().trim(); return !q || m.name.toLowerCase().includes(q) || m.category.toLowerCase().includes(q) || m.id.includes(q); }).map(m=> <option key={m.id} value={m.id}>{m.status==='READY_NOW'?'':'⛔ '}{m.name}</option>)}
                 </select></label>
-              <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Field</div>
+              <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Product selection</div>
                 <select value={modelField} onChange={(e)=>setModelField(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] font-semibold text-slate-200 outline-none">
                   {activeModel.fields.map(f=> <option key={f.id} value={f.id}>{f.status==='READY_NOW'?'':'⛔ '}{f.label}</option>)}
                 </select></label>

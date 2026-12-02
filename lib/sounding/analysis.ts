@@ -21,6 +21,7 @@ export type SoundingIndices = {
   li: number | null;
   srh01: number | null;
   srh03: number | null;
+  srh06: number | null;
   shear06: number | null;
   ehi: number | null;
   stp: number | null;
@@ -97,7 +98,7 @@ function crossingHeight(levels: SoundingLevel[], field: 'tempC' | 'dewC'): numbe
 export function computeEnvironmentalIndices(levels: SoundingLevel[]): SoundingIndices {
   const empty: SoundingIndices = {
     sbcape: null, mlcape: null, mucape: null, cin: null, li: null,
-    srh01: null, srh03: null, shear06: null, ehi: null, stp: null, scp: null,
+    srh01: null, srh03: null, srh06: null, shear06: null, ehi: null, stp: null, scp: null,
     dcape: null, pwat: null, lclM: null, lfcM: null, elM: null,
     freezingLevelM: null, wbzM: null, stormMotion: null,
   };
@@ -153,7 +154,8 @@ export function computeEnvironmentalIndices(levels: SoundingLevel[]): SoundingIn
     const motionRad = motion.dirDeg * Math.PI / 180;
     const mu = -motion.speedKt * Math.sin(motionRad);
     const mv = -motion.speedKt * Math.cos(motionRad);
-    const layers = [0, 1000, 2000, 3000].filter((h) => h <= endM).map((h) => windAt(levels, h));
+    const steps = [0, 1000, 2000, 3000, 4000, 5000, 6000].filter((h) => h <= endM);
+    const layers = (endM <= 1000 ? [0, 1000] : endM <= 3000 ? [0, 1000, 2000, 3000] : steps).map((h) => windAt(levels, h));
     if (layers.some((w) => w === null)) return null;
     let total = 0;
     for (let i = 1; i < layers.length; i += 1) {
@@ -165,6 +167,7 @@ export function computeEnvironmentalIndices(levels: SoundingLevel[]): SoundingIn
   };
   const srh01 = srh(1000);
   const srh03 = srh(3000);
+  const srh06 = srh(6000);
   const sbcape = Math.round(cape);
   const cinRounded = Math.round(cin);
   const stp = sbcape !== null && srh01 !== null && shear06 !== null
@@ -178,6 +181,7 @@ export function computeEnvironmentalIndices(levels: SoundingLevel[]): SoundingIn
     li: temp500 !== null && parcel500 !== null ? Math.round((parcel500 - temp500) * 10) / 10 : null,
     srh01,
     srh03,
+    srh06,
     shear06,
     // Source-provided derived fields are not invented here.
     mlcape: null,

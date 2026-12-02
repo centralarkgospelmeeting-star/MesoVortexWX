@@ -1,0 +1,53 @@
+'use client';
+
+import { releaseTrackDModelMatrix, type ModelCapabilityRow } from '../../lib/model-capability-matrix';
+import { hrrrVsRap, hrrrVsGfs, runToRun } from '../../lib/model-comparison';
+
+const STATUS_TONE: Record<string, string> = {
+  IMPLEMENTED: 'border-emerald-500 text-emerald-300',
+  PARTIAL: 'border-amber-500 text-amber-300',
+  UNAVAILABLE: 'border-slate-700 text-slate-500',
+};
+
+/** Release Track D Forecast Workspace header + Model Capability Matrix. */
+export function ForecastWorkspace() {
+  const matrix: ModelCapabilityRow[] = releaseTrackDModelMatrix();
+  return (
+    <div data-forecast-workspace="true" className="space-y-2">
+      <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">Forecast Workspace</div>
+      <div className="grid grid-cols-2 gap-2 text-[10px]">
+        <div className="rounded border border-slate-800 bg-[#0b1220] px-1.5 py-1"><span className="text-slate-500">Model selection</span></div>
+        <div className="rounded border border-slate-800 bg-[#0b1220] px-1.5 py-1"><span className="text-slate-500">Run selection</span></div>
+        <div className="rounded border border-slate-800 bg-[#0b1220] px-1.5 py-1"><span className="text-slate-500">Forecast hour</span></div>
+        <div className="rounded border border-slate-800 bg-[#0b1220] px-1.5 py-1"><span className="text-slate-500">Product selection</span></div>
+      </div>
+      <div className="overflow-x-auto rounded border border-slate-800" data-model-capability-matrix="true">
+        <table className="w-full text-[10px]">
+          <thead><tr className="border-b border-slate-800 text-slate-500"><th className="px-1.5 py-1 text-left">Model</th><th className="px-1.5 py-1">Status</th><th className="px-1.5 py-1">Fields</th></tr></thead>
+          <tbody>
+            {matrix.map((r) => (
+              <tr key={r.id} className="border-b border-slate-900">
+                <td className="px-1.5 py-1"><div className="font-bold text-slate-200">{r.model}</div><div className="text-slate-500">{r.id}</div></td>
+                <td className="px-1.5 py-1"><span className={`rounded border px-1 py-0.5 font-bold ${STATUS_TONE[r.status]}`}>{r.status}</span></td>
+                <td className="px-1.5 py-1 text-slate-400">{r.implementedFields}/{r.totalFields}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="text-[10px] text-slate-500">IMPLEMENTED/PARTIAL/UNAVAILABLE from verified sources. No fabricated meteorology. DATA UNAVAILABLE.</div>
+      <div className="space-y-1" data-model-comparison="true">
+        <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Model comparison</div>
+        {[hrrrVsRap(), hrrrVsGfs(), runToRun('hrrr')].map((c, i) => (
+          <div key={i} className="rounded border border-slate-800 bg-[#0b1220] px-1.5 py-1 text-[10px]">
+            <div className="font-bold text-slate-200">{c.label}</div>
+            <div className="text-slate-500">{c.a.name} ({c.a.status}) vs {c.b.name} ({c.b.status})</div>
+            <div className="text-slate-500">{c.runToRunAvailable ? 'Run-to-run available' : 'Run-to-run DATA UNAVAILABLE'} · {c.note}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default ForecastWorkspace;
