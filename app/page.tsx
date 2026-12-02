@@ -248,6 +248,17 @@ type UserPrefs = {
   showHurricanes: boolean;
   alertsOpen: boolean;
   alertSidebarState: 'open' | 'closed';
+  // Version 1.1: workstation memory.
+  workspaceTab: string;
+  openPanel: string | null;
+  broadcastMode: boolean;
+  presenterMode: boolean;
+  observationMode: boolean;
+  observationSubMode: 'observation' | 'surface-analysis' | 'station-inspection';
+  modelId: string;
+  modelRun: string;
+  modelForecastHour: number;
+  modelField: string;
 };
 
 const DEFAULT_PREFS: UserPrefs = {
@@ -281,6 +292,16 @@ const DEFAULT_PREFS: UserPrefs = {
   showHurricanes: true,
   alertsOpen: false,
   alertSidebarState: 'closed',
+  workspaceTab: 'Radar',
+  openPanel: null,
+  broadcastMode: false,
+  presenterMode: false,
+  observationMode: false,
+  observationSubMode: 'observation',
+  modelId: 'gdps-geml',
+  modelRun: 'latest',
+  modelForecastHour: 0,
+  modelField: 'temp',
 };
 
 function loadUserPrefs(): UserPrefs {
@@ -315,6 +336,16 @@ function loadUserPrefs(): UserPrefs {
       colorTable: typeof p.colorTable === 'string' ? p.colorTable : DEFAULT_PREFS.colorTable,
       alertsOpen: typeof p.alertsOpen === 'boolean' ? p.alertsOpen : DEFAULT_PREFS.alertsOpen,
       alertSidebarState: p.alertSidebarState === 'open' ? 'open' : 'closed',
+      workspaceTab: typeof p.workspaceTab === 'string' ? p.workspaceTab : DEFAULT_PREFS.workspaceTab,
+      openPanel: typeof p.openPanel === 'string' ? p.openPanel : null,
+      broadcastMode: typeof p.broadcastMode === 'boolean' ? p.broadcastMode : DEFAULT_PREFS.broadcastMode,
+      presenterMode: typeof p.presenterMode === 'boolean' ? p.presenterMode : DEFAULT_PREFS.presenterMode,
+      observationMode: typeof p.observationMode === 'boolean' ? p.observationMode : DEFAULT_PREFS.observationMode,
+      observationSubMode: ['observation','surface-analysis','station-inspection'].includes(String(p.observationSubMode)) ? (p.observationSubMode as UserPrefs['observationSubMode']) : DEFAULT_PREFS.observationSubMode,
+      modelId: typeof p.modelId === 'string' ? p.modelId : DEFAULT_PREFS.modelId,
+      modelRun: typeof p.modelRun === 'string' ? p.modelRun : DEFAULT_PREFS.modelRun,
+      modelForecastHour: Number.isFinite(p.modelForecastHour) ? Number(p.modelForecastHour) : DEFAULT_PREFS.modelForecastHour,
+      modelField: typeof p.modelField === 'string' ? p.modelField : DEFAULT_PREFS.modelField,
       showMetars: typeof p.showMetars === 'boolean' ? p.showMetars : DEFAULT_PREFS.showMetars,
       surfaceLayers: {
         ...DEFAULT_PREFS.surfaceLayers,
@@ -329,7 +360,7 @@ function loadUserPrefs(): UserPrefs {
 
 export default function MesoVortexWorkstation() {
   const initialPrefs = useMemo(() => loadUserPrefs(), []);
-  const [tab, setTab] = useState<ModeTab>('Radar');
+  const [tab, setTab] = useState<ModeTab>((['Radar','Satellite','Outlooks','Models','Composite'].includes(initialPrefs.workspaceTab) ? initialPrefs.workspaceTab : 'Radar') as ModeTab);
   const [compositeSource, setCompositeSource] = useState<string>('iem_n0q');
   const [compositeOptionsExpanded, setCompositeOptionsExpanded] = useState<boolean>(false);
   useEffect(() => {
@@ -382,13 +413,13 @@ export default function MesoVortexWorkstation() {
   const [leftPane, setLeftPane] = useState<PaneMode>('Radar');
   const [rightPane, setRightPane] = useState<PaneMode>('Satellite');
   const [satelliteSelection, setSatelliteSelection] = useState<SatelliteSelection>(DEFAULT_SATELLITE_SELECTION);
-  const [modelId, setModelId] = useState<string>('gdps-geml');
-  const [modelField, setModelField] = useState<string>('temp');
-  const [modelRun, setModelRun] = useState<string>('latest');
-  const [modelForecastHour, setModelForecastHour] = useState<number>(0);
+  const [modelId, setModelId] = useState<string>(initialPrefs.modelId);
+  const [modelField, setModelField] = useState<string>(initialPrefs.modelField);
+  const [modelRun, setModelRun] = useState<string>(initialPrefs.modelRun);
+  const [modelForecastHour, setModelForecastHour] = useState<number>(initialPrefs.modelForecastHour);
   const [modelSearch, setModelSearch] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [openPanel, setOpenPanel] = useState<string | null>(null);
+  const [openPanel, setOpenPanel] = useState<string | null>(initialPrefs.openPanel);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Array<{label:string;type:string;lat?:number;lon?:number;siteId?:string}>>([]);
@@ -506,8 +537,8 @@ export default function MesoVortexWorkstation() {
   const [selectedStation, setSelectedStation] = useState<StationPlot | null>(null);
   const [favoriteStations, setFavoriteStations] = useState<FavoriteStation[]>([]);
   // Release Track B: Observation Mode workflow.
-  const [observationMode, setObservationMode] = useState(false);
-  const [observationSubMode, setObservationSubMode] = useState<'observation' | 'surface-analysis' | 'station-inspection'>('observation');
+  const [observationMode, setObservationMode] = useState(initialPrefs.observationMode);
+  const [observationSubMode, setObservationSubMode] = useState<'observation' | 'surface-analysis' | 'station-inspection'>(initialPrefs.observationSubMode);
   useEffect(() => { setFavoriteStations(loadFavoriteStations()); }, []);
   const toggleFavoriteStation = useCallback((station: StationPlot) => {
     setFavoriteStations((prev) => {
@@ -538,6 +569,9 @@ export default function MesoVortexWorkstation() {
 
   const [spotterReportsForContext, setSpotterReportsForContext] = useState<any[]>([]);
   const [mcdFeaturesForContext, setMcdFeaturesForContext] = useState<any[]>([]);
+  const [broadcastMode, setBroadcastMode] = useState(initialPrefs.broadcastMode);
+  // Release Track C: Broadcast Mode (meteorologist + streamer workflow).
+  const [presenterMode, setPresenterMode] = useState(initialPrefs.presenterMode);
 
   useEffect(() => {
     try {
@@ -573,10 +607,20 @@ export default function MesoVortexWorkstation() {
         showHurricanes,
         alertsOpen,
         alertSidebarState: alertsOpen ? 'open' : 'closed',
+        workspaceTab: tab,
+        openPanel,
+        broadcastMode,
+        presenterMode,
+        observationMode,
+        observationSubMode,
+        modelId,
+        modelRun,
+        modelForecastHour,
+        modelField,
       };
       localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
     } catch {}
-  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen]);
+  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen, tab, openPanel, broadcastMode, presenterMode, observationMode, observationSubMode, modelId, modelRun, modelForecastHour, modelField]);
   const [alertSettings, setAlertSettings] = useState<AlertSettings>(DEFAULT_ALERT_SETTINGS);
 
   useEffect(() => {
@@ -596,9 +640,6 @@ export default function MesoVortexWorkstation() {
     }
   });
   const [mesoaiOpen, setMesoaiOpen] = useState(false);
-  const [broadcastMode, setBroadcastMode] = useState(false);
-  // Release Track C: Broadcast Mode (meteorologist + streamer workflow).
-  const [presenterMode, setPresenterMode] = useState(false);
   const [broadcastAlertOpen, setBroadcastAlertOpen] = useState(false);
   const [workspacePanels, setWorkspacePanels] = useState(() => {
     if (typeof window === 'undefined') return DEFAULT_WORKSPACE_PANELS;
