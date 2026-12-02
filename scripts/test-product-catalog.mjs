@@ -64,10 +64,12 @@ assert.doesNotMatch(card, /id: 'ref', label: 'Regional\/National Reflectivity'/,
 assert.doesNotMatch(card, /id: 'max_ref', label: 'Max Reflectivity Swath'/, 'card must not offer MAX as a composite product');
 assert.match(card, /renderDomainCatalog\('COMPOSITE', COMPOSITE_PRODUCTS/, 'card composite drawer must use the composite catalog');
 assert.match(panel, /renderDomainList\('COMPOSITE', COMPOSITE_PRODUCTS/, 'panel composite tab must use the composite catalog');
-assert.match(page, /compositeProduct=\{product\}/, 'compact control must reflect the selected composite product');
+// Phase 4G: composite and radar products are isolated workspace state.
+assert.match(page, /compositeProduct=\{compositeProduct\}/, 'compact control must use the composite workspace product');
+assert.match(page, /onSelectCompositeProduct=\{selectCompositeProduct\}/, 'composite selections must write the composite slot');
 assert.match(page, /product=\{bannerProduct\}/, 'banner must reflect the selected composite product');
-assert.match(page, /modeTab === 'Composite'\) \{\s*setProduct\('comp_ref'\)/, 'entering composite mode must start from the verified national product');
-assert.match(page, /modeTab === 'Radar'\) setProduct\('ref'\)/, 'returning to radar mode must start from the verified single-site product');
+assert.doesNotMatch(page, /setProduct\('comp_ref'\)/, 'entering composite mode must not overwrite the radar product');
+assert.doesNotMatch(page, /modeTab === 'Radar'\) setProduct\('ref'\)/, 'returning to radar mode must not reset the radar product');
 
 // Phase M1: the banner no longer carries domain provenance text. Source-domain
 // honesty remains in the shared catalog and capability matrix, not in the

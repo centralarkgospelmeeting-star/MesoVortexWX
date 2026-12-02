@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { WeatherAlert } from '../../lib/alerts/model';
+import { PANEL_Z } from '../../lib/ui/panel-layers';
 import {
   alertsForHsiScope,
   calculateHsi,
@@ -149,7 +150,7 @@ export function HsiPanel({
     <div
       data-hsi-panel="true"
       onContextMenu={(event) => { event.preventDefault(); setContextMenu({ x: event.clientX, y: event.clientY }); }}
-      className="pointer-events-auto absolute left-3 top-3 z-40 w-[min(18rem,calc(100vw-1.5rem))] rounded-xl border border-slate-700 hsi-radar-backdrop p-2.5 text-slate-100 shadow-2xl"
+      className={`pointer-events-auto absolute left-3 top-3 ${PANEL_Z.rail} w-[min(18rem,calc(100vw-1.5rem))] rounded-xl border border-slate-700 hsi-radar-backdrop p-2.5 text-slate-100 shadow-2xl`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">

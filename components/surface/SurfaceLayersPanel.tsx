@@ -14,6 +14,8 @@ type Props = {
   errors: Partial<Record<SurfaceLayerId, string>>;
   onToggle: (layer: SurfaceLayerId, enabled: boolean) => void;
   onFocusStation: (station: StationPlot) => void;
+  selectedStation?: StationPlot | null;
+  onClearStation?: () => void;
 };
 
 const STATUS_TONE: Record<SurfaceLayerStatus, string> = {
@@ -24,10 +26,14 @@ const STATUS_TONE: Record<SurfaceLayerStatus, string> = {
   unavailable: 'text-amber-300',
 };
 
-export function SurfaceLayersPanel({ layers, statuses, counts, stations, errors, onToggle, onFocusStation }: Props): ReactNode {
+export function SurfaceLayersPanel({ layers, statuses, counts, stations, errors, onToggle, onFocusStation, selectedStation, onClearStation }: Props): ReactNode {
   const sorted = useMemo(
     () => [...stations].sort((a, b) => (a.ageMinutes ?? Infinity) - (b.ageMinutes ?? Infinity)),
     [stations]
+  );
+  const selectedDetails = useMemo(
+    () => (selectedStation ? stationDetailFields(selectedStation) : []),
+    [selectedStation]
   );
 
   const masterEnabled = layers.observations;
@@ -49,6 +55,35 @@ export function SurfaceLayersPanel({ layers, statuses, counts, stations, errors,
         <span className="font-black uppercase tracking-wider text-sky-300">Surface observations</span>
         <span className="font-mono text-slate-500">{sorted.length} plotted</span>
       </div>
+
+      {selectedStation && (
+        <div data-station-detail="true" className="rounded border border-sky-700/60 bg-[#0b1220] p-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="truncate text-[12px] font-black text-white">
+                {selectedStation.stationId}
+                {selectedStation.name ? <span className="ml-1 font-semibold text-slate-300">· {selectedStation.name}</span> : null}
+              </div>
+              <div className="text-[10px] text-slate-500">
+                {selectedStation.network.toUpperCase()} · {selectedStation.lat.toFixed(4)}, {selectedStation.lon.toFixed(4)}
+                {selectedStation.quality === 'stale' ? ' · STALE' : selectedStation.quality === 'unavailable' ? ' · INCOMPLETE' : ''}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <button type="button" onClick={() => onFocusStation(selectedStation)} className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 hover:bg-slate-700">Recenter</button>
+              <button type="button" onClick={onClearStation} className="rounded px-1.5 py-0.5 text-[10px] font-bold text-slate-400 hover:bg-slate-800 hover:text-white" aria-label="Close station detail">✕</button>
+            </div>
+          </div>
+          <div className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-0.5 font-mono">
+            {selectedDetails.map((detail) => (
+              <div key={detail.label} className="flex min-w-0 items-baseline justify-between gap-1 border-t border-slate-900 py-0.5">
+                <span className="truncate text-slate-500">{detail.label}</span>
+                <span className={`truncate text-right ${detail.source === 'unavailable' ? 'text-amber-300/80' : 'text-slate-200'}`} title={detail.value}>{detail.value}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Single OBSERVATIONS master toggle: enables all supported networks at once. */}
       <div className="flex items-center gap-2 rounded border border-slate-800 bg-[#0b1220] px-1.5 py-1">
@@ -118,8 +153,11 @@ export function SurfaceLayersPanel({ layers, statuses, counts, stations, errors,
                   type="button"
                   key={station.id}
                   onClick={() => onFocusStation(station)}
+                  aria-pressed={selectedStation?.id === station.id}
                   title={details.map((d) => `${d.label}: ${d.value}`).join('\n')}
                   className={`flex w-full items-center gap-1.5 rounded border px-1.5 py-1 text-left hover:border-sky-500/60 hover:bg-sky-950/20 ${
+                    selectedStation?.id === station.id ? 'border-sky-500 bg-sky-950/30' : ''
+                  } ${
                     station.quality === 'stale' ? 'border-amber-500/40' : station.quality === 'unavailable' ? 'border-slate-800' : 'border-slate-800'
                   }`}
                 >

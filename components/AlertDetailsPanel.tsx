@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ALERT_CATEGORY_META, alertExpiryLabel, formatAlertTime, sortAlerts, type WeatherAlert } from '../lib/alerts/model';
 import { distanceMeters, pointInGeometry } from '../lib/map-tools/geo';
+import { PANEL_Z } from '../lib/ui/panel-layers';
 import type { ReportDetail } from './reports/ReportDetailPopup';
 
 type NearbyReport = { id: string; hazard?: string; notes?: string; timeIso?: string; lat?: number; lon?: number; distanceM?: number; source?: string };
@@ -38,6 +39,16 @@ function extractStormMotion(text: string): string {
   if (m2) return `${m2[1]}° at ${m2[2]} kt`;
   return 'DATA UNAVAILABLE';
 }
+function impactText(description: string): string {
+  const paras = description.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  // NWS descriptions often start with WMO/AWIPS headers; surface the real
+  // IMPACT paragraph when present, else the first substantive paragraph.
+  const impact = paras.find((p) => /\bIMPACT/i.test(p));
+  if (impact) return impact;
+  const header = /^[A-Z]{4}\d{2}$/;
+  return (paras.find((p) => !header.test(p)) || paras[0] || description).trim();
+}
+
 function isPds(alert: WeatherAlert): boolean {
   const hay = `${alert.headline} ${alert.description} ${alert.event} ${(alert.parameters?.VTEC || []).join(' ')}`.toLowerCase();
   return hay.includes('particularly dangerous situation') || /\bpds\b/.test(hay);
@@ -157,6 +168,14 @@ export function AlertDetailsPanel({ alert, context, onClose, onSelectAlert, onSe
     try { window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(frame)); } catch {}
   }, [frame]);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
   const onHeaderPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if ((event.target as HTMLElement).closest('button')) return;
@@ -194,7 +213,7 @@ export function AlertDetailsPanel({ alert, context, onClose, onSelectAlert, onSe
     <div
       data-alert-panel="true"
       data-pinned={pinned ? 'true' : 'false'}
-      className="fixed z-40 flex flex-col overflow-hidden rounded-xl border border-slate-700 bg-[#111827] shadow-lg text-slate-100"
+      className={`fixed ${PANEL_Z.warning} flex flex-col overflow-hidden rounded-xl border border-slate-700 bg-[#111827] shadow-lg text-slate-100`}
       style={{ left: frame.x, top: frame.y, width: frame.w, height: collapsed ? undefined : frame.h, maxHeight: '80vh' }}
     >
       <div
@@ -321,7 +340,7 @@ export function AlertDetailsPanel({ alert, context, onClose, onSelectAlert, onSe
                 <div className="border-t border-slate-800 pt-1.5 mt-1.5">
                   <div className="text-[11px] font-black uppercase tracking-wider text-slate-400">Impacts</div>
                   <div className="text-[11px] leading-snug text-slate-200 whitespace-pre-wrap">
-                    {alert.description ? (alert.description.split(/\n\s*\n/)[0] || alert.description).trim() : 'DATA UNAVAILABLE'}
+                    {alert.description ? impactText(alert.description) : 'DATA UNAVAILABLE'}
                   </div>
                 </div>
                 <div className="border-t border-slate-800 pt-1.5 mt-1.5">

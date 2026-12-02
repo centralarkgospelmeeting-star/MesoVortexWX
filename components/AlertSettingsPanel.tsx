@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_ALERT_SETTINGS, defaultAlertTypePreferences, type AlertSettings, type AlertSoundProfile } from '../lib/alerts/settings';
 import { ALERT_SECTIONS, TEST_ALERTS } from '../lib/alerts/categories';
 import { playTestAlert } from '../lib/alerts/audio';
+import { PANEL_Z } from '../lib/ui/panel-layers';
 
 type Props = {
   settings: AlertSettings;
@@ -96,7 +97,7 @@ export function AlertSettingsPanel({ settings, onChange, onClose, onPreviewNotif
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#050a12] p-4">
+    <div className={`fixed inset-0 ${PANEL_Z.modal} flex items-center justify-center bg-[#050a12] p-4`}>
       <div className="w-full max-w-3xl max-h-[85vh] overflow-hidden rounded-2xl border border-slate-700 bg-[#0b1220] text-slate-100 shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
           <div>

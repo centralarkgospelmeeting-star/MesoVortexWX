@@ -69,6 +69,8 @@ export type Props = {
   onSelectSpcDay?: (day: string) => void;
   compositeProduct?: string;
   onSelectCompositeProduct?: (id: string) => void;
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
   favorites?: string[];
   onToggleFavorite?: (key: string) => void;
   showStormTracks?: boolean;
@@ -121,12 +123,20 @@ export function WeatherWiseRadarCard({
   onSelectSpcDay,
   compositeProduct = 'ref',
   onSelectCompositeProduct,
+  expanded: expandedProp,
+  onExpandedChange,
   favorites: favoritesProp,
   onToggleFavorite,
   showStormTracks = false,
   onToggleStormTracks,
 }: Props) {
-  const [expanded, setExpanded] = useState(false);
+  const [expandedLocal, setExpandedLocal] = useState(false);
+  const expanded = expandedProp ?? expandedLocal;
+  const setExpanded = (next: boolean | ((value: boolean) => boolean)) => {
+    const value = typeof next === 'function' ? next(expanded) : next;
+    setExpandedLocal(value);
+    onExpandedChange?.(value);
+  };
   const [favoritesLocal, setFavoritesLocal] = useState<string[]>(() => {
     if (typeof window === 'undefined') return ['ref', 'vel', 'srvel', 'cc'];
     try { const raw = localStorage.getItem(FAVORITES_KEY); const parsed = raw ? JSON.parse(raw) : null; return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : ['ref', 'vel', 'srvel', 'cc']; } catch { return ['ref', 'vel', 'srvel', 'cc']; }
@@ -429,7 +439,7 @@ export function WeatherWiseRadarCard({
         </div>
         <div className="min-w-0 border-l border-slate-800 pl-2 pr-1">
           <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">{isRadarMode ? 'Product' : 'Selection'}</div>
-          <div className="max-w-[10rem] truncate text-xs font-bold text-slate-200" title={activeProduct.reason || activeProduct.warning || activeProduct.label}>{isRadarMode ? `${!activeProduct.available ? '⛔ ' : activeProduct.warning ? '⚠ ' : ''}${activeProduct.label}` : isSatellite ? (satelliteProductId || '') : isModels ? (modelField || '') : isOutlooks ? spcDay : (compositeProduct || 'Reflectivity')}</div>
+          <div className="max-w-[10rem] truncate text-xs font-bold text-slate-200" title={activeProduct.reason || activeProduct.warning || activeProduct.label}>{isRadarMode ? `${!activeProduct.available ? '⛔ ' : activeProduct.warning ? '⚠ ' : ''}${activeProduct.label}` : isSatellite ? (satelliteProductId || '') : isModels ? (modelField || '') : isOutlooks ? spcDay : activeProduct.label}</div>
           {isRadarMode && <div className="text-[8px] font-bold uppercase tracking-wide text-slate-500">{activeProduct.domain === 'RADAR' ? 'Single radar' : 'Multi-radar / MRMS'}</div>}
         </div>
         {isRadarMode && (

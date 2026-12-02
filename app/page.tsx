@@ -62,6 +62,7 @@ import {
 import { MODEL_CATALOG, getModelById } from '../lib/model-registry';
 import { parsePal, type PalTable } from '../lib/pal';
 import { DEFAULT_ALERT_SETTINGS, loadAlertSettings, saveAlertSettings, applyAlertSettingsToAlert, type AlertSettings } from '../lib/alerts/settings';
+import { PANEL_Z } from '../lib/ui/panel-layers';
 
 type RadarProduct =
   | 'ref'
@@ -94,6 +95,29 @@ type RadarProduct =
   | 'tilt_selection'
   | 'super_res_ref'
   | 'super_res_vel';
+
+/**
+ * Composite products come from national mosaics and must never be written to
+ * the single-site Radar workspace. Keeping the domain split explicit is what
+ * makes per-workspace product state possible.
+ */
+const COMPOSITE_PRODUCT_KEYS = new Set<string>([
+  'comp_ref',
+  'azshear',
+  'rotation_tracks',
+  'mesh',
+  'hail_detection',
+  'tops',
+  'vil',
+  'vil_density',
+  'qpe',
+  'precip_rate',
+  'rain_mix_snow',
+]);
+
+function isCompositeProduct(value: string | null | undefined): boolean {
+  return Boolean(value && COMPOSITE_PRODUCT_KEYS.has(value));
+}
 
 type SpcDay = 'Day 1' | 'Day 2' | 'Day 3';
 type PaneMode = 'Radar' | 'Satellite' | 'Composite' | 'Models';
@@ -159,9 +183,19 @@ const MENU_GROUPS: Array<{ label: string; items: Array<{ id: string; label: stri
   },
 ];
 
+const SETTINGS_SECTIONS: Array<{ id: string; label: string }> = [
+  { id: 'layers', label: 'Layers' },
+  { id: 'observations', label: 'Observations' },
+  { id: 'overlays', label: 'Overlays & panels' },
+  { id: 'units', label: 'Units' },
+  { id: 'palettes', label: 'Palettes' },
+  { id: 'alerts', label: 'Alerts' },
+  { id: 'map', label: 'Map' },
+  { id: 'tools', label: 'Tools & export' },
+];
+
 /** Friendly panel titles; never show a raw state key in the header. */
-const PANEL_LABELS: Record<string, string> = {
-  Weather: 'View status',
+const PANEL_LABELS: Record<string, string> = {  Weather: 'View status',
   Surface: 'Surface observations',
   METAR: 'METAR observations',
   ASOS: 'ASOS stations',
@@ -188,6 +222,7 @@ type UserPrefs = {
   loopPauseMs: number;
   favorites: string[];
   product: RadarProduct;
+  compositeProduct: RadarProduct;
   tilt: string;
   radarSite: string;
   colorTable: string;
@@ -220,6 +255,7 @@ const DEFAULT_PREFS: UserPrefs = {
   loopPauseMs: 500,
   favorites: ['ref', 'vel', 'srvel', 'cc'],
   product: 'ref',
+  compositeProduct: 'comp_ref',
   tilt: '0.5',
   radarSite: 'KLZK',
   colorTable: 'nws',
@@ -266,7 +302,8 @@ function loadUserPrefs(): UserPrefs {
       playbackDirection: dir,
       loopPauseMs,
       favorites: Array.isArray(p.favorites) ? p.favorites.filter((x): x is string => typeof x === 'string') : DEFAULT_PREFS.favorites,
-      product: typeof p.product === 'string' ? (p.product as RadarProduct) : DEFAULT_PREFS.product,
+      product: typeof p.product === 'string' && !isCompositeProduct(p.product) ? (p.product as RadarProduct) : DEFAULT_PREFS.product,
+      compositeProduct: typeof p.compositeProduct === 'string' && isCompositeProduct(p.compositeProduct) ? (p.compositeProduct as RadarProduct) : DEFAULT_PREFS.compositeProduct,
       tilt: typeof p.tilt === 'string' && /^\d+(?:\.\d+)?$/.test(p.tilt) ? p.tilt : DEFAULT_PREFS.tilt,
       radarSite: typeof p.radarSite === 'string' ? p.radarSite : DEFAULT_PREFS.radarSite,
       colorTable: typeof p.colorTable === 'string' ? p.colorTable : DEFAULT_PREFS.colorTable,
@@ -309,6 +346,14 @@ export default function MesoVortexWorkstation() {
 
   const [spcDay, setSpcDay] = useState<SpcDay>('Day 1');
   const [product, setProduct] = useState<RadarProduct>(initialPrefs.product);
+  const [compositeProduct, setCompositeProduct] = useState<RadarProduct>(initialPrefs.compositeProduct);
+  const [settingsSection, setSettingsSection] = useState<string>('layers');
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem('mesovortex_settings_section_v1');
+      if (stored) setSettingsSection(stored);
+    } catch {}
+  }, []);
   const [tilt, setTilt] = useState(initialPrefs.tilt);
   const [volumeInspectorOpen, setVolumeInspectorOpen] = useState(false);
   const [radarSite, setRadarSite] = useState(initialPrefs.radarSite);
@@ -443,6 +488,8 @@ export default function MesoVortexWorkstation() {
   const [selectedAlertId, setSelectedAlertId] = useState<string | null>(null);
   const [locationContext, setLocationContext] = useState<{ lat: number; lon: number; ts: number } | null>(null);
   const [alertPanelPinned, setAlertPanelPinned] = useState(false);
+  const [radarDrawerOpen, setRadarDrawerOpen] = useState(false);
+  const [selectedStation, setSelectedStation] = useState<StationPlot | null>(null);
   const [selectedReport, setSelectedReport] = useState<ReportDetail | null>(null);
   const [cursor, setCursor] = useState<{ lat: number; lon: number } | null>(null);
   const [toolboxOpen, setToolboxOpen] = useState(false);
@@ -474,6 +521,7 @@ export default function MesoVortexWorkstation() {
         loopPauseMs,
         favorites: favoriteProducts,
         product,
+        compositeProduct,
         tilt,
         radarSite,
         colorTable,
@@ -496,7 +544,7 @@ export default function MesoVortexWorkstation() {
       };
       localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
     } catch {}
-  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, tilt, radarSite, colorTable, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen]);
+  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen]);
   const [alertSettings, setAlertSettings] = useState<AlertSettings>(DEFAULT_ALERT_SETTINGS);
 
   useEffect(() => {
@@ -505,7 +553,7 @@ export default function MesoVortexWorkstation() {
     return () => clearTimeout(timer);
   }, [notificationPreview, alertSettings.notificationDurationMs, alertSettings.notificationAutoMinimize]);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [hsiOpen, setHsiOpen] = useState(true);
+  const [hsiOpen, setHsiOpen] = useState(false);
   const [overlayProfiles, setOverlayProfiles] = useState(() => {
     if (typeof window === 'undefined') return DEFAULT_OVERLAY_PROFILES;
     try {
@@ -549,18 +597,76 @@ export default function MesoVortexWorkstation() {
     try { window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspacePanels)); } catch {}
   }, [workspacePanels]);
 
-  // One predictable escape path: close the menu first, then the open side panel.
-  // A modal (Alert Settings) owns Escape while it is open.
+  // One predictable escape path: close the menu first, then the warning card,
+  // then the open side panel or alert rail. Alert Settings owns Escape while
+  // it is open.
   useEffect(() => {
-    if (!menuOpen && !openPanel) return;
+    if (!menuOpen && !openPanel && !selectedAlertId && !locationContext && !alertsOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      if (alertSettingsOpen) return;
       if (menuOpen) setMenuOpen(false);
-      else if (!alertSettingsOpen) setOpenPanel(null);
+      else if (selectedAlertId || locationContext) {
+        setSelectedAlertId(null);
+        setLocationContext(null);
+        setAlertPanelPinned(false);
+      } else if (openPanel) setOpenPanel(null);
+      else if (alertsOpen && !alertSettings.sidebarPinned) setAlertsOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [menuOpen, openPanel, alertSettingsOpen]);
+  }, [menuOpen, openPanel, alertSettingsOpen, selectedAlertId, locationContext, alertsOpen, alertSettings.sidebarPinned]);
+
+  // Panel stack manager -------------------------------------------------------
+  // Right rail: Settings/observations/etc., Fast Alerts, and MesoAI never
+  // stack on top of each other. Left map rail: the warning card, HSI, and the
+  // radar/satellite drawer are mutually exclusive so one never hides another.
+  useEffect(() => {
+    if (!openPanel) return;
+    if (openPanel !== 'Alerts' && !alertSettings.sidebarPinned) setAlertsOpen(false);
+    if (openPanel !== 'Alerts') {
+      setSelectedAlertId(null);
+      setLocationContext(null);
+    }
+    setMesoaiOpen(false);
+  }, [openPanel, alertSettings.sidebarPinned]);
+
+  useEffect(() => {
+    if (!alertsOpen) return;
+    setMesoaiOpen(false);
+    if (!openPanel || openPanel === 'Alerts') return;
+    setOpenPanel(null);
+  }, [alertsOpen, openPanel]);
+
+  useEffect(() => {
+    if (!mesoaiOpen) return;
+    setAlertsOpen(false);
+    setOpenPanel(null);
+  }, [mesoaiOpen]);
+
+  useEffect(() => {
+    if (!alertSettingsOpen) return;
+    setAlertsOpen(false);
+    setSelectedAlertId(null);
+    setLocationContext(null);
+    setOpenPanel(null);
+    setMenuOpen(false);
+  }, [alertSettingsOpen]);
+
+  useEffect(() => {
+    if (!selectedAlertId && !locationContext) return;
+    setRadarDrawerOpen(false);
+  }, [selectedAlertId, locationContext]);
+
+  useEffect(() => {
+    if (hsiOpen) setRadarDrawerOpen(false);
+  }, [hsiOpen]);
+
+  // A warning card belongs to the workspace that opened it.
+  useEffect(() => {
+    setSelectedAlertId(null);
+    setLocationContext(null);
+  }, [tab, expertMode, quadMode, tripleMode]);
 
   useEffect(() => {
     try { window.localStorage.setItem(FORCASTER_WORKSPACE_KEY, forecasterWorkspace ? '1' : '0'); } catch {}
@@ -629,6 +735,13 @@ export default function MesoVortexWorkstation() {
 
   const currentSite =
     RADAR_SITES.find((s) => s.id === radarSite) || RADAR_SITES[0];
+
+  // Each workspace owns its product. Radar can never inherit a composite
+  // mosaic, and Composite never rewrites the single-site radar selection.
+  const activeProduct: RadarProduct = tab === 'Composite' ? compositeProduct : product;
+  const productForMode = (mode: string): RadarProduct => (mode === 'Composite' ? compositeProduct : product);
+  const controlMode = quadMode ? (quadPanes[0]?.mode || 'Radar') : expertMode ? leftPane : tab;
+  const controlProduct: RadarProduct = controlMode === 'Composite' ? compositeProduct : product;
 
   useEffect(() => {
     try {
@@ -1046,6 +1159,7 @@ export default function MesoVortexWorkstation() {
     [surfaceGeoJson]
   );
   const focusSurfaceStation = useCallback((station: StationPlot) => {
+    setSelectedStation(station);
     setFocusTarget({ lat: station.lat, lon: station.lon, zoom: Math.max(8, mapCenter.zoom), ts: Date.now() });
   }, [mapCenter.zoom]);
   const toggleSurfaceLayer = useCallback((layer: SurfaceLayerId, enabled: boolean) => {
@@ -1152,6 +1266,28 @@ export default function MesoVortexWorkstation() {
       setTilt(cap.tiltSupport[0]);
     }
   };
+
+  // Composite selections are stored in their own workspace slot.
+  const selectCompositeProduct = (next: string) => {
+    const id = String(next);
+    if (!isCompositeProduct(id)) return;
+    setCompositeProduct(id as RadarProduct);
+  };
+
+  const goToSettingsSection = (id: string) => {
+    setSettingsSection(id);
+    try { window.localStorage.setItem('mesovortex_settings_section_v1', id); } catch {}
+    requestAnimationFrame(() => {
+      document.getElementById(`settings-section-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    });
+  };
+
+  useEffect(() => {
+    if (openPanel !== 'Settings') return;
+    requestAnimationFrame(() => {
+      document.getElementById(`settings-section-${settingsSection}`)?.scrollIntoView({ block: 'start' });
+    });
+  }, [openPanel, settingsSection]);
 
   const parseLatLon = (q: string): { lat: number; lon: number } | null => {
     const m = q.trim().match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);
@@ -1277,7 +1413,11 @@ export default function MesoVortexWorkstation() {
     onProductChange?: (product: RadarProduct) => void,
     onSatelliteSelectionChange?: (selection: SatelliteSelection) => void,
     compact = false
-  ) => (
+  ) => {
+    // A pane labelled Composite must render the composite workspace product,
+    // never the single-site radar product shared by the other panes.
+    const effectiveProduct: RadarProduct = paneMode === 'Composite' ? compositeProduct : paneProduct;
+    return (
     <div className="relative h-full w-full min-h-0 min-w-0 overflow-hidden">
       <div className="pointer-events-none absolute left-3 top-3 z-30 flex items-center gap-2">
         <div className="rounded-lg border border-slate-700 bg-[#0b1220] px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-sky-300 shadow-xl">
@@ -1285,7 +1425,7 @@ export default function MesoVortexWorkstation() {
         </div>
         {paneMode === 'Radar' && (
           <div className="rounded-lg border border-slate-700 bg-[#0b1220] px-2.5 py-1 text-[10px] font-bold text-slate-200 shadow-xl">
-            {paneProduct.toUpperCase()} · {RADAR_SITES.find((s) => s.id === radarSite || s.radarId === radarSite)?.network === 'TDWR' ? 'TDWR FIXED' : getRadarCapability(paneProduct)?.tiltSupport.length ? `${tilt}°` : 'NO TILT'}
+            {effectiveProduct.toUpperCase()} · {RADAR_SITES.find((s) => s.id === radarSite || s.radarId === radarSite)?.network === 'TDWR' ? 'TDWR FIXED' : getRadarCapability(effectiveProduct)?.tiltSupport.length ? `${tilt}°` : 'NO TILT'}
           </div>
         )}
         {paneMode === 'Satellite' && (
@@ -1331,7 +1471,7 @@ export default function MesoVortexWorkstation() {
       <RadarMap
         {...paneProps}
         mode={paneMode}
-        product={paneProduct}
+        product={effectiveProduct}
         satelliteSelection={paneSatelliteSelection}
         showSatelliteOverlay={showSatelliteOverlay}
         satelliteOverlayOpacity={satelliteOverlayOpacity}
@@ -1345,7 +1485,8 @@ export default function MesoVortexWorkstation() {
         onToolModeChange={setToolMode}
       />
     </div>
-  );
+    );
+  };
 
   const activePaneLabel = quadMode
     ? `Quad: ${quadPanes.map((p) => (p.mode === 'Radar' ? p.product.toUpperCase() : p.mode)).join(' / ')}`
@@ -1372,8 +1513,8 @@ export default function MesoVortexWorkstation() {
 
   const activeProductLabel = quadMode
     ? quadPanes.map(p => p.mode === 'Radar' ? p.product.toUpperCase() : p.mode).join(' / ')
-    : expertMode ? `${leftPane}+${rightPane}` : tab === 'Radar' ? product : tab;
-  const bannerProduct = tab === 'Radar' ? product : (expertMode ? product : product);
+    : expertMode ? `${leftPane}+${rightPane}` : tab === 'Radar' || tab === 'Composite' ? activeProduct : tab;
+  const bannerProduct = activeProduct;
 
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#0b1220] font-sans text-slate-100 selection:bg-sky-500/30">
@@ -1389,8 +1530,8 @@ export default function MesoVortexWorkstation() {
         />
       </div>
 
-      <div className="pointer-events-none relative z-40 flex shrink-0 items-center justify-between border-b border-slate-800 bg-[#111318] px-4 py-2">
-        <div className="pointer-events-auto flex items-center gap-2">
+      <div className="pointer-events-none relative z-40 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#111318] px-4 py-2">
+        <div className="pointer-events-auto flex min-w-0 flex-wrap items-center gap-2">
           <button
             onClick={() => setMenuOpen((v) => !v)}
             className="flex h-10 w-10 items-center justify-center rounded-full bg-[#181c22] text-amber-300 shadow-lg hover:bg-slate-700 transition font-black text-lg border border-slate-700 cursor-pointer"
@@ -1439,7 +1580,7 @@ export default function MesoVortexWorkstation() {
           </div>
         </div>
 
-        <div className="pointer-events-auto flex flex-col items-center">
+        <div className="pointer-events-auto flex min-w-0 flex-col items-center">
           <div className="flex items-center gap-2 rounded-full bg-[#181c22] px-3 py-1.5 shadow-lg border border-slate-700">
             <div
               onClick={() => setMenuOpen((v) => !v)}
@@ -1467,18 +1608,14 @@ export default function MesoVortexWorkstation() {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
             </button>
 
-            <div className="flex items-center gap-1 font-bold text-xs">
+            <div className="flex min-w-0 flex-wrap items-center justify-center gap-1 font-bold text-xs">
               {(['Radar', 'Composite', 'Satellite', 'Outlooks', 'Models'] as ModeTab[]).map((modeTab) => (
                 <button
                   key={modeTab}
                   onClick={() => {
                     setTab(modeTab);
-                    // Keep the compact control and banner honest when switching
-                    // between single-site and national product domains.
-                    if (modeTab === 'Composite') {
-                      setProduct('comp_ref');
-                    }
-                    if (modeTab === 'Radar') setProduct('ref');
+                    // Product state is per workspace: switching tabs never
+                    // rewrites another workspace's selected product.
                     setExpertMode(false);
                     setQuadMode(false);
                   }}
@@ -1489,64 +1626,6 @@ export default function MesoVortexWorkstation() {
                   {modeTab}
                 </button>
               ))}
-              {tab === 'Composite' && (
-                <>
-                  <select
-                    value={compositeSource}
-                    onChange={(e) => setCompositeSource(e.target.value)}
-                    className="rounded-full border border-slate-700 bg-[#111827] px-2 py-1.5 text-xs text-slate-200"
-                    aria-label="Composite radar source"
-                  >
-                    {COMPOSITE_SOURCES.map((s) => (
-                      <option key={s.id} value={s.id} disabled={s.status !== 'VERIFIED'}>
-                        {s.label}{s.status !== 'VERIFIED' ? ' (DATA UNAVAILABLE)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="hidden max-w-[22rem] truncate text-[11px] text-slate-400 xl:inline">
-                    {(() => { const s = COMPOSITE_SOURCES.find((x) => x.id === compositeSource); return s ? `${s.provenance} · refresh ${s.refreshMinutes ?? '—'} min · latency ${s.latencyMinutes ?? '—'} min` : ''; })()}
-                  </span>
-                  <div data-composite-options="true" className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setCompositeOptionsExpanded((v) => !v)}
-                      className="rounded-full border border-slate-700 bg-[#111827] px-2 py-1.5 text-[11px] text-slate-300 hover:bg-slate-700"
-                      aria-expanded={compositeOptionsExpanded}
-                      aria-label="Composite source details"
-                    >
-                      {compositeOptionsExpanded ? '▾' : '▸'} Source details
-                    </button>
-                    {compositeOptionsExpanded && (
-                      <div className="fixed right-2 top-16 z-50 max-h-[55vh] w-[min(16rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-slate-700 bg-[#0b1220] p-2 text-[11px] shadow-xl">
-                        <div className="mb-1 px-1 text-[10px] font-black uppercase tracking-wider text-slate-500">Composite sources</div>
-                        {COMPOSITE_SOURCES.map((s) => {
-                          const verified = s.status === 'VERIFIED';
-                          const active = compositeSource === s.id;
-                          return (
-                            <button
-                              key={s.id}
-                              type="button"
-                              disabled={!verified}
-                              onClick={() => setCompositeSource(s.id)}
-                              className={`flex w-full items-start gap-2 rounded border-b border-slate-800 px-1 py-1.5 text-left last:border-0 ${
-                                verified ? 'cursor-pointer hover:bg-slate-800/60' : 'cursor-not-allowed opacity-70'
-                              } ${active ? 'bg-sky-900/30' : ''}`}
-                            >
-                              <span className={verified ? 'text-emerald-300' : 'text-amber-300'}>{active ? '●' : verified ? '○' : '—'}</span>
-                              <div className="min-w-0 flex-1">
-                                <div className={`font-bold ${active ? 'text-sky-200' : 'text-slate-200'}`}>{s.label}</div>
-                                <div className="text-slate-400">{s.provenance}</div>
-                                <div className="text-slate-500">Refresh: {s.refreshMinutes ?? '—'} min · Latency: {s.latencyMinutes ?? '—'} min · Scope: {s.scope}</div>
-                                <div className={verified ? 'text-slate-500' : 'text-amber-300'}>{verified ? (active ? 'Selected' : 'Click to select') : 'DATA UNAVAILABLE'}</div>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
                 <button
                 onClick={() => { setExpertMode((v) => !v); setQuadMode(false); }}
                 className={`rounded-full px-3.5 py-1.5 transition cursor-pointer flex items-center gap-1 border ${
@@ -1576,6 +1655,69 @@ export default function MesoVortexWorkstation() {
               </button>
             </div>
           </div>
+
+          {tab === 'Composite' && !expertMode && !quadMode && (
+            <div
+              data-composite-source-bar="true"
+              className="mt-1.5 flex max-w-[min(92vw,46rem)] flex-wrap items-center justify-center gap-1.5 rounded-full border border-slate-700 bg-[#181c22] px-2.5 py-1.5 shadow-lg"
+            >
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Composite source</span>
+              <select
+                value={compositeSource}
+                onChange={(e) => setCompositeSource(e.target.value)}
+                className="min-w-0 max-w-[15rem] rounded-full border border-slate-700 bg-[#111827] px-2 py-1 text-[11px] text-slate-200"
+                aria-label="Composite radar source"
+              >
+                {COMPOSITE_SOURCES.map((s) => (
+                  <option key={s.id} value={s.id} disabled={s.status !== 'VERIFIED'}>
+                    {s.label}{s.status !== 'VERIFIED' ? ' (DATA UNAVAILABLE)' : ''}
+                  </option>
+                ))}
+              </select>
+              <span className="hidden max-w-[20rem] truncate text-[10px] text-slate-400 lg:inline">
+                {(() => { const s = COMPOSITE_SOURCES.find((x) => x.id === compositeSource); return s ? `${s.provenance} · refresh ${s.refreshMinutes ?? '—'} min · latency ${s.latencyMinutes ?? '—'} min` : ''; })()}
+              </span>
+              <div data-composite-options="true" className="relative">
+                <button
+                  type="button"
+                  onClick={() => setCompositeOptionsExpanded((v) => !v)}
+                  className="rounded-full border border-slate-700 bg-[#111827] px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-700"
+                  aria-expanded={compositeOptionsExpanded}
+                  aria-label="Composite source details"
+                >
+                  {compositeOptionsExpanded ? '▾' : '▸'} Source details
+                </button>
+                {compositeOptionsExpanded && (
+                  <div className="fixed right-2 top-16 z-50 max-h-[55vh] w-[min(16rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-slate-700 bg-[#0b1220] p-2 text-[11px] shadow-xl">
+                    <div className="mb-1 px-1 text-[10px] font-black uppercase tracking-wider text-slate-500">Composite sources</div>
+                    {COMPOSITE_SOURCES.map((s) => {
+                      const verified = s.status === 'VERIFIED';
+                      const active = compositeSource === s.id;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          disabled={!verified}
+                          onClick={() => setCompositeSource(s.id)}
+                          className={`flex w-full items-start gap-2 rounded border-b border-slate-800 px-1 py-1.5 text-left last:border-0 ${
+                            verified ? 'cursor-pointer hover:bg-slate-800/60' : 'cursor-not-allowed opacity-70'
+                          } ${active ? 'bg-sky-900/30' : ''}`}
+                        >
+                          <span className={verified ? 'text-emerald-300' : 'text-amber-300'}>{active ? '●' : verified ? '○' : '—'}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className={`font-bold ${active ? 'text-sky-200' : 'text-slate-200'}`}>{s.label}</div>
+                            <div className="text-slate-400">{s.provenance}</div>
+                            <div className="text-slate-500">Refresh: {s.refreshMinutes ?? '—'} min · Latency: {s.latencyMinutes ?? '—'} min · Scope: {s.scope}</div>
+                            <div className={verified ? 'text-slate-500' : 'text-amber-300'}>{verified ? (active ? 'Selected' : 'Click to select') : 'DATA UNAVAILABLE'}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {searchOpen && (
             <div className="mt-2 w-[min(32rem,calc(100vw-2rem))] rounded-2xl border border-slate-700 bg-[#111827] p-3 shadow-lg text-slate-100">
@@ -1729,7 +1871,7 @@ export default function MesoVortexWorkstation() {
           open={mesoaiOpen && workspacePanels[overlayMode].mesoai}
           onClose={() => setMesoaiOpen(false)}
           site={{ id: currentSite.id, name: currentSite.name, lat: currentSite.lat, lon: currentSite.lon }}
-          productKey={product}
+          productKey={activeProduct}
           warning={mesoaiWarning}
           satelliteSelection={activeSatSel}
           surfaceStations={surfaceGeoJson}
@@ -1771,17 +1913,17 @@ export default function MesoVortexWorkstation() {
         ) : expertMode ? (
           <div className={`flex h-full w-full ${tripleMode ? 'flex-col lg:flex-row' : ''}`}>
             <div className={`min-h-0 min-w-0 ${tripleMode ? 'flex-1 border-b lg:border-b-0 lg:border-r border-slate-700' : 'flex-1'}`}>
-              {renderPane(leftPane, product, satelliteSelection, 'left', 'expert-main', (mode) => setLeftPane(mode), undefined, (nextSat) => setSatelliteSelection(nextSat))}
+              {renderPane(leftPane, productForMode(leftPane), satelliteSelection, 'left', 'expert-main', (mode) => setLeftPane(mode), undefined, (nextSat) => setSatelliteSelection(nextSat))}
             </div>
             <div className={`${tripleMode ? 'hidden lg:block w-px bg-slate-700/80' : 'w-px bg-slate-700/80 '}`} />
             <div className={`min-h-0 min-w-0 ${tripleMode ? 'flex-1 border-b lg:border-b-0 lg:border-r border-slate-700' : 'flex-1'}`}>
-              {renderPane(rightPane, product, satelliteSelection, 'right', 'expert-main', (mode) => setRightPane(mode), undefined, (nextSat) => setSatelliteSelection(nextSat))}
+              {renderPane(rightPane, productForMode(rightPane), satelliteSelection, 'right', 'expert-main', (mode) => setRightPane(mode), undefined, (nextSat) => setSatelliteSelection(nextSat))}
             </div>
             {tripleMode && (
               <>
                 <div className="hidden lg:block w-px bg-slate-700/80" />
                 <div className="min-h-0 min-w-0 flex-1">
-                  {renderPane(thirdPane, product, satelliteSelection, 'third', 'expert-main', (mode) => setThirdPane(mode), undefined, (nextSat) => setSatelliteSelection(nextSat))}
+                  {renderPane(thirdPane, productForMode(thirdPane), satelliteSelection, 'third', 'expert-main', (mode) => setThirdPane(mode), undefined, (nextSat) => setSatelliteSelection(nextSat))}
                 </div>
               </>
             )}
@@ -1790,7 +1932,7 @@ export default function MesoVortexWorkstation() {
           <RadarMap
             {...paneProps}
             mode={tab}
-            product={product}
+            product={activeProduct}
             satelliteSelection={satelliteSelection}
             showSatelliteOverlay={showSatelliteOverlay}
             satelliteOverlayOpacity={satelliteOverlayOpacity}
@@ -1843,18 +1985,21 @@ export default function MesoVortexWorkstation() {
 
       {bottomBarOpen ? (
         <WeatherWiseRadarCard
-          mode={quadMode ? (quadPanes[0]?.mode || 'Radar') : expertMode ? leftPane : tab}
+          mode={controlMode}
           siteId={currentSite.id}
           siteName={currentSite.name}
-          product={product}
+          product={controlProduct}
           tilt={tilt}
           maxRefWindow={maxRefWindow}
           loopAvailable={timelineLoopAvailable}
           frameMetadata={playbackMeta ?? undefined}
           isPlaying={isPlaying}
+          expanded={radarDrawerOpen}
+          onExpandedChange={(next) => { setRadarDrawerOpen(next); if (next) setHsiOpen(false); }}
           onSelectProduct={(p) => {
-            selectRadarProduct(p);
-            setVolumeInspectorOpen(p === 'volume_scan');
+            if (controlMode === 'Composite') selectCompositeProduct(p);
+            else selectRadarProduct(p);
+            setVolumeInspectorOpen(p === 'volume_scan' && controlMode !== 'Composite');
           }}
           onSelectTilt={(t) => setTilt(t)}
           onSelectMaxRefWindow={(w) => setMaxRefWindow(w)}
@@ -1897,8 +2042,8 @@ export default function MesoVortexWorkstation() {
           onSelectModelField={(id) => setModelField(id)}
           spcDay={spcDay}
           onSelectSpcDay={(d) => setSpcDay(d as SpcDay)}
-          compositeProduct={product}
-          onSelectCompositeProduct={selectRadarProduct}
+          compositeProduct={compositeProduct}
+          onSelectCompositeProduct={selectCompositeProduct}
         />
       ) : (
         <button type="button" onClick={() => setBottomBarOpen(true)} className="absolute bottom-14 left-3 z-30 rounded-md border border-slate-700 bg-[#111827] px-3 py-2 text-[11px] font-bold text-slate-200 shadow-xl hover:bg-slate-900">Controls ▴</button>
@@ -1909,7 +2054,7 @@ export default function MesoVortexWorkstation() {
           role="status"
           aria-live="polite"
           aria-atomic="true"
-          className="warning-banner-enter absolute left-1/2 top-24 z-50 w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border bg-[#0b1220] p-4 text-left shadow-lg"
+          className={`warning-banner-enter absolute left-1/2 top-24 ${PANEL_Z.menu} w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 rounded-2xl border bg-[#0b1220] p-4 text-left shadow-lg`}
           style={{ borderColor: styledBanner.color }}
         >
           <div className="flex items-start gap-3">
@@ -1993,7 +2138,7 @@ export default function MesoVortexWorkstation() {
       )}
 
       {toolboxOpen && workspacePanels[overlayMode].toolbox && (
-        <div className="absolute bottom-16 right-3 z-40 w-[min(20rem,calc(100vw-1.5rem))]">
+        <div className={`absolute bottom-16 right-3 ${PANEL_Z.rail} w-[min(20rem,calc(100vw-1.5rem))]`}>
           <ToolboxPanel
             toolMode={toolMode}
             onSetToolMode={setToolMode}
@@ -2025,7 +2170,7 @@ export default function MesoVortexWorkstation() {
       )}
 
       {menuOpen && (
-        <div className="fixed inset-0 z-50 flex">
+        <div className={`fixed inset-0 ${PANEL_Z.menu} flex`}>
           <div className="w-64 max-w-[min(16rem,85vw)] bg-[#0b1220] border-r border-slate-800 p-3 shadow-lg text-slate-100 overflow-y-auto max-h-screen">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
               <span className="font-black text-sm tracking-wide text-sky-300">MesoVortex</span>
@@ -2155,7 +2300,7 @@ export default function MesoVortexWorkstation() {
       )}
 
       {openPanel && (
-        <div className="absolute right-4 top-20 bottom-24 z-40 w-[22rem] max-h-[72vh] overflow-auto rounded-md border border-slate-700 bg-[#111827] p-4 shadow-lg text-slate-100">
+        <div className={`absolute right-4 top-20 bottom-24 ${PANEL_Z.rail} w-[22rem] max-h-[72vh] overflow-auto rounded-md border border-slate-700 bg-[#111827] p-4 shadow-lg text-slate-100`}>
           <div className="flex items-center justify-between gap-2 mb-3">
             <div className="min-w-0">
               <div className="truncate text-[11px] font-black uppercase tracking-wider text-sky-300">{PANEL_LABELS[openPanel] ?? openPanel}</div>
@@ -2182,6 +2327,8 @@ export default function MesoVortexWorkstation() {
               errors={surfaceLayerErrors}
               onToggle={toggleSurfaceLayer}
               onFocusStation={focusSurfaceStation}
+              selectedStation={selectedStation}
+              onClearStation={() => setSelectedStation(null)}
             />
           )}
 
@@ -2399,7 +2546,25 @@ export default function MesoVortexWorkstation() {
 
           {openPanel === 'Settings' && (
             <div className="space-y-3 text-[11px] text-slate-300 max-h-[70vh] overflow-auto pr-1">
-              <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-1">
+              <div data-settings-nav="true" className="sticky top-0 z-10 -mx-1 flex flex-wrap gap-1 border-b border-slate-800 bg-[#111827]/95 px-1 pb-2 pt-1 backdrop-blur">
+                {SETTINGS_SECTIONS.map((section) => (
+                  <button
+                    key={section.id}
+                    type="button"
+                    onClick={() => goToSettingsSection(section.id)}
+                    aria-current={settingsSection === section.id ? 'true' : undefined}
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition ${
+                      settingsSection === section.id
+                        ? 'border-sky-500 bg-sky-900/40 text-sky-200'
+                        : 'border-slate-700 text-slate-400 hover:bg-slate-800 hover:text-white'
+                    }`}
+                  >
+                    {section.label}
+                  </button>
+                ))}
+              </div>
+
+              <div id="settings-section-layers" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-1">
                 <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Layers</div>
                 <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showLightning} onChange={(e)=>setShowLightning(e.target.checked)} />Lightning</label>
                 <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showRadarPills} onChange={(e)=>{ setShowRadarPills(e.target.checked); setShowRadarSites(e.target.checked); }} />Secondary Towers / Radar Pills</label>
@@ -2407,7 +2572,7 @@ export default function MesoVortexWorkstation() {
                 <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showCounties} onChange={(e)=>setShowCounties(e.target.checked)} />County boundaries</label>
               </div>
 
-              <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-1">
+              <div id="settings-section-observations" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-1">
                 <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Surface observations</div>
                 <label className="flex items-center gap-2 font-bold cursor-pointer">
                   <input
@@ -2439,7 +2604,7 @@ export default function MesoVortexWorkstation() {
                 <div className="text-[10px] text-slate-500">When OBSERVATIONS is on, every supported network plots together; duplicate stations resolve by source priority. Vendor networks without a verified feed stay DATA UNAVAILABLE.</div>
               </div>
 
-              <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
+              <div id="settings-section-overlays" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
                 <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Overlay profiles by mode</div>
                 {OVERLAY_MODES.map((mode) => (
                   <div key={mode.id} className="rounded border border-slate-800 p-2">
@@ -2487,7 +2652,7 @@ export default function MesoVortexWorkstation() {
                 </div>
               </div>
 
-              <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
+              <div id="settings-section-units" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
                 <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Velocity Units</div>
                 <div className="flex gap-1">
                   {(['mph','knots','kmh'] as const).map(u => (
@@ -2496,7 +2661,7 @@ export default function MesoVortexWorkstation() {
                 </div>
               </div>
 
-              <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
+              <div id="settings-section-palettes" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
                 <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Color Tables / Palettes</div>
                 <label className="block text-[10px] text-slate-500">Reflectivity Palette</label>
                 <select value={colorTable} onChange={(e)=>setColorTable(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 outline-none">
@@ -2512,7 +2677,7 @@ export default function MesoVortexWorkstation() {
                 {importedPalStatus && <div className="text-[10px] text-slate-400">{importedPalStatus}</div>}
               </div>
 
-              <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
+              <div id="settings-section-alerts" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
                 <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Alerts</div>
                 <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={warningPopup} onChange={(e)=>setWarningPopup(e.target.checked)} />Show warning banners</label>
                 <button type="button" onClick={()=>setAlertSettingsOpen(true)} className="w-full rounded-lg bg-slate-800 px-3 py-2 text-left text-[11px] font-bold text-slate-200 hover:bg-slate-700">
@@ -2521,7 +2686,7 @@ export default function MesoVortexWorkstation() {
                 <div className="text-[10px] text-slate-500">Voice, sounds, colors, per-type overrides, and reminder cadence live in one place: Alert Settings.</div>
               </div>
 
-              <div className="rounded-lg border border-slate-800 bg-[#111827] p-2">
+              <div id="settings-section-map" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2">
                 <div className="mb-1 text-[10px] font-black uppercase tracking-wider text-slate-500">Map Projection</div>
                 <div className="grid grid-cols-2 gap-1">
                   <button type="button" onClick={()=>handleSelectProjection('mercator')} className={`rounded-lg px-2 py-1.5 text-[11px] font-black ${projectionMode==='mercator'?'bg-slate-100 text-slate-900':'bg-slate-800 text-slate-200'}`}>Flat Map</button>
@@ -2533,6 +2698,7 @@ export default function MesoVortexWorkstation() {
                 Pane layout (Expert, Triple, Quad) is controlled from the top toolbar so there is only one place to switch it.
               </div>
 
+              <div id="settings-section-tools" className="scroll-mt-12">
               <ToolboxPanel
                 toolMode={toolMode}
                 onSetToolMode={setToolMode}
@@ -2551,6 +2717,7 @@ export default function MesoVortexWorkstation() {
                   if (cursor) void navigator.clipboard?.writeText(`${cursor.lat.toFixed(5)}, ${cursor.lon.toFixed(5)}`).catch(() => {});
                 }}
               />
+              </div>
             </div>
           )}
         </div>

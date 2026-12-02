@@ -12,7 +12,7 @@ assert.match(page, /tilt: string;/, 'user preferences must include tilt');
 assert.match(page, /tilt: '0\.5'/, 'default tilt must be a renderable code');
 assert.match(page, /tilt: typeof p\.tilt === 'string'/, 'persisted tilt must be validated');
 assert.match(page, /useState\(initialPrefs\.tilt\)/, 'tilt state must initialize from preferences');
-assert.match(page, /favoriteProducts, product, tilt, radarSite/, 'tilt must be persisted in the preference effect');
+assert.match(page, /favoriteProducts, product, compositeProduct, tilt, radarSite/, 'tilt and both workspace products must be persisted in the preference effect');
 
 // Product changes must not leave a tilt the frames route rejects.
 assert.match(page, /const selectRadarProduct/, 'page must centralize product selection');

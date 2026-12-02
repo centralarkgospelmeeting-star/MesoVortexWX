@@ -300,7 +300,7 @@ const LEGEND_META: Record<string, LegendMeta> = {
 };
 
 const LEGEND_ALIASES: Record<string, string> = {
-  ref: 'ref', reflectivity: 'ref', br: 'ref', max_ref: 'ref', ref_x: 'ref', comp_ref: 'ref',
+  ref: 'ref', reflectivity: 'ref', br: 'ref', max_ref: 'ref', ref_x: 'ref', comp_ref: 'ref', composite_n0q: 'ref',
   vel: 'vel', velocity: 'vel', bv: 'vel', srvel: 'vel', srv: 'vel', sr_v: 'vel', storm_relative_velocity: 'vel',
   cc: 'cc', correlation: 'cc', correlation_coefficient: 'cc',
   min_cc: 'min_cc', mcc: 'min_cc',

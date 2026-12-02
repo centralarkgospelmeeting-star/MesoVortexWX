@@ -18,7 +18,7 @@ assert.doesNotMatch(page, /\['Weather','Weather'\]/, 'flat duplicate-label menu 
 // Panels show a human title and one predictable close path.
 assert.match(page, /const PANEL_LABELS/, 'panel titles must be human-readable');
 assert.match(page, /PANEL_LABELS\[openPanel\] \?\? openPanel/, 'panel header must use the friendly title');
-assert.match(page, /event\.key !== 'Escape'[\s\S]{0,120}setMenuOpen\(false\)[\s\S]{0,80}setOpenPanel\(null\)/, 'Escape closes menu then panel');
+assert.match(page, /event\.key !== 'Escape'[\s\S]{0,900}setMenuOpen\(false\)[\s\S]{0,900}setOpenPanel\(null\)/, 'Escape closes menu, warning card, then panel');
 
 // One owner per control: pane layout lives in the toolbar, alert policy lives in Alert Settings.
 assert.doesNotMatch(page, /Enable Expert Mode|Enable Triple View|Enable Quad View/, 'settings must not duplicate pane layout controls');

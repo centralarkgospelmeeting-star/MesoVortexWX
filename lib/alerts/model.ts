@@ -178,6 +178,14 @@ function readEventCodes(value: unknown): string[] {
   return codes.slice(0, 12);
 }
 
+/** Accepts a pre-extracted eventCodes array or a raw NWS eventCode object. */
+function readEventCodesField(properties: any): string[] {
+  if (Array.isArray(properties?.eventCodes)) {
+    return properties.eventCodes.filter((c: unknown) => typeof c === 'string' && c).slice(0, 12);
+  }
+  return readEventCodes(properties?.eventCode);
+}
+
 function readParameters(value: unknown): Record<string, string[]> {
   if (!value || typeof value !== 'object') return {};
   const out: Record<string, string[]> = {};
@@ -227,7 +235,7 @@ export function normalizeNwsAlert(feature: any): WeatherAlert | null {
     onset: safeIso(properties.onset),
     ends: safeIso(properties.ends),
     expires: safeIso(properties.expires) || safeIso(properties.ends),
-    eventCodes: readEventCodes(properties.eventCode),
+    eventCodes: readEventCodesField(properties),
     parameters: readParameters(properties.parameters),
     color: colors.color,
     lineColor: colors.lineColor,
@@ -280,12 +288,21 @@ export function alertsToFeatureCollection(alerts: WeatherAlert[]) {
           urgency: alert.urgency,
           certainty: alert.certainty,
           headline: alert.headline,
+          // The map collection is also the client's alert-detail source. Keep
+          // the full NWS narrative and structured parameters so the detail
+          // panel can render real text instead of DATA UNAVAILABLE.
+          description: alert.description,
+          instruction: alert.instruction,
           areaDesc: alert.areaDesc,
           senderName: alert.senderName,
           wfo: alert.wfo,
           sent: alert.sent,
           effective: alert.effective,
+          onset: alert.onset,
+          ends: alert.ends,
           expires: alert.expires,
+          eventCodes: alert.eventCodes,
+          parameters: alert.parameters,
           color: alert.color,
           lineColor: alert.lineColor,
           places: alert.places,

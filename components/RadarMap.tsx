@@ -1723,6 +1723,8 @@ export function RadarMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
+    // Optional satellite overlay on the radar/composite workflows. It never
+    // replaces the base product and never renders an unverified tile URL.
     const enabled = showSatelliteOverlay && mode !== 'Satellite' && !crossSectionMode;
     if (!enabled) {
       if (map.getLayer(SATELLITE_OVERLAY_LAYER_ID)) map.removeLayer(SATELLITE_OVERLAY_LAYER_ID);

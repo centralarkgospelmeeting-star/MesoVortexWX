@@ -72,8 +72,12 @@ assert.match(bannerMount, /satelliteProductId=\{activeSatSel\.productId\}/, 'ban
 for (const removed of ['radarSite=', 'tilt=', 'satelliteDescription=', 'modelStatus=', 'alertBanner=']) {
   assert.ok(!bannerMount.includes(removed), `banner mount must stay compact: ${removed}`);
 }
-assert.match(page, /modeTab === 'Composite'\) \{\s*setProduct\('comp_ref'\)/, 'entering Composite must start from the documented national mosaic');
-assert.match(page, /modeTab === 'Radar'\) setProduct\('ref'\)/, 'entering Radar must start from reflectivity');
+// Phase 4G: product selection is per workspace, so entering a mode must not
+// rewrite another workspace's product.
+assert.match(page, /compositeProduct: 'comp_ref'/, 'Composite must start from the documented national mosaic');
+assert.match(page, /product: 'ref'/, 'Radar must start from reflectivity');
+assert.doesNotMatch(page, /modeTab === 'Composite'\) \{\s*setProduct\('comp_ref'\)/, 'entering Composite must not overwrite the radar product');
+assert.doesNotMatch(page, /modeTab === 'Radar'\) setProduct\('ref'\)/, 'entering Radar must not reset the radar product');
 
 const matrix = fs.readFileSync('lib/radar/capability-matrix.ts', 'utf8');
 assert.match(matrix, /id: 'composite_n0q'/, 'existing national N0Q composite must have explicit provenance');

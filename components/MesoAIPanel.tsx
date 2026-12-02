@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { AnalysisMode, AnalysisResult, Detection, WatcherSummary, WarningContext, WeatherObservation } from '../lib/mesoai/types';
 import type { SatelliteSelection } from '../lib/satellite';
+import { PANEL_Z } from '../lib/ui/panel-layers';
 
 type Props = {
   open: boolean;
@@ -147,7 +148,7 @@ export function MesoAIPanel({ open, onClose, site, productKey, warning, satellit
   return (
     <div
       data-mesoai-panel="true"
-      className="fixed right-3 top-16 z-50 flex max-h-[calc(100vh-5rem)] w-[min(26rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-slate-700 bg-[#0b1220]/98 text-slate-100 shadow-2xl backdrop-blur"
+      className={`fixed right-3 top-16 ${PANEL_Z.rail} flex max-h-[calc(100vh-5rem)] w-[min(26rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-slate-700 bg-[#0b1220]/98 text-slate-100 shadow-2xl backdrop-blur`}
     >
       <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2">
         <div>
