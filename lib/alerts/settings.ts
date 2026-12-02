@@ -47,6 +47,18 @@ export type AlertCustomSounds = {
   flashFloodWarning?: string;
 };
 
+export type CustomAlertCategory = {
+  id: string;
+  label: string;
+  /** Substring (case-insensitive) matched against event text. */
+  match: string;
+  color: string;
+  sound: string | null;
+  voice: boolean;
+  enabled: boolean;
+  notify: boolean;
+};
+
 export type AlertColorSettings = {
   tornadoWarning: string;
   severeThunderstormWarning: string;
@@ -75,6 +87,10 @@ export type AlertSettings = {
   notificationAutoMinimize: boolean;
   emergencyEffects: boolean;
   emergencyReminders: boolean;
+  /** User-defined custom alert categories (audio + color + matching). */
+  customCategories: CustomAlertCategory[];
+  /** Professional male dispatcher voice (deep, calm, commanding). */
+  dispatcherVoice: boolean;
   reminderIntervalMs: number;
   voiceURI: string | null;
   voicePitch: number;
@@ -114,6 +130,8 @@ export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   notificationAutoMinimize: true,
   emergencyEffects: true,
   emergencyReminders: true,
+  customCategories: [],
+  dispatcherVoice: true,
   reminderIntervalMs: 300000,
   voiceURI: null,
   voicePitch: 0.8,
@@ -150,6 +168,19 @@ export function loadAlertSettings(): AlertSettings {
         ? parsed.notificationAutoMinimize : DEFAULT_ALERT_SETTINGS.notificationAutoMinimize,
       emergencyEffects: typeof parsed?.emergencyEffects === 'boolean'
         ? parsed.emergencyEffects : DEFAULT_ALERT_SETTINGS.emergencyEffects,
+      dispatcherVoice: typeof parsed?.dispatcherVoice === 'boolean'
+        ? parsed.dispatcherVoice : DEFAULT_ALERT_SETTINGS.dispatcherVoice,
+      customCategories: Array.isArray(parsed?.customCategories)
+        ? parsed.customCategories
+            .filter((c: unknown): c is CustomAlertCategory => Boolean(c) && typeof (c as CustomAlertCategory).id === 'string')
+            .map((c: CustomAlertCategory) => ({
+              id: c.id, label: typeof c.label === 'string' ? c.label : c.id,
+              match: typeof c.match === 'string' ? c.match : '',
+              color: typeof c.color === 'string' ? c.color : '#64748b',
+              sound: typeof c.sound === 'string' ? c.sound : null,
+              voice: Boolean(c.voice), enabled: c.enabled !== false, notify: c.notify !== false,
+            }))
+        : [],
       emergencyReminders: typeof parsed?.emergencyReminders === 'boolean'
         ? parsed.emergencyReminders : DEFAULT_ALERT_SETTINGS.emergencyReminders,
       reminderIntervalMs: Number.isFinite(parsed?.reminderIntervalMs)
@@ -185,6 +216,8 @@ export function saveAlertSettings(settings: AlertSettings) {
 }
 
 export function eventColorOverride(event: string, category: string, settings: AlertSettings): string | null {
+  const custom = (settings.customCategories || []).find((c) => c.enabled && c.match && String(event).toLowerCase().includes(c.match.toLowerCase()));
+  if (custom) return custom.color;
   const type = alertTypeForEvent(event);
   const pref = type ? settings.categoryPrefs?.[type.id] : null;
   if (pref) return pref.color;

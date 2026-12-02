@@ -11,6 +11,7 @@ import { WeatherWiseRadarCard } from '../components/WeatherWiseRadarCard';
 import { MesoAIPanel } from '../components/MesoAIPanel';
 import { ToolboxPanel, type ToolMode } from '../components/map-tools/ToolboxPanel';
 import { WeatherWiseAlertsPanel } from '../components/WeatherWiseAlertsPanel';
+import { AlertLocationMonitor } from '../components/alerts/AlertLocationMonitor';
 import { AlertSettingsPanel } from '../components/AlertSettingsPanel';
 import { RADAR_SITES } from '../lib/radar-config';
 import { getRadarCapability } from '../lib/radar/capability-matrix';
@@ -888,6 +889,10 @@ export default function MesoVortexWorkstation() {
   // continuous and only starts after a full interval has elapsed.
   const activeTornadoEmergency = useMemo(
     () => styledAlerts.some((a) => isEmergencyEvent(a.event) && /tornado/i.test(a.event)),
+    [styledAlerts]
+  );
+  const tornadoEmergencyAlert = useMemo(
+    () => styledAlerts.find((a) => /tornado emergency/i.test(a.event)) || null,
     [styledAlerts]
   );
   useEffect(() => {
@@ -1835,6 +1840,16 @@ export default function MesoVortexWorkstation() {
           </div>
 
           {alertsOpen && (
+            <div className="absolute right-3 top-full mt-2 z-[44] w-[min(22rem,calc(100vw-1.5rem))]">
+              <AlertLocationMonitor
+                alerts={styledAlerts}
+                customPolygons={toolDrawings.filter((d) => d.kind === 'polygon').map((d) => ({ id: d.id, label: d.label, points: d.points }))}
+                onSelectAlert={(a) => { setLocationContext(null); setSelectedAlertId(a.id); setAlertsOpen(true); }}
+              />
+            </div>
+          )}
+
+          {alertsOpen && (
             <WeatherWiseAlertsPanel
               alerts={styledFilteredAlerts}
               counts={alertCounts}
@@ -1866,7 +1881,13 @@ export default function MesoVortexWorkstation() {
         </div>
       </div>
 
-      <div className="relative min-h-0 flex-1 pb-10">
+      <div className="relative min-h-0 flex-1 pb-10" data-emergency-mode={activeTornadoEmergency ? 'tornado-emergency' : 'none'}>
+        {activeTornadoEmergency && (
+          <div data-tornado-emergency="true" className="absolute left-1/2 top-2 z-[46] w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border-2 border-red-500 bg-red-950/95 px-3 py-2 text-center text-[11px] font-black uppercase tracking-wider text-red-100 shadow-2xl">
+            TORNADO EMERGENCY{tornadoEmergencyAlert?.areaDesc ? ` — ${tornadoEmergencyAlert.areaDesc}` : ''}
+            <div className="mt-0.5 text-[10px] font-semibold normal-case tracking-normal text-red-200">Seek shelter immediately. Emergency mode active. {alertSettings.emergencyEffects ? 'Special visualization on.' : ''} {alertSettings.emergencyReminders ? 'Special audio reminders on.' : ''}</div>
+          </div>
+        )}
         {!quadMode && !expertMode && workspacePanels[overlayMode].hsi && (
           <HsiPanel
             open={hsiOpen}

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ALERT_CATEGORY_META, alertExpiryLabel, formatAlertTime, sortAlerts, type WeatherAlert } from '../lib/alerts/model';
 import { distanceMeters, pointInGeometry } from '../lib/map-tools/geo';
 import { PANEL_Z, PANEL_CHROME } from '../lib/ui/panel-layers';
+import { placesAffected } from '../lib/alerts/places';
+import { populationImpact } from '../lib/alerts/population';
 import type { ReportDetail } from './reports/ReportDetailPopup';
 
 type NearbyReport = { id: string; hazard?: string; notes?: string; timeIso?: string; lat?: number; lon?: number; distanceM?: number; source?: string };
@@ -208,6 +210,7 @@ export function AlertDetailsPanel({ alert, context, onClose, onSelectAlert, onSe
   const warningCount = contextAlerts.filter((a) => a.category === 'warning').length;
   if (!alert && !context) return null;
   const nearest = context?.nearestRadarSites?.[0];
+  const pop = alert ? populationImpact(alert) : { population: null, densityPerKm2: null, criticalFacilities: null, criticalFacilityNames: [], populationSource: null, densitySource: null, facilitiesSource: null };
 
   return (
     <div
@@ -245,6 +248,20 @@ export function AlertDetailsPanel({ alert, context, onClose, onSelectAlert, onSe
       </div>
       {!collapsed && (
       <div className="min-h-0 flex-1 overflow-auto p-3 space-y-2.5">
+        <ol data-alert-triage="true" aria-label="Alert triage workflow" className="flex flex-wrap items-center gap-1 text-[10px] text-slate-400">
+          {[
+            { id: 'summary', label: 'Alert summary', anchor: 'data-section="alerts"' },
+            { id: 'details', label: 'Alert details', anchor: 'alert' },
+            { id: 'radar', label: 'Nearest radar', anchor: 'data-section="radar"' },
+            { id: 'reports', label: 'Reports', anchor: 'data-section="reports"' },
+            { id: 'impacts', label: 'Impacts', anchor: 'data-impacts="true"' },
+          ].map((step, i, arr) => (
+            <li key={step.id} data-triage-step={step.id} className="flex items-center gap-1">
+              <span className="rounded bg-slate-800 px-1.5 py-0.5 font-bold text-slate-200">{step.label}</span>
+              {i < arr.length - 1 && <span aria-hidden="true">→</span>}
+            </li>
+          ))}
+        </ol>
         {context && (
           <>
             <section data-section="alerts" aria-label="Warnings and alerts">
@@ -326,9 +343,10 @@ export function AlertDetailsPanel({ alert, context, onClose, onSelectAlert, onSe
                 <Row label="Expiration time" value={formatAlertTime(alert.expires)} />
                 <Row label="Remaining time" value={alertExpiryLabel(alert)} />
                 <Row label="Affected area" value={alert.areaDesc || 'Unavailable'} />
-                <Row label="Places affected" value={alert.places?.length ? alert.places.join(', ') : 'DATA UNAVAILABLE'} />
-                <Row label="Population in polygon" value="DATA UNAVAILABLE" />
-                <Row label="Population density" value="DATA UNAVAILABLE" />
+                <Row label="Places affected" value={placesAffected(alert).length ? placesAffected(alert).join(', ') : 'DATA UNAVAILABLE'} />
+                <Row label="Population in polygon" value={pop.population !== null ? String(pop.population) : 'DATA UNAVAILABLE'} />
+                <Row label="Population density" value={pop.densityPerKm2 !== null ? `${pop.densityPerKm2}/km²` : 'DATA UNAVAILABLE'} />
+                <Row label="Critical facilities" value={pop.criticalFacilities !== null ? String(pop.criticalFacilities) : 'DATA UNAVAILABLE'} />
                 <Row label="Schools" value="DATA UNAVAILABLE" />
                 <Row label="Hospitals" value="DATA UNAVAILABLE" />
                 <Row label="Storm motion" value={extractStormMotion(alert.description || alert.headline)} />
@@ -338,7 +356,7 @@ export function AlertDetailsPanel({ alert, context, onClose, onSelectAlert, onSe
                   <div className="text-[11px] leading-snug text-slate-100 whitespace-pre-wrap">{alert.headline || 'DATA UNAVAILABLE'}</div>
                 </div>
                 <div className="border-t border-slate-800 pt-1.5 mt-1.5">
-                  <div className="text-[11px] font-black uppercase tracking-wider text-slate-400">Impacts</div>
+                  <div className="text-[11px] font-black uppercase tracking-wider text-slate-400" data-impacts="true">Impacts</div>
                   <div className="text-[11px] leading-snug text-slate-200 whitespace-pre-wrap">
                     {alert.description ? impactText(alert.description) : 'DATA UNAVAILABLE'}
                   </div>

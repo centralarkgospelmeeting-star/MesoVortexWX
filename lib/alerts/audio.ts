@@ -163,13 +163,15 @@ export function playAlertAudio(event: string, category: AlertCategory, settings:
   if (!profileAllowsTone(settings.soundProfile)) return;
   const type = alertTypeForEvent(event);
   const pref = type ? settings.categoryPrefs?.[type.id] : null;
-  if (pref && !pref.enabled) return;
-  const uploaded = alertSoundForEvent(event, settings);
+  const customCat = (settings.customCategories || []).find((c) => c.enabled && c.match && String(event).toLowerCase().includes(c.match.toLowerCase()));
+  if (pref && !pref.enabled && !customCat) return;
+  if (customCat && customCat.enabled === false) return;
+  const uploaded = alertSoundForEvent(event, settings) || customCat?.sound || null;
   const sound = uploaded || pref?.sound;
   // Bundled default recordings contain their own announcement; do not layer
   // synthesized speech on top of them. Uploaded sounds honor voice settings.
   const bundled = !uploaded && typeof sound === 'string' && sound.startsWith('/alerts/');
-  const speak = !bundled && (pref ? pref.voice && settings.speech.enabled : settings.speech.enabled);
+  const speak = !bundled && (customCat ? customCat.voice && settings.speech.enabled : (pref ? pref.voice && settings.speech.enabled : settings.speech.enabled));
   const after = type?.id === 'tornado-emergency' ? () => { if (profileAllowsTone(settings.soundProfile)) playSiren(10, true); } : undefined;
 
   if (sound && typeof sound === 'string' && playAudioFile(sound)) {
@@ -249,11 +251,16 @@ export function speakAlertText(text: string, settings: AlertSettings, onEnd?: ()
     if (settings.voiceURI) {
       const chosen = voices.find((voice) => voice.voiceURI === settings.voiceURI);
       if (chosen) utterance.voice = chosen;
+    } else if (settings.dispatcherVoice !== false) {
+      // Professional male dispatcher voice: deep, calm, commanding. Prefer an
+      // explicit male English voice; fall back to any English voice; never
+      // fabricate a voice that isn't installed.
+      const male = voices.find((voice) => /male|david|daniel|alex|aaron|arthur|guy/i.test(voice.name) && /^en(-|_)/i.test(voice.lang))
+        || voices.find((voice) => /male/i.test(voice.name));
+      const preferred = male || voices.find((voice) => /^en(-|_)/i.test(voice.lang));
+      if (preferred) utterance.voice = preferred;
     } else {
-      // Default: deep, calm, commanding male-style voice when the platform
-      // exposes one; never a cheerful or conversational voice.
-      const preferred = voices.find((voice) => /male|david|daniel|alex|google us english/i.test(voice.name) && /^en(-|_)/i.test(voice.lang))
-        || voices.find((voice) => /^en(-|_)/i.test(voice.lang));
+      const preferred = voices.find((voice) => /^en(-|_)/i.test(voice.lang));
       if (preferred) utterance.voice = preferred;
     }
     if (onEnd) utterance.onend = onEnd;

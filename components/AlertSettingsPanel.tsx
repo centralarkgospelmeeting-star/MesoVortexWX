@@ -167,9 +167,19 @@ export function AlertSettingsPanel({ settings, onChange, onClose, onPreviewNotif
             ))}
           </section>
 
+          <section className="space-y-2">
+            <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">Dispatcher voice</div>
+            <label className="flex items-center gap-2 text-[11px] font-bold text-slate-200">
+              <input type="checkbox" checked={settings.dispatcherVoice} onChange={(e) => set({ dispatcherVoice: e.target.checked })} />
+              Professional male dispatcher voice
+            </label>
+            <div className="text-[10px] text-slate-500">Deep, calm, commanding male voice when the platform exposes one; never a cheerful/conversational voice. Choose a specific voice below if available.</div>
+          </section>
+
           <section className="space-y-2 md:col-span-2">
-            <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">Test alert audio</div>
-            <div className="text-[10px] text-slate-500">Plays the configured tone and voice, then shows the exact notification treatment without waiting for a real warning.</div>
+            <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">Audio test center</div>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Test alert audio</div>
+            <div className="text-[10px] text-slate-500">Test tone, dispatcher voice, per-category sound, per-alert color, and notification treatment without waiting for a real warning. Professional male dispatcher voice is the default; silent profile produces no audio.</div>
             <div className="flex flex-wrap gap-1.5">
               {TEST_ALERTS.map((test) => (
                 <button
@@ -182,6 +192,27 @@ export function AlertSettingsPanel({ settings, onChange, onClose, onPreviewNotif
                 </button>
               ))}
             </div>
+          </section>
+
+          <section className="space-y-2 md:col-span-2">
+            <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">Custom categories</div>
+            <div className="text-[10px] text-slate-500">User-defined categories matching event text; custom sound + per-category color + voice. No new weather products.</div>
+            <button type="button" onClick={() => set({ customCategories: [...(settings.customCategories||[]), { id: `custom-${Date.now()}`, label: 'Custom category', match: '', color: '#64748b', sound: null, voice: true, enabled: true, notify: true }] })} className="rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-[11px] font-bold hover:bg-slate-800">+ Add custom category</button>
+            {(settings.customCategories||[]).map((cat, i) => (
+              <div key={cat.id} className="rounded border border-slate-800 bg-[#0b1220] p-2 space-y-1 text-[10px]">
+                <div className="flex items-center gap-1">
+                  <input value={cat.label} onChange={(e) => set({ customCategories: settings.customCategories.map((c, j) => j===i ? { ...c, label: e.target.value } : c) })} className="flex-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-1" placeholder="Label" />
+                  <input type="color" aria-label="Custom category color" value={cat.color} onChange={(e) => set({ customCategories: settings.customCategories.map((c, j) => j===i ? { ...c, color: e.target.value } : c) })} className="h-6 w-8 rounded border border-slate-700 bg-transparent" />
+                  <button type="button" onClick={() => set({ customCategories: settings.customCategories.filter((_, j) => j!==i) })} className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white" aria-label="Remove custom category">✕</button>
+                </div>
+                <input value={cat.match} onChange={(e) => set({ customCategories: settings.customCategories.map((c, j) => j===i ? { ...c, match: e.target.value } : c) })} className="w-full rounded border border-slate-700 bg-slate-900 px-1.5 py-1" placeholder="Match event text (e.g. Tornado Emergency)" />
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-1"><input type="checkbox" checked={cat.enabled} onChange={(e) => set({ customCategories: settings.customCategories.map((c, j) => j===i ? { ...c, enabled: e.target.checked } : c) })} /> Show</label>
+                  <label className="flex items-center gap-1"><input type="checkbox" checked={cat.notify} onChange={(e) => set({ customCategories: settings.customCategories.map((c, j) => j===i ? { ...c, notify: e.target.checked } : c) })} /> Notify</label>
+                  <label className="flex items-center gap-1"><input type="checkbox" checked={cat.voice} onChange={(e) => set({ customCategories: settings.customCategories.map((c, j) => j===i ? { ...c, voice: e.target.checked } : c) })} /> Voice</label>
+                </div>
+              </div>
+            ))}
           </section>
 
           <section className="space-y-2">
