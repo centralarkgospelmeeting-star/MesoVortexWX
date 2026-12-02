@@ -50,6 +50,7 @@ import {
 } from '../lib/overlay-profiles';
 import { METARPanel, type SurfaceSource } from '../components/METARPanel';
 import { SurfaceLayersPanel, type SurfaceLayerStatus } from '../components/surface/SurfaceLayersPanel';
+import { loadFavoriteStations, saveFavoriteStations, favoriteKindFor, type FavoriteStation } from '../lib/surface/favorites';
 import { declusterStationPlots, normalizeStationPlots, observationBbox } from '../lib/surface/station-model';
 import { OBSERVATION_MASTER_LAYERS, SURFACE_LAYERS, type SurfaceLayerId, type StationPlot } from '../lib/surface/types';
 import {
@@ -501,6 +502,24 @@ export default function MesoVortexWorkstation() {
   const [alertPanelPinned, setAlertPanelPinned] = useState(false);
   const [radarDrawerOpen, setRadarDrawerOpen] = useState(false);
   const [selectedStation, setSelectedStation] = useState<StationPlot | null>(null);
+  const [favoriteStations, setFavoriteStations] = useState<FavoriteStation[]>([]);
+  // Release Track B: Observation Mode workflow.
+  const [observationMode, setObservationMode] = useState(false);
+  const [observationSubMode, setObservationSubMode] = useState<'observation' | 'surface-analysis' | 'station-inspection'>('observation');
+  useEffect(() => { setFavoriteStations(loadFavoriteStations()); }, []);
+  const toggleFavoriteStation = useCallback((station: StationPlot) => {
+    setFavoriteStations((prev) => {
+      const id = station.id;
+      const exists = prev.some((f) => f.id === id);
+      const next = exists ? prev.filter((f) => f.id !== id) : [...prev, {
+        id, stationId: station.stationId, name: station.name, icao: station.icao ?? null,
+        network: station.network, lat: station.lat, lon: station.lon,
+        kind: favoriteKindFor(station.network, station.icao ?? null),
+      } as FavoriteStation];
+      saveFavoriteStations(next);
+      return next;
+    });
+  }, []);
   const [selectedReport, setSelectedReport] = useState<ReportDetail | null>(null);
   const [cursor, setCursor] = useState<{ lat: number; lon: number } | null>(null);
   const [toolboxOpen, setToolboxOpen] = useState(false);
@@ -2390,6 +2409,15 @@ export default function MesoVortexWorkstation() {
               onFocusStation={focusSurfaceStation}
               selectedStation={selectedStation}
               onClearStation={() => setSelectedStation(null)}
+              favoriteIds={favoriteStations.map((f) => f.id)}
+              onToggleFavorite={toggleFavoriteStation}
+              favorites={favoriteStations}
+              onFocusFavorite={(f) => { setFocusTarget({ lat: f.lat, lon: f.lon, zoom: Math.max(8, mapCenter.zoom), ts: Date.now() }); }}
+              observationMode={observationMode}
+              observationSubMode={observationSubMode}
+              onToggleObservationMode={() => { setObservationMode((v) => !v); setTab('Radar'); setOpenPanel('Surface'); }}
+              onSetObservationSubMode={(m) => { setObservationSubMode(m); if (m === 'station-inspection') setObservationMode(true); }}
+              stormReports={spotterReportsForContext}
             />
           )}
 

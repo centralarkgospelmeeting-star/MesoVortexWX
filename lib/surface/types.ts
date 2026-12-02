@@ -55,7 +55,13 @@ export interface StationPlot {
   /** Unique key for this station/network combination. */
   id: string;
   stationId: string;
+  /** ICAO identifier for aviation sites; null/DATA UNAVAILABLE when not an ICAO station. */
+  icao: string | null;
+  /** IATA identifier when a verified source provides it. */
+  iata: string | null;
   name: string | null;
+  /** City when a verified source provides it. */
+  city: string | null;
   network: SurfaceNetworkId;
   layer: SurfaceLayerId;
   stationType: string | null;
