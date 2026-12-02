@@ -204,3 +204,16 @@ html, body {
   background-position: center;
   background-repeat: no-repeat;
 }
+
+/* Release Track C: Broadcast Mode */
+.broadcast-mode { font-size: 18px; }
+.broadcast-mode .text-\[10px\] { font-size: 11px !important; }
+.broadcast-mode .text-\[11px\] { font-size: 12px !important; }
+.broadcast-mode .text-xs { font-size: 0.95rem !important; }
+.broadcast-mode .text-sm { font-size: 1rem !important; }
+/* Cleaner graphics: reduce decorative clutter, keep map readable. */
+.broadcast-mode .hsi-radar-backdrop { box-shadow: none; }
+/* Presenter mode: hide chrome/footer/panels for streaming. */
+.presenter-mode footer { display: none !important; }
+.presenter-mode [data-alert-location-monitor] { display: none !important; }
+.presenter-mode [data-settings-nav] { display: none !important; }

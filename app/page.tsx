@@ -12,6 +12,8 @@ import { MesoAIPanel } from '../components/MesoAIPanel';
 import { ToolboxPanel, type ToolMode } from '../components/map-tools/ToolboxPanel';
 import { WeatherWiseAlertsPanel } from '../components/WeatherWiseAlertsPanel';
 import { AlertLocationMonitor } from '../components/alerts/AlertLocationMonitor';
+import { BroadcastAlertGraphic } from '../components/BroadcastAlertGraphic';
+import { BroadcastControls } from '../components/BroadcastControls';
 import { AlertSettingsPanel } from '../components/AlertSettingsPanel';
 import { RADAR_SITES } from '../lib/radar-config';
 import { getRadarCapability } from '../lib/radar/capability-matrix';
@@ -574,6 +576,9 @@ export default function MesoVortexWorkstation() {
   });
   const [mesoaiOpen, setMesoaiOpen] = useState(false);
   const [broadcastMode, setBroadcastMode] = useState(false);
+  // Release Track C: Broadcast Mode (meteorologist + streamer workflow).
+  const [presenterMode, setPresenterMode] = useState(false);
+  const [broadcastAlertOpen, setBroadcastAlertOpen] = useState(false);
   const [workspacePanels, setWorkspacePanels] = useState(() => {
     if (typeof window === 'undefined') return DEFAULT_WORKSPACE_PANELS;
     try {
@@ -1530,7 +1535,11 @@ export default function MesoVortexWorkstation() {
   const bannerProduct = activeProduct;
 
   return (
-    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#0b1220] font-sans text-slate-100 selection:bg-sky-500/30">
+    <div
+      data-broadcast={broadcastMode ? 'true' : 'false'}
+      data-presenter={presenterMode ? 'true' : 'false'}
+      className={`relative flex h-screen w-screen flex-col overflow-hidden bg-[#0b1220] font-sans text-slate-100 selection:bg-sky-500/30 ${broadcastMode ? 'broadcast-mode' : ''} ${presenterMode ? 'presenter-mode' : ''}`}
+    >
       <div className="z-50 shrink-0">
         <ProductInfoBanner
           tab={tab}
@@ -1882,6 +1891,23 @@ export default function MesoVortexWorkstation() {
       </div>
 
       <div className="relative min-h-0 flex-1 pb-10" data-emergency-mode={activeTornadoEmergency ? 'tornado-emergency' : 'none'}>
+        {broadcastMode && (
+          <div className="absolute left-1/2 top-1 z-[47] -translate-x-1/2">
+            <BroadcastControls
+              broadcastMode={broadcastMode}
+              presenterMode={presenterMode}
+              onToggleBroadcast={() => { setBroadcastMode((v) => !v); setPresenterMode(false); }}
+              onTogglePresenter={() => setPresenterMode((v) => !v)}
+              onFullscreenAlert={() => setBroadcastAlertOpen(true)}
+              onToggleFullscreen={() => { if (document.fullscreenElement) void document.exitFullscreen?.(); else void document.documentElement.requestFullscreen?.().catch(() => {}); }}
+            />
+          </div>
+        )}
+        <BroadcastAlertGraphic
+          alert={tornadoEmergencyAlert || (broadcastAlertOpen ? (styledAlerts.find((a) => a.category === 'warning') || null) : null)}
+          open={broadcastMode && broadcastAlertOpen}
+          onClose={() => setBroadcastAlertOpen(false)}
+        />
         {activeTornadoEmergency && (
           <div data-tornado-emergency="true" className="absolute left-1/2 top-2 z-[46] w-[min(40rem,calc(100vw-2rem))] -translate-x-1/2 rounded-lg border-2 border-red-500 bg-red-950/95 px-3 py-2 text-center text-[11px] font-black uppercase tracking-wider text-red-100 shadow-2xl">
             TORNADO EMERGENCY{tornadoEmergencyAlert?.areaDesc ? ` — ${tornadoEmergencyAlert.areaDesc}` : ''}
@@ -2286,7 +2312,7 @@ export default function MesoVortexWorkstation() {
                 onClick={() => { setBroadcastMode((v) => !v); setMenuOpen(false); }}
                 className="w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-white"
               >
-                {broadcastMode ? 'Exit' : 'Enter'} Broadcast Workspace
+                {broadcastMode ? 'Exit' : 'Enter'} Broadcast Mode
               </button>
               <button
                 key="TropicalMode"
