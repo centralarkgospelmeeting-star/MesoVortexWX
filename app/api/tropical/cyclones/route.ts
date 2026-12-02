@@ -71,7 +71,7 @@ function extractCurrentPoint(pointsFc: any): any | null {
   return current;
 }
 
-function stormFromSlot(slot: Slot, pointsFc: any, trackFc: any, coneFc: any, windFc: any, currentStorms: any[]): any | null {
+function stormFromSlot(slot: Slot, pointsFc: any, trackFc: any, coneFc: any, windFc: any, currentStorms: any[], watchFc: any = null): any | null {
   const points = Array.isArray(pointsFc?.features) ? pointsFc.features : [];
   if (!points.length) return null;
   const cur = extractCurrentPoint(pointsFc);
@@ -122,6 +122,7 @@ function stormFromSlot(slot: Slot, pointsFc: any, trackFc: any, coneFc: any, win
     forecastTrack: trackFc?.type === 'FeatureCollection' ? trackFc : { type: 'FeatureCollection', features: [] },
     forecastCone: coneFc?.type === 'FeatureCollection' ? coneFc : { type: 'FeatureCollection', features: [] },
     windRadii: windFc?.type === 'FeatureCollection' ? windFc : { type: 'FeatureCollection', features: [] },
+    watchesWarnings: watchFc?.type === 'FeatureCollection' ? watchFc : { type: 'FeatureCollection', features: [] },
   };
 }
 
@@ -134,12 +135,13 @@ export async function GET() {
       const points = await queryLayer(slot.ids.points);
       const feats = Array.isArray(points?.features) ? points.features : [];
       if (!feats.length) return null;
-      const [track, cone, windRadii] = await Promise.all([
+      const [track, cone, windRadii, watchWarning] = await Promise.all([
         queryLayer(slot.ids.track),
         queryLayer(slot.ids.cone),
         queryLayer(slot.ids.windRadii),
+        queryLayer(slot.ids.watchWarning),
       ]);
-      return stormFromSlot(slot, points, track, cone, windRadii, currentStorms);
+      return stormFromSlot(slot, points, track, cone, windRadii, currentStorms, watchWarning);
     }));
 
     const storms = slotResults.filter(Boolean);

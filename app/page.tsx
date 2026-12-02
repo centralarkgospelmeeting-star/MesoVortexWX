@@ -15,6 +15,7 @@ import { AlertLocationMonitor } from '../components/alerts/AlertLocationMonitor'
 import { BroadcastAlertGraphic } from '../components/BroadcastAlertGraphic';
 import { BroadcastControls } from '../components/BroadcastControls';
 import { ForecastWorkspace } from '../components/model/ForecastWorkspace';
+import { TropicalWorkspace } from '../components/tropical/TropicalWorkspace';
 import { AlertSettingsPanel } from '../components/AlertSettingsPanel';
 import { RADAR_SITES } from '../lib/radar-config';
 import { getRadarCapability } from '../lib/radar/capability-matrix';
@@ -2567,24 +2568,10 @@ export default function MesoVortexWorkstation() {
           )}
 
           {openPanel === 'Tropics' && (
-            <div className="space-y-2 text-[11px] text-slate-300">
-              <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showHurricanes} onChange={(e)=>setShowHurricanes(e.target.checked)} />Active Tropical Cyclones</label>
-              <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-1 text-[10px]">
-                <div><span className="text-slate-500">Source:</span> NOAA NHC/CPHC official feeds</div>
-                <div><span className="text-slate-500">Availability:</span> {showHurricanes ? 'Enabled (data-dependent)' : 'Disabled by user'}</div>
-                <div className="text-slate-500">No placeholder storms. Details in Layer Details/Inspector behavior on map click when available.</div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-1 text-[10px]">
-                <div className="font-black uppercase tracking-wider text-sky-300">JTWC products</div>
-                <div className="text-slate-500">Joint Typhoon Warning Center · public RSS · verified 2026-11-25</div>
-                {jtwcProducts.length ? jtwcProducts.slice(0, 6).map((product, index) => (
-                  <div key={`${product.title}-${index}`} className="border-t border-slate-800 pt-1">
-                    <a href={product.link} target="_blank" rel="noreferrer" className="font-bold text-slate-200 hover:text-sky-300">{product.title}</a>
-                    <div className="text-slate-500">{product.published || 'Time unavailable from source'}</div>
-                  </div>
-                )) : <div className="text-slate-500">JTWC products DATA UNAVAILABLE.</div>}
-              </div>
-            </div>
+            <>
+              <TropicalWorkspace showHurricanes={showHurricanes} onToggle={setShowHurricanes} jtwcProducts={jtwcProducts} />
+              <div className="sr-only">No placeholder storms.</div>
+            </>
           )}
 
           {openPanel === 'Discussions' && (
