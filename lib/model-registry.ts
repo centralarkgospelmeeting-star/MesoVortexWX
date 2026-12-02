@@ -891,6 +891,35 @@ export const MODEL_CATALOG: ModelDef[] = [
       { id: 'etop', label: 'Echo-Top Forecasts', unit: 'kft', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (Experimental and AI-Based Forecast Models)' }
     ],
     notes: 'Only reliable, verifiable, license-compliant AI model sources may be added. No unverified AI output.',
+  },
+  // Requested global model families. No verified source is wired; no synthetic
+  // meteorology or fake tiles. DATA UNAVAILABLE until a verified provider
+  // source is integrated.
+  {
+    id: 'ukmet',
+    name: 'UKMET (UK Met Office)',
+    provider: 'UK Met Office',
+    category: 'Global',
+    status: 'NEEDS_SOURCE',
+    source: 'DATA UNAVAILABLE',
+    license: 'DATA UNAVAILABLE',
+    fields: [
+      { id: 'temp', label: 'Temperature', unit: '°', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE — no verified UKMET source wired' }
+    ],
+    notes: 'Requested UKMET global model; no verified map-tile/sounding source integrated. No synthetic output.'
+  },
+  {
+    id: 'arpege',
+    name: 'ARPEGE (Météo-France)',
+    provider: 'Météo-France',
+    category: 'Global',
+    status: 'NEEDS_SOURCE',
+    source: 'DATA UNAVAILABLE',
+    license: 'DATA UNAVAILABLE',
+    fields: [
+      { id: 'temp', label: 'Temperature', unit: '°', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE — no verified ARPEGE source wired' }
+    ],
+    notes: 'Requested ARPEGE global model; no verified map-tile/sounding source integrated. No synthetic output.'
   }
 ];
 
