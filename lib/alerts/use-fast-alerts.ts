@@ -17,6 +17,7 @@ import {
 import { alertTypeForEvent } from './categories';
 import { isAlertAudioSupported, playAlertAudio, unlockAlertAudio } from './audio';
 import type { AlertSettings } from './settings';
+import { isPageVisible } from '../perf/visibility';
 
 const POLL_MS = 30_000;
 const FILTERS_STORAGE_KEY = 'mesovortex_alert_category_filters_v2';
@@ -154,8 +155,13 @@ export function useFastAlerts({ settings, bannerVisible }: FastAlertsOptions): F
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setInterval> | null = null;
+    let inFlight = false;
 
     const load = async () => {
+      // Never poll or parse the alert feed in a background tab. A slow cold
+      // request must also never stack behind the next 30 s tick.
+      if (!isPageVisible() || inFlight) return;
+      inFlight = true;
       try {
         const response = await fetch('/api/alerts', { cache: 'no-store' });
         if (!response.ok) throw new Error(`Alert feed returned HTTP ${response.status}`);
@@ -205,16 +211,30 @@ export function useFastAlerts({ settings, bannerVisible }: FastAlertsOptions): F
         if (cancelled) return;
         setError(String(err?.message || err));
         setLoading(false);
+      } finally {
+        inFlight = false;
       }
     };
 
+    // Returning to the tab refreshes immediately instead of waiting for the
+    // next interval; while hidden, no requests are issued at all.
+    const onVisibilityChange = () => {
+      if (isPageVisible()) void load();
+    };
+
     setLoading(true);
-    load();
+    void load();
     timer = setInterval(load, POLL_MS);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
 
     return () => {
       cancelled = true;
       if (timer) clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
     };
   }, [reloadToken]);
 

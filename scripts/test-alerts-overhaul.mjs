@@ -45,7 +45,7 @@ assert.match(panel, /Restore Default Alert Sounds/, 'restore defaults control');
 // 5. Professional, disableable emergency boundary treatment.
 assert.match(map, /emergencyEffects/, 'emergency effects prop');
 assert.match(map, /isEmergencyEvent/, 'only real emergency products get treatment');
-assert.match(map, /setInterval\(\(\) => \{ flip = !flip; apply\(\); \}, 1400\)/, 'slow dash movement, no flashing');
+assert.match(map, /flip = !flip;[\s\S]{0,80}apply\(\);[\s\S]{0,80}\}, 1400\)/, 'slow dash movement, no flashing');
 assert.match(page, /emergencyEffects: alertSettings\.emergencyEffects/, 'user setting applied');
 
 // 6-8. Detail content, real places, honest impact framework.

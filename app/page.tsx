@@ -27,6 +27,7 @@ import {
 } from '../lib/alerts/model';
 import { alertTypeForEvent, isEmergencyEvent } from '../lib/alerts/categories';
 import { playEmergencyReminder } from '../lib/alerts/audio';
+import { isPageVisible } from '../lib/perf/visibility';
 import { AlertDetailsPanel, buildLocationContext } from '../components/AlertDetailsPanel';
 import { getCompositeSource, COMPOSITE_SOURCES } from '../lib/radar/composite-sources';
 import { ProductInfoBanner } from '../components/ProductInfoBanner';
@@ -528,7 +529,16 @@ export default function MesoVortexWorkstation() {
     setAlertSettings(loaded);
     if (loaded.sidebarPinned) setAlertsOpen(true);
   }, []);
-  useEffect(() => { saveAlertSettings(alertSettings); }, [alertSettings]);
+  // Persisting the full settings object (which can contain data-URL audio)
+  // on every color-picker input caused synchronous main-thread jank. Debounce
+  // writes and flush the latest value on unmount.
+  const alertSettingsRef = useRef(alertSettings);
+  useEffect(() => { alertSettingsRef.current = alertSettings; }, [alertSettings]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => saveAlertSettings(alertSettings), 300);
+    return () => window.clearTimeout(timer);
+  }, [alertSettings]);
+  useEffect(() => () => { saveAlertSettings(alertSettingsRef.current); }, []);
 
   const {
     alerts,
@@ -623,6 +633,7 @@ export default function MesoVortexWorkstation() {
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
+      if (!isPageVisible()) return;
       try {
         const res = await fetch(
           `/api/nexrad/frames?site=${encodeURIComponent(currentSite.radarId)}&product=ref&tilt=0.5`,
@@ -667,6 +678,7 @@ export default function MesoVortexWorkstation() {
     const frameMs = Math.max(120, Math.round(900 / playbackSpeed));
     let timer: ReturnType<typeof setTimeout> | null = null;
     const step = () => {
+      if (!isPageVisible()) { timer = setTimeout(step, frameMs); return; }
       setPlaybackIndex((prev) => {
         const last = playbackFrames.length - 1;
         if (playbackDirection === 'backward') {
@@ -720,7 +732,10 @@ export default function MesoVortexWorkstation() {
   );
   useEffect(() => {
     if (!activeTornadoEmergency || !alertSettings.emergencyReminders) return;
-    const timer = setInterval(() => playEmergencyReminder(alertSettings), alertSettings.reminderIntervalMs);
+    const timer = setInterval(() => {
+      // Never sound a reminder into a background tab.
+      if (isPageVisible()) playEmergencyReminder(alertSettings);
+    }, alertSettings.reminderIntervalMs);
     return () => clearInterval(timer);
   }, [activeTornadoEmergency, alertSettings]);
   const mesoaiWarning = useMemo(() => {
@@ -767,6 +782,7 @@ export default function MesoVortexWorkstation() {
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
+      if (!isPageVisible()) return;
       try {
         const [repRes, mcdRes, mpingRes] = await Promise.all([
           fetch('/api/spotter?mode=reports', { cache: 'no-store' }).catch(() => null),
@@ -813,6 +829,7 @@ export default function MesoVortexWorkstation() {
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
+      if (!isPageVisible()) return;
       try {
         const res = await fetch('/api/tropical/jtwc', { cache: 'no-store' });
         if (!res.ok || cancelled) return;
@@ -870,6 +887,7 @@ export default function MesoVortexWorkstation() {
   // Independent surface layers share one canonical station feed. ASOS remains
   // a strict subset of genuine METAR reports; unavailable networks never render
   // placeholder stations.
+  const lastSurfaceFetchRef = useRef<{ lat: number; lon: number; zoom: number; at: number; signature: string } | null>(null);
   useEffect(() => {
     const observationsMaster = surfaceLayers.observations;
     const requested: Record<SurfaceLayerId, boolean> = {
@@ -885,6 +903,28 @@ export default function MesoVortexWorkstation() {
     if (!active) return;
     let cancelled = false;
     const load = async () => {
+      if (!isPageVisible()) return;
+      // Observations are bbox-scoped. Refetching all six networks on every
+      // moveend made panning expensive. Only fetch when the viewport crosses a
+      // zoom-scaled coverage bucket, when a layer/source changes, or when the
+      // periodic poll is due.
+      const signature = JSON.stringify({ requested, openPanel, surfaceSource });
+      const previous = lastSurfaceFetchRef.current;
+      const configChanged = !previous || previous.signature !== signature;
+      const cell = Math.max(0.02, Math.min(2, Math.pow(2, 7 - mapCenter.zoom)));
+      const movedEnough = !previous
+        || Math.abs(previous.zoom - mapCenter.zoom) >= 0.5
+        || Math.abs(previous.lat - mapCenter.lat) >= cell
+        || Math.abs(previous.lon - mapCenter.lon) >= cell;
+      const pollDue = !previous || Date.now() - previous.at >= 180_000;
+      if (!configChanged && !movedEnough && !pollDue) return;
+      lastSurfaceFetchRef.current = {
+        lat: mapCenter.lat,
+        lon: mapCenter.lon,
+        zoom: mapCenter.zoom,
+        at: Date.now(),
+        signature,
+      };
       setSurfaceStatus('loading');
       setSurfaceError(null);
       const bbox = observationBbox(mapCenter.lat, mapCenter.lon, mapCenter.zoom);
@@ -1003,7 +1043,13 @@ export default function MesoVortexWorkstation() {
     showMetars: mapObservations.metar,
     surfaceLayers: mapObservations,
     surfaceGeoJson,
-    onCameraChange: setMapCenter,
+    onCameraChange: (next: { lat: number; lon: number; zoom: number }) => setMapCenter((prev) => (
+      Math.abs(prev.lat - next.lat) < 1e-6
+      && Math.abs(prev.lon - next.lon) < 1e-6
+      && Math.abs(prev.zoom - next.zoom) < 1e-6
+        ? prev
+        : next
+    )),
     showWatches: mapWatches,
     showWarnings: mapWarnings,
     showMCD,

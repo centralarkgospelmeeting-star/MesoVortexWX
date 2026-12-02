@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { isPageVisible } from '../lib/perf/visibility';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -208,7 +209,7 @@ export function SpotterNetworkPanel({ isOpen, onClose, onSpottersUpdated, radarL
       // Start 60-second auto-refresh
       if (intervalRef.current) clearInterval(intervalRef.current);
       intervalRef.current = setInterval(() => {
-        fetchSpotterData(user, pass, true);
+        if (isPageVisible()) fetchSpotterData(user, pass, true);
       }, 60_000);
     } catch {
       setStatus('error');

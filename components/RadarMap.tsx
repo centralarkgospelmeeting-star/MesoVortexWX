@@ -18,6 +18,8 @@ import {
 } from '../lib/satellite';
 import { buildBasemapStyle } from '../lib/map/basemap-styles';
 import { getModelById } from '../lib/model-registry';
+import { isPageVisible } from '../lib/perf/visibility';
+import { fetchSharedJson } from '../lib/perf/shared-fetch';
 import { getRadarRasterRenderConfig } from '../lib/radar/render-config';
 import { distanceMeters, formatArea, formatDistance, polygonAreaMeters2, polylineMeters, type LngLat } from '../lib/map-tools/geo';
 import { declusterStationPlots, normalizeStationPlots, stationDetailFields, DATA_UNAVAILABLE } from '../lib/surface/station-model';
@@ -526,6 +528,10 @@ export function RadarMap({
   const stationPositionedRef = useRef<PositionedStationPlot[]>([]);
   const stationVisibleRef = useRef(false);
   const stationFrameRef = useRef<number | null>(null);
+  // Declustering depends only on the station array identity and zoom. Panning
+  // fires move events continuously at a fixed zoom, so cache the clustered set
+  // instead of recomputing it for every frame in every pane.
+  const declusterCacheRef = useRef<{ plots: StationPlot[]; zoom: number; result: ReturnType<typeof declusterStationPlots> } | null>(null);
   const onCameraChangeRef = useRef(onCameraChange);
   const showHurricanesRef = useRef(showHurricanes);
   const showWarningsRef = useRef(showWarnings);
@@ -534,6 +540,9 @@ export function RadarMap({
   const onSelectWarningRef = useRef(onSelectWarningFromMap);
   const onMapContextClickRef = useRef(onMapContextClick);
   const onCursorMoveRef = useRef(onCursorMove);
+  // The coordinate readout lives in the page component. Throttle it so a mouse
+  // sweep does not re-render the entire workstation on every pointer event.
+  const cursorThrottleRef = useRef(0);
   const alertOutlineThicknessRef = useRef(alertOutlineThickness);
   const towerPillMarkersRef = useRef<maplibregl.Marker[]>([]);
   const showRadarPillsRef = useRef(showRadarPills);
@@ -1014,7 +1023,16 @@ export function RadarMap({
     }
     const zoom = map.getZoom();
     const positioned: PositionedStationPlot[] = [];
-    for (const plot of declusterStationPlots(stationPlotsRef.current, zoom)) {
+    const plots = stationPlotsRef.current;
+    const cached = declusterCacheRef.current;
+    let clustered: ReturnType<typeof declusterStationPlots>;
+    if (cached && cached.plots === plots && cached.zoom === zoom) {
+      clustered = cached.result;
+    } else {
+      clustered = declusterStationPlots(plots, zoom);
+      declusterCacheRef.current = { plots, zoom, result: clustered };
+    }
+    for (const plot of clustered) {
       try {
         const point = map.project([plot.lon, plot.lat]);
         if (Number.isFinite(point.x) && Number.isFinite(point.y)) positioned.push({ ...plot, x: point.x, y: point.y });
@@ -1181,9 +1199,7 @@ export function RadarMap({
   const updateHurricanes = useCallback(async (map: MapLibreMap) => {
     try {
       setHurricaneStatus({ state: 'loading', count: 0 });
-      const res = await fetch('/api/tropical/cyclones', { cache: 'no-store' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await fetchSharedJson('/api/tropical/cyclones', 60_000);
       if (!data?.available) {
         removeHurricaneLayers(map);
         setHurricaneStatus({ state: 'unavailable', count: 0, message: data?.error || 'Tropical cyclone data unavailable' });
@@ -1325,7 +1341,7 @@ export function RadarMap({
     }
     updateHurricanes(map);
     const timer = setInterval(() => {
-      if (showHurricanesRef.current) updateHurricanes(map);
+      if (isPageVisible() && showHurricanesRef.current) updateHurricanes(map);
     }, 300000);
     return () => clearInterval(timer);
   }, [mapReady, showHurricanes, updateHurricanes, removeHurricaneLayers]);
@@ -1344,10 +1360,10 @@ export function RadarMap({
     }
     let cancelled = false;
     const load = async () => {
+      if (!isPageVisible()) return;
       setGlmStatus(s => ({ ...s, state: 'loading' }));
       try {
-        const res = await fetch('/api/lightning/glm?minutes=5', { cache: 'no-store' });
-        const data = await res.json();
+        const data = await fetchSharedJson('/api/lightning/glm?minutes=5', 30_000);
         if (cancelled) return;
         if (!data?.available) {
           removeGlm();
@@ -1889,9 +1905,7 @@ export function RadarMap({
   const updateSpotters = useCallback(async (map: MapLibreMap) => {
     try {
       setSpotterStatus((prev) => ({ ...prev, state: 'loading' }));
-      const res = await fetch('/api/spotter?mode=all', { cache: 'no-store' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const data = await fetchSharedJson('/api/spotter?mode=all', 20_000);
       const meta = data?.meta ?? {};
       if (meta.available === false) {
         setSpotterStatus({ state: 'unavailable', positions: 0, reports: 0, message: (meta.notes && meta.notes[0]) || 'Spotter Network feeds unreachable' });
@@ -2257,7 +2271,11 @@ export function RadarMap({
       } catch {}
     };
     apply();
-    const timer = setInterval(() => { flip = !flip; apply(); }, 1400);
+    const timer = setInterval(() => {
+      if (!isPageVisible()) return;
+      flip = !flip;
+      apply();
+    }, 1400);
     return () => {
       clearInterval(timer);
       try {
@@ -2284,7 +2302,9 @@ export function RadarMap({
     if (!map || !mapReady) return;
     if (showSpotters || showSpotterReports) {
       updateSpotters(map);
-      const timer = setInterval(() => updateSpotters(map), 60_000);
+      const timer = setInterval(() => {
+        if (isPageVisible()) updateSpotters(map);
+      }, 60_000);
       return () => clearInterval(timer);
     }
     removeSpotterLayers(map);
@@ -2494,7 +2514,13 @@ export function RadarMap({
         return;
       }
       const mode = toolModeRef.current;
-      if (onCursorMoveRef.current) onCursorMoveRef.current(e.lngLat.lat, e.lngLat.lng);
+      if (onCursorMoveRef.current) {
+        const now = performance.now();
+        if (now - cursorThrottleRef.current >= 100) {
+          cursorThrottleRef.current = now;
+          onCursorMoveRef.current(e.lngLat.lat, e.lngLat.lng);
+        }
+      }
       if (mode === 'sounding') {
         onSoundingPointRef.current?.(e.lngLat.lat, e.lngLat.lng);
         return;
@@ -2533,7 +2559,7 @@ export function RadarMap({
   useEffect(() => {
     if (!fastScanEnabled || !mapReady || !mapRef.current) return;
     const interval = setInterval(() => {
-      if (mapRef.current) updateRadar(mapRef.current);
+      if (isPageVisible() && mapRef.current) updateRadar(mapRef.current);
     }, 10_000);
     return () => clearInterval(interval);
   }, [fastScanEnabled, mapReady, updateRadar]);

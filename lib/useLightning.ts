@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { isPageVisible } from './perf/visibility';
 
 export type LightningStrike = {
   id: string;
@@ -47,8 +48,13 @@ export function useLightning(enabled: boolean = true) {
     };
 
     const pruneInterval = setInterval(() => {
+      if (!isPageVisible()) return;
       const cutoff = Date.now() - 20 * 60 * 1000;
-      setStrikes((prev) => prev.filter((s) => s.time > cutoff));
+      setStrikes((prev) => {
+        const next = prev.filter((s) => s.time > cutoff);
+        // Returning the same array prevents a re-render when nothing expired.
+        return next.length === prev.length ? prev : next;
+      });
     }, 15000);
 
     return () => {
