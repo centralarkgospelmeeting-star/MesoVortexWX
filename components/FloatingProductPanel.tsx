@@ -189,7 +189,7 @@ export function FloatingProductPanel({
       <div data-product-domain-group={domain}>
         <div className="mb-1">
           <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">{definition?.label || domain}</div>
-          <div className="text-[9px] leading-snug text-slate-500">{definition?.description}</div>
+          <div className="text-[10px] leading-snug text-slate-500">{definition?.description}</div>
         </div>
         <div className="max-h-64 overflow-auto rounded-md border border-slate-700 bg-[#0f172a]">
           {categoriesForDomain(domain).map((category) => {
@@ -197,7 +197,7 @@ export function FloatingProductPanel({
             if (!categoryItems.length) return null;
             return (
               <div key={category} className="border-b border-slate-700 last:border-b-0">
-                <div className="sticky top-0 bg-[#111827] px-2.5 py-1 text-[9px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-700">{category}</div>
+                <div className="sticky top-0 bg-[#111827] px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-700">{category}</div>
                 {categoryItems.map((p) => {
                   const active = p.key === product;
                   const unavailable = !p.available;
@@ -227,9 +227,9 @@ export function FloatingProductPanel({
                       </div>
                       <div className="min-w-0">
                         <div className="truncate text-[11px] font-bold text-slate-200">{p.label}</div>
-                        <div className={`text-[9px] font-bold uppercase tracking-wide ${unavailable ? 'text-slate-500' : p.warning ? 'text-amber-300' : 'text-emerald-400'}`}>{status}</div>
+                        <div className={`text-[10px] font-bold uppercase tracking-wide ${unavailable ? 'text-slate-500' : p.warning ? 'text-amber-300' : 'text-emerald-400'}`}>{status}</div>
                       </div>
-                      {active ? <span className="text-[9px] font-black text-sky-300 pr-1">SELECTED</span> : <span className="w-10" />}
+                      {active ? <span className="text-[10px] font-black text-sky-300 pr-1">SELECTED</span> : <span className="w-10" />}
                     </button>
                   );
                 })}

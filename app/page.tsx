@@ -348,10 +348,18 @@ export default function MesoVortexWorkstation() {
   const [product, setProduct] = useState<RadarProduct>(initialPrefs.product);
   const [compositeProduct, setCompositeProduct] = useState<RadarProduct>(initialPrefs.compositeProduct);
   const [settingsSection, setSettingsSection] = useState<string>('layers');
+  const [settingsSearch, setSettingsSearch] = useState('');
+  const [settingsLastRestored, setSettingsLastRestored] = useState<string | null>(null);
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem('mesovortex_settings_section_v1');
-      if (stored) setSettingsSection(stored);
+      if (stored) {
+        setSettingsSection(stored);
+        // Phase 4H: verify last-section memory.
+        const known = SETTINGS_SECTIONS.some((s) => s.id === stored);
+        setSettingsLastRestored(known ? stored : null);
+        if (!known) window.localStorage.setItem('mesovortex_settings_section_v1', 'layers');
+      }
     } catch {}
   }, []);
   const [tilt, setTilt] = useState(initialPrefs.tilt);
@@ -1807,8 +1815,14 @@ export default function MesoVortexWorkstation() {
               className="flex items-center gap-1.5 rounded-full px-2 py-0.5 text-slate-950 font-black text-xs hover:bg-amber-300 transition cursor-pointer"
               title="Open Fast Alerts"
             >
-              <span>{alerts.length || 0}</span>
-              <span>alerts</span>
+              {alertsLoading && alerts.length === 0 ? (
+                <span>Loading alerts…</span>
+              ) : (
+                <>
+                  <span>{alerts.length || 0}</span>
+                  <span>alerts</span>
+                </>
+              )}
             </button>
             <button
               onClick={() => setAlertSettingsOpen(true)}
@@ -2546,22 +2560,39 @@ export default function MesoVortexWorkstation() {
 
           {openPanel === 'Settings' && (
             <div className="space-y-3 text-[11px] text-slate-300 max-h-[70vh] overflow-auto pr-1">
-              <div data-settings-nav="true" className="sticky top-0 z-10 -mx-1 flex flex-wrap gap-1 border-b border-slate-800 bg-[#111827]/95 px-1 pb-2 pt-1 backdrop-blur">
-                {SETTINGS_SECTIONS.map((section) => (
-                  <button
-                    key={section.id}
-                    type="button"
-                    onClick={() => goToSettingsSection(section.id)}
-                    aria-current={settingsSection === section.id ? 'true' : undefined}
-                    className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition ${
-                      settingsSection === section.id
-                        ? 'border-sky-500 bg-sky-900/40 text-sky-200'
-                        : 'border-slate-700 text-slate-400 hover:bg-slate-800 hover:text-white'
-                    }`}
-                  >
-                    {section.label}
-                  </button>
-                ))}
+              <div data-settings-nav="true" className="sticky top-0 z-10 -mx-1 space-y-1 border-b border-slate-800 bg-[#111827]/95 px-1 pb-2 pt-1 backdrop-blur">
+                <input
+                  value={settingsSearch}
+                  onChange={(e) => setSettingsSearch(e.target.value)}
+                  placeholder="Search settings sections…"
+                  aria-label="Search settings sections"
+                  data-settings-search="true"
+                  className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 outline-none placeholder:text-slate-600"
+                />
+                <div className="flex flex-wrap gap-1">
+                  {SETTINGS_SECTIONS.filter((section) => section.label.toLowerCase().includes(settingsSearch.trim().toLowerCase()) || section.id.includes(settingsSearch.trim().toLowerCase())).map((section) => (
+                    <button
+                      key={section.id}
+                      type="button"
+                      onClick={() => goToSettingsSection(section.id)}
+                      aria-current={settingsSection === section.id ? 'true' : undefined}
+                      title={`Jump to ${section.label}`}
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition ${
+                        settingsSection === section.id
+                          ? 'border-sky-500 bg-sky-900/40 text-sky-200'
+                          : 'border-slate-700 text-slate-400 hover:bg-slate-800 hover:text-white'
+                      }`}
+                    >
+                      {section.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-slate-500">
+                  <span data-settings-current={settingsSection}>Current: {SETTINGS_SECTIONS.find((s) => s.id === settingsSection)?.label ?? settingsSection}</span>
+                  <span data-settings-last-restored={settingsLastRestored ?? ''}>
+                    {settingsLastRestored ? `Last section remembered: ${SETTINGS_SECTIONS.find((s) => s.id === settingsLastRestored)?.label ?? settingsLastRestored}` : 'Last section: default'}
+                  </span>
+                </div>
               </div>
 
               <div id="settings-section-layers" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-1">

@@ -13,7 +13,7 @@ type Analysis={
 };
 
 function Stat({label,value,unit}:{label:string;value:number|string|null|undefined;unit?:string}){
- return <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-2"><div className="text-[9px] uppercase tracking-wide text-slate-500">{label}</div><div className="mt-1 text-sm font-bold text-slate-100">{value==null?'—':typeof value==='number'?value.toFixed(2):value} <span className="text-[9px] font-normal text-slate-500">{unit||''}</span></div></div>;
+ return <div className="rounded-lg border border-slate-800 bg-slate-900/80 p-2"><div className="text-[10px] uppercase tracking-wide text-slate-500">{label}</div><div className="mt-1 text-sm font-bold text-slate-100">{value==null?'—':typeof value==='number'?value.toFixed(2):value} <span className="text-[10px] font-normal text-slate-500">{unit||''}</span></div></div>;
 }
 function MomentStats({title,data}:{title:string;data:{samples:number;min:number;mean:number;max:number;unit:string}|null}){
  return <div className="rounded-lg border border-slate-800 p-2"><div className="mb-2 text-[10px] font-black uppercase text-cyan-300">{title}</div>{data?<div className="grid grid-cols-4 gap-1"><Stat label="Samples" value={data.samples}/><Stat label="Min" value={data.min} unit={data.unit}/><Stat label="Mean" value={data.mean} unit={data.unit}/><Stat label="Max" value={data.max} unit={data.unit}/></div>:<div className="text-[10px] text-slate-500">Moment not present in this scan.</div>}</div>;

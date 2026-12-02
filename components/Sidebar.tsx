@@ -44,7 +44,7 @@ export function Sidebar({
     <aside className="flex h-full w-[250px] shrink-0 flex-col border-r border-slate-800 bg-[#0b1220] text-slate-100">
       <div className="border-b border-slate-800 px-2 py-1.5 flex items-center justify-between">
         <div className="text-[10px] font-black uppercase tracking-[0.18em] text-sky-300">Radar Products</div>
-        <button onClick={onOpenPal} className="text-[9px] font-bold text-amber-300 hover:text-amber-200" title="Load .pal color table">.PAL</button>
+        <button onClick={onOpenPal} className="text-[10px] font-bold text-amber-300 hover:text-amber-200" title="Load .pal color table">.PAL</button>
       </div>
       <div className="grid grid-cols-2 gap-1 p-1.5 border-b border-slate-800">
         {RADAR_PRODUCTS.map((item) => {
@@ -67,7 +67,7 @@ export function Sidebar({
               }`}
             >
               <div className="text-[11px] font-extrabold leading-none">{unavailable ? '⛔ ' : partial ? '⚠ ' : ''}{item.short}</div>
-              <div className="mt-0.5 text-[9px] leading-tight opacity-80 line-clamp-1">{item.label}</div>
+              <div className="mt-0.5 text-[10px] leading-tight opacity-80 line-clamp-1">{item.label}</div>
             </button>
           );
         })}
@@ -75,7 +75,7 @@ export function Sidebar({
 
       <div className="border-b border-slate-800 px-2 py-1.5 flex items-center justify-between">
         <div className="text-[10px] font-black uppercase tracking-[0.18em] text-sky-300">Layers</div>
-        <button onClick={onOpenLayerManager} className="text-[9px] font-bold text-slate-400 hover:text-white">MANAGER</button>
+        <button onClick={onOpenLayerManager} className="text-[10px] font-bold text-slate-400 hover:text-white">MANAGER</button>
       </div>
       <div className="border-b border-slate-800 p-1 space-y-0.5">
         <ToggleRow label="Lightning (GLM)" checked={showLightning} onChange={setShowLightning} accent="accent-amber-400" />
@@ -87,7 +87,7 @@ export function Sidebar({
 
       <div className="border-b border-slate-800 px-2 py-1.5 flex items-center justify-between">
         <div className="text-[10px] font-black uppercase tracking-[0.18em] text-sky-300">Placefiles</div>
-        <button onClick={onOpenPlacefileManager} className="text-[9px] font-bold text-sky-300 hover:text-cyan-200">EDIT ({enabledPf}/{placefiles.length})</button>
+        <button onClick={onOpenPlacefileManager} className="text-[10px] font-bold text-sky-300 hover:text-cyan-200">EDIT ({enabledPf}/{placefiles.length})</button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-1">
         {placefiles.length === 0 ? (
@@ -104,7 +104,7 @@ export function Sidebar({
         )}
       </div>
 
-      <div className="border-t border-slate-800 p-1.5 text-[9px] text-slate-500 leading-tight">
+      <div className="border-t border-slate-800 p-1.5 text-[10px] text-slate-500 leading-tight">
         MesoVortexWX Workstation • Map-first layout. Satellite/Models modes available from top bar.
       </div>
     </aside>

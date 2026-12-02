@@ -469,7 +469,7 @@ export function UniversalLegend({
           ))}
         </div>
       ) : (
-        <div className="flex h-4 w-full items-center justify-center bg-slate-800 text-[9px] font-bold uppercase tracking-wide text-slate-400">
+        <div className="flex h-4 w-full items-center justify-center bg-slate-800 text-[10px] font-bold uppercase tracking-wide text-slate-400">
           {NO_VERIFIED_SCALE_LABEL}
         </div>
       )}

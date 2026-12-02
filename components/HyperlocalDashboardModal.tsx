@@ -66,7 +66,7 @@ export function HyperlocalDashboardModal({ lat, lon, siteName, onClose }: Props)
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm sm:text-base font-extrabold text-white">Neighborhood Weather Intelligence</h2>
-                <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[9px] font-black uppercase text-emerald-300">
+                <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-black uppercase text-emerald-300">
                   Sub-Mile Precision
                 </span>
               </div>
@@ -149,7 +149,7 @@ export function HyperlocalDashboardModal({ lat, lon, siteName, onClose }: Props)
                       <div className="text-xs font-black mt-1">
                         {p.hasPrecip ? '🌧️ Rain Onset' : '☁️ No Precip'}
                       </div>
-                      <div className="text-[9px] text-slate-500 mt-0.5">{p.amountInches}&quot; / hr</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">{p.amountInches}&quot; / hr</div>
                     </div>
                   ))}
                 </div>

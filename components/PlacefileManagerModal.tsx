@@ -144,12 +144,12 @@ export function PlacefileManagerModal({
                     <div className="overflow-hidden">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-white">{item.name}</span>
-                        <span className="rounded bg-white/5 px-1.5 py-0.5 text-[9px] font-medium text-slate-400">
+                        <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
                           {item.category.split(' ')[0]}
                         </span>
                       </div>
                       <p className="mt-0.5 text-[11px] text-slate-400 line-clamp-1">{item.description}</p>
-                      <span className="mt-1 block font-mono text-[9px] text-slate-500 truncate">{item.url}</span>
+                      <span className="mt-1 block font-mono text-[10px] text-slate-500 truncate">{item.url}</span>
                     </div>
                   </div>
                 </div>

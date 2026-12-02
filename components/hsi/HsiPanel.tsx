@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { WeatherAlert } from '../../lib/alerts/model';
-import { PANEL_Z } from '../../lib/ui/panel-layers';
+import { PANEL_Z, PANEL_CHROME } from '../../lib/ui/panel-layers';
 import {
   alertsForHsiScope,
   calculateHsi,
@@ -57,29 +57,52 @@ export function HsiPanel({
   const [loading, setLoading] = useState(true);
   const [refreshToken, setRefreshToken] = useState(0);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+  // Phase 4H: never spin forever. Track progress and expose partial state.
+  const HSI_INPUT_TOTAL = 3;
+  const HSI_TIMEOUT_MS = 12_000;
+  const [inputsSettled, setInputsSettled] = useState(0);
+  const [timedOut, setTimedOut] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setTimedOut(false);
+    setInputsSettled(0);
     const json = async (url: string, timeoutMs: number) => {
       const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return response.json();
     };
 
-    const [radarResult, lightningResult, outlookResult] = await Promise.allSettled([
-      json(`/api/radar/storm-analysis?site=${encodeURIComponent(siteId)}`, 90_000),
-      json('/api/lightning/glm?minutes=5', 20_000),
-      json('/api/spc/outlooks?day=1', 20_000),
-    ]);
+    let settledCount = 0;
+    const markSettled = () => {
+      settledCount += 1;
+      setInputsSettled(settledCount);
+    };
 
-    setRadar(radarResult.status === 'fulfilled' ? stormAnalysisToRadarInput(radarResult.value) : null);
-    setLightning(lightningResult.status === 'fulfilled' ? lightningToInput(lightningResult.value) : null);
-    setOutlook(
-      outlookResult.status === 'fulfilled'
-        ? { available: true, day: '1', category: spcCategoryAtPoint(outlookResult.value, siteLat, siteLon) }
-        : null
-    );
-    setLoading(false);
+    const radarP = json(`/api/radar/storm-analysis?site=${encodeURIComponent(siteId)}`, 20_000)
+      .then((value) => { setRadar(stormAnalysisToRadarInput(value)); return value; })
+      .catch(() => { setRadar(null); return null; })
+      .finally(markSettled);
+    const lightningP = json('/api/lightning/glm?minutes=5', 12_000)
+      .then((value) => { setLightning(lightningToInput(value)); return value; })
+      .catch(() => { setLightning(null); return null; })
+      .finally(markSettled);
+    const outlookP = json('/api/spc/outlooks?day=1', 12_000)
+      .then((value) => { setOutlook({ available: true, day: '1', category: spcCategoryAtPoint(value, siteLat, siteLon) }); return value; })
+      .catch(() => { setOutlook(null); return null; })
+      .finally(markSettled);
+
+    const all = Promise.allSettled([radarP, lightningP, outlookP]);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(() => { setTimedOut(true); resolve(); }, HSI_TIMEOUT_MS);
+    });
+    try {
+      await Promise.race([all, timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
+      setLoading(false);
+    }
   }, [siteId, siteLat, siteLon]);
 
   useEffect(() => {
@@ -145,10 +168,15 @@ export function HsiPanel({
   const width = score === null ? 0 : Math.max(2, score);
   const color = band?.color || '#64748b';
   const textColor = result.dataIncomplete ? 'text-amber-300' : band?.text || 'text-slate-400';
+  // Partial data: some inputs are still missing after loading finished.
+  const missingInputs = !radar || !lightning || !outlook ? true : false;
+  const partialData = !loading && missingInputs;
+  const hsiState = loading ? 'loading' : timedOut ? 'partial' : partialData ? 'partial' : 'ready';
 
   return (
     <div
       data-hsi-panel="true"
+      data-hsi-state={hsiState}
       onContextMenu={(event) => { event.preventDefault(); setContextMenu({ x: event.clientX, y: event.clientY }); }}
       className={`pointer-events-auto absolute left-3 top-3 ${PANEL_Z.rail} w-[min(18rem,calc(100vw-1.5rem))] rounded-xl border border-slate-700 hsi-radar-backdrop p-2.5 text-slate-100 shadow-2xl`}
     >
@@ -160,7 +188,7 @@ export function HsiPanel({
         <button
           type="button"
           onClick={onClose}
-          className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+          className={PANEL_CHROME.closeButton}
           aria-label="Close Hazard Severity Index"
         >
           ✕
@@ -171,7 +199,7 @@ export function HsiPanel({
         <div className={`text-3xl font-black leading-none ${textColor}`}>{score === null ? '—' : score}</div>
         <div className="min-w-0 flex-1 pb-0.5">
           <div className={`truncate text-[11px] font-bold ${textColor}`}>
-            {loading ? 'Loading verified inputs…' : result.bandLabel}
+            {loading ? `Loading verified inputs… (${inputsSettled}/${HSI_INPUT_TOTAL})` : result.bandLabel}
           </div>
           <div className="text-[10px] text-slate-500">HSI 0–100 · deterministic · not official</div>
         </div>
@@ -180,6 +208,24 @@ export function HsiPanel({
       <div className="mt-2 h-1.5 overflow-hidden rounded-full border border-slate-700 bg-slate-900">
         <div className="h-full transition-all" style={{ width: `${width}%`, backgroundColor: color }} />
       </div>
+
+      {loading && (
+        <div className="mt-1.5" data-hsi-progress="true">
+          <div className="flex items-center justify-between text-[10px] text-slate-400">
+            <span>Verified sources ready</span>
+            <span className="font-mono">{inputsSettled}/{HSI_INPUT_TOTAL}</span>
+          </div>
+          <div className="mt-0.5 h-1 overflow-hidden rounded-full border border-slate-800 bg-slate-900">
+            <div className="h-full bg-sky-500 transition-all" style={{ width: `${Math.round((inputsSettled / HSI_INPUT_TOTAL) * 100)}%` }} />
+          </div>
+        </div>
+      )}
+
+      {!loading && (timedOut || partialData) && (
+        <div className="mt-1.5 rounded border border-amber-500/40 bg-amber-950/20 px-1.5 py-1 text-[10px] text-amber-200" data-hsi-partial="true">
+          {timedOut ? 'PARTIAL DATA — source timeout; showing verified inputs received' : 'PARTIAL DATA — some inputs unavailable; showing verified inputs received'}
+        </div>
+      )}
 
       <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
         <span>Confidence: {Math.round(result.confidence * 100)}% · {result.sourceCount} verified sources</span>

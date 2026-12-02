@@ -9,7 +9,7 @@ import {
   type AlertCategoryFilters,
   type WeatherAlert,
 } from '../lib/alerts/model';
-import { PANEL_Z } from '../lib/ui/panel-layers';
+import { PANEL_Z, PANEL_CHROME } from '../lib/ui/panel-layers';
 
 type Props = {
   alerts: WeatherAlert[];
@@ -46,6 +46,61 @@ function shortTime(iso: string | null): string {
   return new Date(parsed).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+type AlertGroup = { id: string; label: string; items: WeatherAlert[] };
+
+/** Phase 4H: group alerts into warnings / watches / advisories. */
+function groupedAlerts(alerts: WeatherAlert[]): AlertGroup[] {
+  const warnings = alerts.filter((a) => a.category === 'warning');
+  const watches = alerts.filter((a) => a.category === 'watch');
+  const advisories = alerts.filter((a) => a.category === 'advisory' || a.category === 'statement' || a.category === 'other');
+  return [
+    { id: 'warnings', label: 'Warnings', items: warnings },
+    { id: 'watches', label: 'Watches', items: watches },
+    { id: 'advisories', label: 'Advisories', items: advisories },
+  ].filter((g) => g.items.length > 0);
+}
+
+function renderAlert(alert: WeatherAlert, selectedAlertId: string | null, onSelectAlert: (alert: WeatherAlert) => void) {
+  const meta = ALERT_CATEGORY_META[alert.category];
+  const selected = selectedAlertId === alert.id;
+  return (
+    <button
+      type="button"
+      key={alert.id}
+      onClick={() => onSelectAlert(alert)}
+      className={`w-full rounded-xl border p-3 text-left transition ${selected ? 'border-sky-600 bg-sky-900/25' : 'border-slate-800 bg-[#111827] hover:border-slate-600 hover:bg-slate-900'}`}
+      style={{ borderLeft: `3px solid ${alert.color}` }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className={`rounded-md px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${meta.badge}`}>
+          {meta.singular}
+        </span>
+        <span className="font-mono text-[10px] text-slate-500">{shortTime(alert.sent)}</span>
+      </div>
+
+      <div className="mt-1.5 text-xs font-black leading-snug text-white">{alert.event}</div>
+      <div className="mt-1 line-clamp-2 text-[11px] leading-snug text-slate-300">
+        {alert.headline}
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-1 text-[10px] font-semibold">
+        {alert.wfo && (
+          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300">{alert.wfo}</span>
+        )}
+        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-400">{alert.severity}</span>
+        {alert.urgency && alert.urgency !== 'Unknown' && (
+          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-400">{alert.urgency}</span>
+        )}
+      </div>
+
+      <div className="mt-2 truncate text-[10px] text-slate-500">{alert.areaDesc || 'Area unavailable'}</div>
+      <div className="mt-1 text-[10px] font-semibold text-amber-300">
+        {alertExpiryLabel(alert)} · Issued {formatAlertTime(alert.sent)}
+      </div>
+    </button>
+  );
+}
+
 export function WeatherWiseAlertsPanel({
   alerts,
   counts,
@@ -76,7 +131,7 @@ export function WeatherWiseAlertsPanel({
   const total = alerts.length;
 
   return (
-    <div className={`absolute right-3 top-full mt-2 ${PANEL_Z.rail} flex w-[380px] max-w-[calc(100vw-1.5rem)] max-h-[min(72vh,calc(100vh-5.5rem))] flex-col rounded-md border border-slate-700 bg-[#111827] text-slate-100 shadow-lg font-sans select-none`}>
+    <div className={`absolute right-3 top-full mt-2 ${PANEL_Z.rail} flex ${PANEL_CHROME.railWidth} ${PANEL_CHROME.maxWidth} max-h-[min(52vh,calc(100vh-9rem))] flex-col rounded-md border border-slate-700 bg-[#111827] text-slate-100 shadow-lg font-sans select-none`}>
       <div className="flex items-center justify-between border-b border-slate-800 p-4">
         <div className="flex items-center gap-2">
           <span className="text-base font-black text-white">Fast Alerts</span>
@@ -110,7 +165,7 @@ export function WeatherWiseAlertsPanel({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+            className={PANEL_CHROME.closeButton}
           >
             ✕
           </button>
@@ -219,47 +274,16 @@ export function WeatherWiseAlertsPanel({
         </div>
       </div>
 
-      <div className="flex-1 space-y-2 overflow-y-auto p-3">
-        {alerts.map((alert) => {
-          const meta = ALERT_CATEGORY_META[alert.category];
-          const selected = selectedAlertId === alert.id;
-          return (
-            <button
-              type="button"
-              key={alert.id}
-              onClick={() => onSelectAlert(alert)}
-              className={`w-full rounded-xl border p-3 text-left transition ${selected ? 'border-sky-600 bg-sky-900/25' : 'border-slate-800 bg-[#111827] hover:border-slate-600 hover:bg-slate-900'}`}
-              style={{ borderLeft: `3px solid ${alert.color}` }}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className={`rounded-md px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${meta.badge}`}>
-                  {meta.singular}
-                </span>
-                <span className="font-mono text-[10px] text-slate-500">{shortTime(alert.sent)}</span>
-              </div>
-
-              <div className="mt-1.5 text-xs font-black leading-snug text-white">{alert.event}</div>
-              <div className="mt-1 line-clamp-2 text-[11px] leading-snug text-slate-300">
-                {alert.headline}
-              </div>
-
-              <div className="mt-2 flex flex-wrap items-center gap-1 text-[10px] font-semibold">
-                {alert.wfo && (
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300">{alert.wfo}</span>
-                )}
-                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-400">{alert.severity}</span>
-                {alert.urgency && alert.urgency !== 'Unknown' && (
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-400">{alert.urgency}</span>
-                )}
-              </div>
-
-              <div className="mt-2 truncate text-[10px] text-slate-500">{alert.areaDesc || 'Area unavailable'}</div>
-              <div className="mt-1 text-[10px] font-semibold text-amber-300">
-                {alertExpiryLabel(alert)} · Issued {formatAlertTime(alert.sent)}
-              </div>
-            </button>
-          );
-        })}
+      <div className="flex-1 space-y-2 overflow-y-auto p-3" data-alert-feed="true">
+        {groupedAlerts(alerts).map((group) => (
+          <section key={group.id} data-alert-group={group.id} className="space-y-2">
+            <div className="sticky top-0 z-[1] -mx-1 flex items-center justify-between rounded-md bg-[#111827]/95 px-1 py-1 text-[10px] font-black uppercase tracking-wider text-slate-400 backdrop-blur">
+              <span>{group.label}</span>
+              <span className="rounded-full bg-slate-800 px-1.5 text-slate-300">{group.items.length}</span>
+            </div>
+            {group.items.map((alert) => renderAlert(alert, selectedAlertId, onSelectAlert))}
+          </section>
+        ))}
 
         {alerts.length === 0 && !loading && (
           <div className="p-8 text-center text-xs text-slate-500">

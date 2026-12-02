@@ -261,7 +261,7 @@ export function SpotterNetworkPanel({ isOpen, onClose, onSpottersUpdated, radarL
           }`} />
           <span className="text-sm font-bold tracking-wide text-white">Spotter Network</span>
           {status === 'connected' && (
-            <span className="rounded-full bg-emerald-900/60 px-2 py-0.5 text-[9px] font-bold text-emerald-400">LIVE</span>
+            <span className="rounded-full bg-emerald-900/60 px-2 py-0.5 text-[10px] font-bold text-emerald-400">LIVE</span>
           )}
         </div>
         <button onClick={onClose} className="text-slate-400 hover:text-white transition-colors">✕</button>
@@ -425,7 +425,7 @@ export function SpotterNetworkPanel({ isOpen, onClose, onSpottersUpdated, radarL
                 onChange={(e) => setRadiusKm(Number(e.target.value))}
                 className="w-full accent-cyan-500"
               />
-              <div className="mt-1 flex justify-between text-[9px] text-slate-600">
+              <div className="mt-1 flex justify-between text-[10px] text-slate-600">
                 <span>50 km</span>
                 <span>750 km</span>
                 <span>1500 km</span>
@@ -480,7 +480,7 @@ export function SpotterNetworkPanel({ isOpen, onClose, onSpottersUpdated, radarL
                       </div>
                       <span className="shrink-0 text-[10px] text-slate-500">{timeAgo(s.timestamp)}</span>
                     </div>
-                    <div className="mt-1 font-mono text-[9px] text-slate-600">
+                    <div className="mt-1 font-mono text-[10px] text-slate-600">
                       {s.lat.toFixed(4)}°N {Math.abs(s.lon).toFixed(4)}°W
                     </div>
                   </div>
@@ -543,7 +543,7 @@ export function SpotterNetworkPanel({ isOpen, onClose, onSpottersUpdated, radarL
                       className="border-b border-slate-800/60 px-3 py-3 hover:bg-[#111827] transition-colors"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${badge.bg} text-white`}>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${badge.bg} text-white`}>
                           {badge.label}
                         </span>
                         <div className="flex items-center gap-1 text-[10px] text-slate-500 shrink-0">
@@ -562,7 +562,7 @@ export function SpotterNetworkPanel({ isOpen, onClose, onSpottersUpdated, radarL
 
                       <div className="mt-1.5 flex items-center justify-between">
                         <span className="text-[10px] text-slate-500">{r.name}</span>
-                        <span className="font-mono text-[9px] text-slate-600">
+                        <span className="font-mono text-[10px] text-slate-600">
                           {r.lat.toFixed(3)}°N {Math.abs(r.lon).toFixed(3)}°W
                         </span>
                       </div>
@@ -576,7 +576,7 @@ export function SpotterNetworkPanel({ isOpen, onClose, onSpottersUpdated, radarL
       </div>
 
       {/* Footer */}
-      <div className="border-t border-slate-800 px-3 py-2 text-[9px] text-slate-600">
+      <div className="border-t border-slate-800 px-3 py-2 text-[10px] text-slate-600">
         Data: Spotter Network · IEM Local Storm Reports · NWS
         {status === 'connected' && (
           <span className="ml-2 text-emerald-600">● Auto-refresh 60s</span>

@@ -20,7 +20,7 @@ export function MCDModal({ mcdText, loading, onClose, onRegenerate }: Props) {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm sm:text-base font-extrabold text-white">SPC Mesoscale Discussion (MCD)</h2>
-                <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[9px] font-black uppercase text-amber-300">
+                <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-black uppercase text-amber-300">
                   AI Operational Brief
                 </span>
               </div>

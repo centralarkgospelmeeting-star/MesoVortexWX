@@ -65,7 +65,7 @@ export function SurfaceLayersPanel({ layers, statuses, counts, stations, errors,
                 {selectedStation.name ? <span className="ml-1 font-semibold text-slate-300">· {selectedStation.name}</span> : null}
               </div>
               <div className="text-[10px] text-slate-500">
-                {selectedStation.network.toUpperCase()} · {selectedStation.lat.toFixed(4)}, {selectedStation.lon.toFixed(4)}
+                {selectedStation.network.toUpperCase()}{selectedStation.stationType ? ` · ${selectedStation.stationType}` : ''} · {selectedStation.lat.toFixed(4)}, {selectedStation.lon.toFixed(4)}
                 {selectedStation.quality === 'stale' ? ' · STALE' : selectedStation.quality === 'unavailable' ? ' · INCOMPLETE' : ''}
               </div>
             </div>
@@ -161,8 +161,11 @@ export function SurfaceLayersPanel({ layers, statuses, counts, stations, errors,
                     station.quality === 'stale' ? 'border-amber-500/40' : station.quality === 'unavailable' ? 'border-slate-800' : 'border-slate-800'
                   }`}
                 >
-                  <span className={`w-14 font-black ${station.quality === 'stale' ? 'text-amber-300' : 'text-sky-300'}`}>{station.stationId}</span>
-                  <span className="w-10 text-slate-500">{station.network.toUpperCase()}</span>
+                  <span className={`min-w-0 flex-1 truncate font-black ${station.quality === 'stale' ? 'text-amber-300' : 'text-sky-300'}`} title={station.stationId}>
+                    {station.name || station.stationId}
+                    <span className="ml-1 text-[10px] font-normal text-slate-500">{station.stationId}</span>
+                  </span>
+                  <span className="w-10 shrink-0 text-slate-500" title={station.stationType ?? ''}>{station.network.toUpperCase()}</span>
                   <span className={`w-14 ${station.quality === 'stale' ? 'text-amber-300' : 'text-slate-400'}`}>{formatMinutes(station.ageMinutes)}</span>
                   <span className="w-24 text-slate-200">{formatTemp(station.tempC)}</span>
                   <span className="flex-1 truncate text-slate-400">{formatWind(station)}</span>

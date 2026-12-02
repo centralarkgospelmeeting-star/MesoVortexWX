@@ -50,10 +50,10 @@ export function RightDock({
               <div key={a.id || i} className={`rounded border px-1.5 py-1 text-[10px] leading-tight ${severityClass(a.severity)}`}>
                 <div className="flex items-center gap-1.5">
                   <span className="font-bold uppercase tracking-wide">{a.severity}</span>
-                  {i === 0 && <span className="rounded bg-white/10 px-1 text-[9px]">NEWEST</span>}
+                  {i === 0 && <span className="rounded bg-white/10 px-1 text-[10px]">NEWEST</span>}
                 </div>
                 <div className="mt-0.5 font-semibold line-clamp-2">{a.headline}</div>
-                <div className="mt-0.5 text-[9px] opacity-80 line-clamp-1">{a.area}</div>
+                <div className="mt-0.5 text-[10px] opacity-80 line-clamp-1">{a.area}</div>
               </div>
             ))}
           </div>
@@ -62,7 +62,7 @@ export function RightDock({
 
       <div className="border-b border-slate-800 px-2 py-1.5 flex items-center justify-between">
         <div className="text-[10px] font-black uppercase tracking-[0.18em] text-sky-300">Storm / Environment</div>
-        <div className={`text-[9px] font-bold ${fastScan ? 'text-emerald-400' : 'text-slate-500'}`}>{fastScan ? 'FASTSCAN' : 'STD'}</div>
+        <div className={`text-[10px] font-bold ${fastScan ? 'text-emerald-400' : 'text-slate-500'}`}>{fastScan ? 'FASTSCAN' : 'STD'}</div>
       </div>
       <div className="grid grid-cols-2 gap-1 border-b border-slate-800 p-1.5">
         <button onClick={onOpenThreatMatrix} className="rounded border border-red-700/60 bg-red-950/30 px-2 py-1.5 text-left text-[10px] font-bold text-red-200 hover:bg-red-900/40">Threat Matrix</button>
@@ -73,7 +73,7 @@ export function RightDock({
 
       <div className="border-b border-slate-800 px-2 py-1.5 flex items-center justify-between">
         <div className="text-[10px] font-black uppercase tracking-[0.18em] text-sky-300">Spotter Reports</div>
-        <button onClick={onOpenSpotterReport} className="rounded border border-amber-700/60 bg-amber-950/30 px-1.5 py-0.5 text-[9px] font-bold text-amber-200 hover:bg-amber-900/40">+ REPORT</button>
+        <button onClick={onOpenSpotterReport} className="rounded border border-amber-700/60 bg-amber-950/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-900/40">+ REPORT</button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {spotterReports.length === 0 ? (
@@ -84,10 +84,10 @@ export function RightDock({
               <div key={r.id} className="rounded border border-slate-700 bg-[#111827] px-1.5 py-1 text-[10px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-amber-300 uppercase">{r.hazardType}</span>
-                  <span className="text-[9px] text-slate-400">{new Date(r.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  <span className="text-[10px] text-slate-400">{new Date(r.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                 </div>
                 <div className="text-slate-200 line-clamp-2">{r.description || '—'}</div>
-                <div className="text-[9px] text-slate-400">{r.callsign} • {r.lat.toFixed(3)},{r.lon.toFixed(3)}{r.hailSize ? ` • ${r.hailSize}"` : ''}</div>
+                <div className="text-[10px] text-slate-400">{r.callsign} • {r.lat.toFixed(3)},{r.lon.toFixed(3)}{r.hailSize ? ` • ${r.hailSize}"` : ''}</div>
               </div>
             ))}
           </div>
@@ -97,7 +97,7 @@ export function RightDock({
       <div className="border-t border-slate-800 p-1.5">
         <button onClick={onOpenAssistant} className="w-full rounded border border-violet-700/60 bg-violet-950/40 px-2 py-2 text-left text-[11px] font-bold text-violet-100 hover:bg-violet-900/40">
           AI Meteorologist
-          <div className="text-[9px] font-normal text-violet-300/80">Copilot / analysis tools</div>
+          <div className="text-[10px] font-normal text-violet-300/80">Copilot / analysis tools</div>
         </button>
       </div>
     </aside>

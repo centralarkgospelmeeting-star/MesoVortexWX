@@ -52,7 +52,7 @@ export function CrossSectionModal({ data, onClose }: Props) {
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-base font-black text-white">Reflectivity Vertical Cross-Section · XSEC</h2>
-              <span className="rounded-full border border-emerald-500/50 bg-emerald-950/60 px-2 py-0.5 text-[9px] font-black uppercase text-emerald-300">Live Level II measurements</span>
+              <span className="rounded-full border border-emerald-500/50 bg-emerald-950/60 px-2 py-0.5 text-[10px] font-black uppercase text-emerald-300">Live Level II measurements</span>
             </div>
             <p className="mt-1 text-[11px] text-slate-400">{data.siteName} ({data.site}) · Scan {data.scanTime || 'time unavailable'} · {data.source}</p>
           </div>
@@ -60,10 +60,10 @@ export function CrossSectionModal({ data, onClose }: Props) {
         </header>
 
         <div className="grid grid-cols-2 gap-2 border-b border-white/10 bg-slate-900/50 p-3 sm:grid-cols-4">
-          <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[9px] uppercase text-slate-500">Transect length</div><div className="text-sm font-bold text-white">{data.lengthKm.toFixed(1)} km / {distanceMi.toFixed(1)} mi</div></div>
-          <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[9px] uppercase text-slate-500">Elevation sweeps</div><div className="text-sm font-bold text-white">{data.sweeps.length}</div></div>
-          <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[9px] uppercase text-slate-500">Measured gates</div><div className="text-sm font-bold text-white">{validGates.toLocaleString()}</div></div>
-          <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[9px] uppercase text-slate-500">Peak sampled reflectivity</div><div className="text-sm font-bold text-white">{maxDbz.toFixed(0)} dBZ</div></div>
+          <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[10px] uppercase text-slate-500">Transect length</div><div className="text-sm font-bold text-white">{data.lengthKm.toFixed(1)} km / {distanceMi.toFixed(1)} mi</div></div>
+          <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[10px] uppercase text-slate-500">Elevation sweeps</div><div className="text-sm font-bold text-white">{data.sweeps.length}</div></div>
+          <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[10px] uppercase text-slate-500">Measured gates</div><div className="text-sm font-bold text-white">{validGates.toLocaleString()}</div></div>
+          <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[10px] uppercase text-slate-500">Peak sampled reflectivity</div><div className="text-sm font-bold text-white">{maxDbz.toFixed(0)} dBZ</div></div>
         </div>
 
         <div className="min-h-0 flex-1 overflow-auto p-3 sm:p-5">

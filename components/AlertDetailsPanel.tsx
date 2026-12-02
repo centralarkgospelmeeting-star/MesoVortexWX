@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ALERT_CATEGORY_META, alertExpiryLabel, formatAlertTime, sortAlerts, type WeatherAlert } from '../lib/alerts/model';
 import { distanceMeters, pointInGeometry } from '../lib/map-tools/geo';
-import { PANEL_Z } from '../lib/ui/panel-layers';
+import { PANEL_Z, PANEL_CHROME } from '../lib/ui/panel-layers';
 import type { ReportDetail } from './reports/ReportDetailPopup';
 
 type NearbyReport = { id: string; hazard?: string; notes?: string; timeIso?: string; lat?: number; lon?: number; distanceM?: number; source?: string };
@@ -241,7 +241,7 @@ export function AlertDetailsPanel({ alert, context, onClose, onSelectAlert, onSe
         >
           ◆
         </button>
-        <button type="button" onClick={onClose} className="rounded px-1 text-slate-400 hover:bg-slate-800 hover:text-white text-sm" aria-label="Close warning panel">✕</button>
+        <button type="button" onClick={onClose} className={PANEL_CHROME.closeButton} aria-label="Close warning panel">✕</button>
       </div>
       {!collapsed && (
       <div className="min-h-0 flex-1 overflow-auto p-3 space-y-2.5">

@@ -113,20 +113,20 @@ export function METARPanel({ center, features, source, status, error }: METARPan
               <span className="font-black text-sky-300">{s.id}</span>
               <span className="flex items-center gap-1.5">
                 {s.asos && (
-                  <span className="rounded border border-slate-600 px-1 text-[9px] text-slate-400">ASOS</span>
+                  <span className="rounded border border-slate-600 px-1 text-[10px] text-slate-400">ASOS</span>
                 )}
                 {s.flight && (
-                  <span className={`rounded border px-1 text-[9px] font-bold ${FLIGHT_TONE[s.flight] || 'text-slate-300 border-slate-600'}`}>
+                  <span className={`rounded border px-1 text-[10px] font-bold ${FLIGHT_TONE[s.flight] || 'text-slate-300 border-slate-600'}`}>
                     {s.flight}
                   </span>
                 )}
                 {s.distance !== null && (
-                  <span className="text-[9px] text-slate-500">{Math.round(s.distance)} mi</span>
+                  <span className="text-[10px] text-slate-500">{Math.round(s.distance)} mi</span>
                 )}
               </span>
             </div>
             {s.name && <div className="mt-0.5 truncate text-[10px] text-slate-500">{s.name}</div>}
-            {s.time && <div className="mt-0.5 text-[9px] text-slate-500">Observed {s.time}</div>}
+            {s.time && <div className="mt-0.5 text-[10px] text-slate-500">Observed {s.time}</div>}
 
             <div className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-0.5 font-mono text-[10px]">
               <div>Temp <span className="text-sky-300">{s.tempC !== null ? `${s.tempC}°C / ${cToF(s.tempC)}°F` : '—'}</span></div>
@@ -136,12 +136,12 @@ export function METARPanel({ center, features, source, status, error }: METARPan
               <div>Ceiling <span className="text-sky-300">{s.ceil !== null ? `${s.ceil} ft` : '—'}</span></div>
               <div>Alt <span className="text-sky-300">{s.altim !== null ? `${s.altim} inHg` : '—'}</span></div>
             </div>
-            {s.raw && <div className="mt-1.5 break-all font-mono text-[9px] leading-relaxed text-slate-500">{s.raw}</div>}
+            {s.raw && <div className="mt-1.5 break-all font-mono text-[10px] leading-relaxed text-slate-500">{s.raw}</div>}
           </div>
         ))}
       </div>
 
-      <div className="border-t border-slate-800 pt-2 text-[9px] leading-relaxed text-slate-500">
+      <div className="border-t border-slate-800 pt-2 text-[10px] leading-relaxed text-slate-500">
         Surface conditions are observations, not a forecast or a warning. No value is shown when the real report omits it.
       </div>
     </div>

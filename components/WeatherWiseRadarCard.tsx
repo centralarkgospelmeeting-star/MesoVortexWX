@@ -226,8 +226,8 @@ export function WeatherWiseRadarCard({
             </div>
             <div className="text-[11px] font-bold text-slate-100 leading-tight min-h-[2rem] pr-4">{p.label}</div>
             <div className="mt-1 flex items-center justify-between gap-1">
-              <span className={`text-[9px] font-bold uppercase ${unavailable ? 'text-slate-500' : p.warning ? 'text-amber-300' : 'text-emerald-400'}`}>{unavailable ? 'DATA UNAVAILABLE' : p.warning ? 'PARTIAL' : 'AVAILABLE'}</span>
-              {active && <span className="text-[9px] font-black text-sky-300">SELECTED</span>}
+              <span className={`text-[10px] font-bold uppercase ${unavailable ? 'text-slate-500' : p.warning ? 'text-amber-300' : 'text-emerald-400'}`}>{unavailable ? 'DATA UNAVAILABLE' : p.warning ? 'PARTIAL' : 'AVAILABLE'}</span>
+              {active && <span className="text-[10px] font-black text-sky-300">SELECTED</span>}
             </div>
           </button>
         );
@@ -242,12 +242,12 @@ export function WeatherWiseRadarCard({
       <div data-product-domain-group={domain}>
         <div className="mb-1">
           <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">{definition?.label || domain}</div>
-          <div className="text-[9px] leading-snug text-slate-500">{definition?.description}</div>
+          <div className="text-[10px] leading-snug text-slate-500">{definition?.description}</div>
         </div>
         <div className="max-h-72 overflow-auto rounded border border-slate-700 bg-[#0f172a] p-2 space-y-2">
           {favItems.length > 0 && (
             <div>
-              <div className="mb-1 text-[9px] font-black uppercase tracking-wider text-amber-300">Radar Favorites</div>
+              <div className="mb-1 text-[10px] font-black uppercase tracking-wider text-amber-300">Radar Favorites</div>
               {renderProductGrid(favItems, domain, onSelect)}
             </div>
           )}
@@ -256,7 +256,7 @@ export function WeatherWiseRadarCard({
             if (!categoryItems.length) return null;
             return (
               <div key={category}>
-                <div className="mb-1 text-[9px] font-black uppercase tracking-wider text-slate-500">{category}</div>
+                <div className="mb-1 text-[10px] font-black uppercase tracking-wider text-slate-500">{category}</div>
                 {renderProductGrid(categoryItems, domain, onSelect)}
               </div>
             );
@@ -281,7 +281,7 @@ export function WeatherWiseRadarCard({
                 <div>
                   <div className="mb-1 flex items-center justify-between gap-2">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Elevation / Tilt</span>
-                    <span className="text-[9px] text-slate-600">{tiltLabel}</span>
+                    <span className="text-[10px] text-slate-600">{tiltLabel}</span>
                   </div>
                   {tiltOptions.length > 0 ? (
                     <div className="flex flex-wrap gap-1">
@@ -315,7 +315,7 @@ export function WeatherWiseRadarCard({
                     <input type="checkbox" checked={showStormTracks} onChange={onToggleStormTracks} />
                     MRMS Rotation Tracks (30-min overlay)
                   </label>
-                  <div className="pl-5 text-[9px] leading-snug text-slate-500">Live national raster maximum; no track objects or mesocyclone IDs.</div>
+                  <div className="pl-5 text-[10px] leading-snug text-slate-500">Live national raster maximum; no track objects or mesocyclone IDs.</div>
                 </div>
                 <label className="flex items-center gap-2 text-[11px] text-slate-300"><input type="checkbox" checked={showRangeRings} onChange={onToggleRangeRings} />Range rings</label>
               </>
@@ -332,16 +332,16 @@ export function WeatherWiseRadarCard({
                 <div>
                   <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Live Product (verified tile source)</div>
                   <div className="space-y-1">
-                    {(satelliteProducts.length ? satelliteProducts : [{ id: 'visible', label: 'Visible', available: true }, { id: 'ir', label: 'Infrared', available: true }, { id: 'wv-mid', label: 'Water Vapor', available: true }]).map((p) => (
-                      <button key={p.id} type="button" disabled={!p.available} onClick={() => p.available && onSelectSatelliteProduct?.(p.id)} className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-[11px] ${satelliteProductId === p.id ? 'bg-sky-900/30 text-cyan-200' : 'text-slate-200 hover:bg-slate-800'} ${!p.available ? 'opacity-50 cursor-not-allowed' : ''}`}>
-                        <span>{!p.available ? '⛔ ' : ''}{p.label}</span>{satelliteProductId === p.id && <span className="text-sky-400">●</span>}
+                    {((satelliteProducts.length ? satelliteProducts : [{ id: 'visible', label: 'Visible', available: true }, { id: 'ir', label: 'Infrared', available: true }, { id: 'wv-mid', label: 'Water Vapor', available: true }]).filter((p) => p.available)).map((p) => (
+                      <button key={p.id} type="button" onClick={() => onSelectSatelliteProduct?.(p.id)} className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-[11px] ${satelliteProductId === p.id ? 'bg-sky-900/30 text-cyan-200' : 'text-slate-200 hover:bg-slate-800'}`}>
+                        <span>{p.label}</span>{satelliteProductId === p.id && <span className="text-sky-400">●</span>}
                       </button>
                     ))}
                   </div>
                 </div>
-                <div>
-                  <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Requested Satellite Catalog (honest status)</div>
-                  <div className="max-h-56 overflow-auto space-y-1 pr-1">
+                <details className="group">
+                  <summary className="mb-1 cursor-pointer text-[10px] font-bold uppercase tracking-wider text-slate-500">Advanced products <span className="text-slate-600">(verified only)</span></summary>
+                  <div className="mt-1 max-h-56 overflow-auto space-y-1 pr-1">
                     {[
                       { id: 'goes_east', label: 'GOES-East' },
                       { id: 'goes_west', label: 'GOES-West' },
@@ -377,16 +377,16 @@ export function WeatherWiseRadarCard({
                     ].map((item) => {
                       const cap = getSatelliteCapability(item.id);
                       const available = cap?.availability === 'WORKING' || cap?.availability === 'PARTIAL';
-                      const reason = !available ? (cap?.unavailableReason || 'DATA UNAVAILABLE') : (cap?.availability === 'PARTIAL' ? cap.notes : undefined);
-                      return (
-                        <div key={item.id} title={reason} className={`flex items-center justify-between rounded-md px-2.5 py-1.5 text-[11px] ${available ? 'bg-slate-800/60 text-slate-200' : 'bg-[#111827] text-slate-500'}`}>
-                          <span>{!available ? '⛔ ' : cap?.availability === 'PARTIAL' ? '⚠ ' : '✓ '}{item.label}</span>
-                          <span className={`text-[10px] font-bold ${available ? 'text-amber-300' : 'text-slate-500'}`}>{cap?.availability || 'UNAVAILABLE'}</span>
-                        </div>
-                      );
-                    })}
+                      const reason = cap?.availability === 'PARTIAL' ? cap.notes : undefined;
+                      return { item, cap, available, reason };
+                    }).filter((x) => x.available).map(({ item, cap, reason }) => (
+                      <div key={item.id} title={reason} className="flex items-center justify-between rounded-md bg-slate-800/60 px-2.5 py-1.5 text-[11px] text-slate-200">
+                        <span>{cap?.availability === 'PARTIAL' ? '⚠ ' : '✓ '}{item.label}</span>
+                        <span className="text-[10px] font-bold text-amber-300">{cap?.availability}</span>
+                      </div>
+                    ))}
                   </div>
-                </div>
+                </details>
               </>
             )}
 
@@ -434,17 +434,17 @@ export function WeatherWiseRadarCard({
         className="flex items-center gap-1.5 rounded-2xl border border-slate-700/80 bg-[#0b1220] px-2.5 py-2 shadow-2xl"
       >
         <div className="min-w-0 pr-1">
-          <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">{isRadarMode ? 'Radar Site' : mode}</div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{isRadarMode ? 'Radar Site' : mode}</div>
           <div className="text-xs font-black text-white leading-tight">{isRadarMode ? siteId : (isSatellite ? 'Satellite' : isModels ? 'Models' : isComposite ? 'Composite' : 'Outlooks')}</div>
         </div>
         <div className="min-w-0 border-l border-slate-800 pl-2 pr-1">
-          <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">{isRadarMode ? 'Product' : 'Selection'}</div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{isRadarMode ? 'Product' : 'Selection'}</div>
           <div className="max-w-[10rem] truncate text-xs font-bold text-slate-200" title={activeProduct.reason || activeProduct.warning || activeProduct.label}>{isRadarMode ? `${!activeProduct.available ? '⛔ ' : activeProduct.warning ? '⚠ ' : ''}${activeProduct.label}` : isSatellite ? (satelliteProductId || '') : isModels ? (modelField || '') : isOutlooks ? spcDay : activeProduct.label}</div>
-          {isRadarMode && <div className="text-[8px] font-bold uppercase tracking-wide text-slate-500">{activeProduct.domain === 'RADAR' ? 'Single radar' : 'Multi-radar / MRMS'}</div>}
+          {isRadarMode && <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{activeProduct.domain === 'RADAR' ? 'Single radar' : 'Multi-radar / MRMS'}</div>}
         </div>
         {isRadarMode && (
           <div className="min-w-0 border-l border-slate-800 pl-2 pr-1">
-            <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">Elevation</div>
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Elevation</div>
             <div className="max-w-[6rem] truncate text-xs font-bold text-cyan-200" title={tiltLabel}>{tiltLabel}</div>
           </div>
         )}

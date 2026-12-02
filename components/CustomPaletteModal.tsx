@@ -128,7 +128,7 @@ export function CustomPaletteModal({ onClose, onSavePalette }: Props) {
                 background: `linear-gradient(to right, ${lowDbz}, ${medDbz}, ${heavyDbz}, ${extremeDbz})`,
               }}
             />
-            <div className="mt-1 flex justify-between font-mono text-[9px] text-slate-400">
+            <div className="mt-1 flex justify-between font-mono text-[10px] text-slate-400">
               <span>5 dBZ</span>
               <span>30 dBZ</span>
               <span>55 dBZ</span>

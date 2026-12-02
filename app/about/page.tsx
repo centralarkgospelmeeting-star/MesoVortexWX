@@ -3,9 +3,9 @@ import type { Metadata } from 'next';
 import { DATA_SOURCES, type DataSourceEntry, type DataSourceStatus } from '../../lib/data-sources';
 
 function statusClass(status: DataSourceStatus): string {
-  if (status === 'IMPLEMENTED') return 'rounded bg-emerald-950 px-1.5 py-0.5 text-[9px] font-black text-emerald-300';
-  if (status === 'PARTIAL') return 'rounded bg-sky-950 px-1.5 py-0.5 text-[9px] font-black text-sky-300';
-  return 'rounded bg-amber-950 px-1.5 py-0.5 text-[9px] font-black text-amber-300';
+  if (status === 'IMPLEMENTED') return 'rounded bg-emerald-950 px-1.5 py-0.5 text-[10px] font-black text-emerald-300';
+  if (status === 'PARTIAL') return 'rounded bg-sky-950 px-1.5 py-0.5 text-[10px] font-black text-sky-300';
+  return 'rounded bg-amber-950 px-1.5 py-0.5 text-[10px] font-black text-amber-300';
 }
 
 export const metadata: Metadata = {

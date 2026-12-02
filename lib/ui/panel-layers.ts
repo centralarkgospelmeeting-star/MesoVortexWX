@@ -19,3 +19,26 @@ export const PANEL_Z = {
   menu: 'z-50',
   modal: 'z-[60]',
 } as const;
+
+/**
+ * Phase 4H panel chrome.
+ *
+ * One consistent width/header/close treatment so every rail reads the same.
+ * Components should prefer these tokens over ad-hoc widths.
+ */
+export const PANEL_CHROME = {
+  /** Standard right-rail width. */
+  railWidth: 'w-[22rem]',
+  /** Compact left-rail width. */
+  compactWidth: 'w-[min(18rem,calc(100vw-1.5rem))]',
+  /** Always clamp to viewport. */
+  maxWidth: 'max-w-[calc(100vw-1.5rem)]',
+  /** Shared panel border/chrome. */
+  panel: 'rounded-md border border-slate-700 bg-[#111827] text-slate-100 shadow-lg',
+  /** Shared header row. */
+  header: 'flex items-center justify-between border-b border-slate-800 px-3 py-2',
+  /** Shared section label. */
+  sectionLabel: 'text-[10px] font-black uppercase tracking-wider text-slate-400',
+  /** Shared close button. */
+  closeButton: 'rounded p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white',
+} as const;

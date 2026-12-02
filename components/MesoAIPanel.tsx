@@ -153,7 +153,7 @@ export function MesoAIPanel({ open, onClose, site, productKey, warning, satellit
       <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2">
         <div>
           <div className="text-xs font-black uppercase tracking-[0.14em] text-sky-300">MesoAI</div>
-          <div className="text-[9px] text-slate-500">{site.name} · structured weather analysis</div>
+          <div className="text-[10px] text-slate-500">{site.name} · structured weather analysis</div>
         </div>
         <button type="button" onClick={onClose} aria-label="Close MesoAI" className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white">✕</button>
       </div>
@@ -180,14 +180,14 @@ export function MesoAIPanel({ open, onClose, site, productKey, warning, satellit
         {!loading && result && (
           <>
             <div data-mesoai-headline="true" className="text-sm font-black text-white">{result.headline}</div>
-            <div className="flex items-center gap-2 text-[9px] uppercase tracking-wide text-slate-500">
+            <div className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-slate-500">
               <span className="rounded border border-slate-700 px-1.5 py-0.5">{result.renderer === 'qwen' ? 'Qwen renderer' : 'Local renderer'}</span>
               <span>{result.detections.length} detection{result.detections.length === 1 ? '' : 's'}</span>
             </div>
             <p className="text-slate-200">{result.explanation}</p>
             {result.indicators.length > 0 && (
               <div>
-                <div className="mb-1 text-[9px] font-black uppercase tracking-wide text-slate-500">Supporting indicators</div>
+                <div className="mb-1 text-[10px] font-black uppercase tracking-wide text-slate-500">Supporting indicators</div>
                 <ul className="space-y-0.5">
                   {result.indicators.map((indicator, index) => (
                     <li key={`${indicator}-${index}`} className="rounded bg-slate-800/50 px-2 py-1 text-[10px] text-slate-300">• {indicator}</li>
@@ -196,26 +196,26 @@ export function MesoAIPanel({ open, onClose, site, productKey, warning, satellit
               </div>
             )}
             {result.sources.length > 0 && (
-              <div className="text-[9px] text-slate-500">Sources: {result.sources.join(' · ')}</div>
+              <div className="text-[10px] text-slate-500">Sources: {result.sources.join(' · ')}</div>
             )}
-            <div className="rounded border border-slate-800 bg-slate-900/60 p-2 text-[9px] text-slate-400">
+            <div className="rounded border border-slate-800 bg-slate-900/60 p-2 text-[10px] text-slate-400">
               {result.caveats.map((caveat, index) => <div key={`${caveat}-${index}`}>• {caveat}</div>)}
             </div>
             <div className="flex items-center gap-1 border-t border-slate-800 pt-2">
-              <span className="mr-1 text-[9px] text-slate-500">Feedback</span>
+              <span className="mr-1 text-[10px] text-slate-500">Feedback</span>
               {([['helpful', 'Helpful'], ['not_helpful', 'Not helpful'], ['inaccurate', 'Inaccurate']] as const).map(([id, label]) => (
                 <button
                   key={id}
                   type="button"
                   onClick={() => void sendFeedback(id)}
-                  className={`rounded border px-1.5 py-0.5 text-[9px] ${feedback === id ? 'border-sky-500 bg-sky-900/40 text-sky-200' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`}
+                  className={`rounded border px-1.5 py-0.5 text-[10px] ${feedback === id ? 'border-sky-500 bg-sky-900/40 text-sky-200' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`}
                 >
                   {label}
                 </button>
               ))}
             </div>
             <div className="flex flex-wrap items-center gap-1 border-t border-slate-800 pt-2">
-              <span className="mr-1 text-[9px] text-slate-500">Outcome</span>
+              <span className="mr-1 text-[10px] text-slate-500">Outcome</span>
               {([
                 ['severe_verified', 'Severe verified'],
                 ['severe_not_verified', 'Not verified'],
@@ -227,7 +227,7 @@ export function MesoAIPanel({ open, onClose, site, productKey, warning, satellit
                   type="button"
                   data-mesoai-outcome={id}
                   onClick={() => void sendOutcome(id)}
-                  className={`rounded border px-1.5 py-0.5 text-[9px] ${outcome === id ? 'border-emerald-500 bg-emerald-900/40 text-emerald-200' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`}
+                  className={`rounded border px-1.5 py-0.5 text-[10px] ${outcome === id ? 'border-emerald-500 bg-emerald-900/40 text-emerald-200' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`}
                 >
                   {label}
                 </button>
@@ -238,18 +238,18 @@ export function MesoAIPanel({ open, onClose, site, productKey, warning, satellit
 
         <div className="border-t border-slate-800 pt-2">
           <div className="mb-1 flex items-center justify-between">
-            <span className="text-[9px] font-black uppercase tracking-wide text-sky-300">National Weather Watcher</span>
-            {watcherLoading && <span className="text-[9px] text-slate-500">scanning…</span>}
+            <span className="text-[10px] font-black uppercase tracking-wide text-sky-300">National Weather Watcher</span>
+            {watcherLoading && <span className="text-[10px] text-slate-500">scanning…</span>}
           </div>
           {summaries.length === 0 ? (
-            <div className="text-[9px] text-slate-500">No new time-bounded summaries.</div>
+            <div className="text-[10px] text-slate-500">No new time-bounded summaries.</div>
           ) : (
             <div className="space-y-1">
               {summaries.map((summary) => (
                 <div key={summary.id} data-watcher-summary="true" className="rounded border border-slate-800 bg-slate-900/50 p-2">
                   <div className="text-[10px] font-bold text-slate-200">{summary.headline}</div>
-                  <div className="text-[9px] text-slate-400">{summary.detail}</div>
-                  <div className="text-[8px] text-slate-500">{summary.confidence} · {summary.sources.join(' · ')} · {summary.observedAt}</div>
+                  <div className="text-[10px] text-slate-400">{summary.detail}</div>
+                  <div className="text-[10px] text-slate-500">{summary.confidence} · {summary.sources.join(' · ')} · {summary.observedAt}</div>
                 </div>
               ))}
             </div>
@@ -257,7 +257,7 @@ export function MesoAIPanel({ open, onClose, site, productKey, warning, satellit
         </div>
       </div>
 
-      <div className="border-t border-slate-800 px-3 py-2 text-[8px] text-slate-500">
+      <div className="border-t border-slate-800 px-3 py-2 text-[10px] text-slate-500">
         MesoAI explains verified data. Not an official warning, probability, or replacement for meteorologists.
       </div>
     </div>
