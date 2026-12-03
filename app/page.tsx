@@ -16,6 +16,7 @@ import { BroadcastAlertGraphic } from '../components/BroadcastAlertGraphic';
 import { BroadcastControls } from '../components/BroadcastControls';
 import { ForecastWorkspace } from '../components/model/ForecastWorkspace';
 import { TropicalWorkspace } from '../components/tropical/TropicalWorkspace';
+import { SatelliteHistoryPanel } from '../components/satellite/SatelliteHistoryPanel';
 import { AlertSettingsPanel } from '../components/AlertSettingsPanel';
 import { RADAR_SITES } from '../lib/radar-config';
 import { getRadarCapability } from '../lib/radar/capability-matrix';
@@ -2577,6 +2578,7 @@ export default function MesoVortexWorkstation() {
 
           {openPanel === 'Satellite' && (
             <div className="space-y-2 text-[11px] text-slate-300">
+              <button type="button" onClick={() => setOpenPanel('SatelliteHistory')} className="w-full rounded-md border border-slate-700 bg-[#111827] px-2 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-slate-800">GOES History & Playback</button>
               <div className="grid grid-cols-2 gap-2">
                 <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Satellite</div>
                   <select value={activeSatSel.bird} onChange={(e)=>{ const bird=e.target.value as SatelliteSelection['bird']; const sectors=getSectorsForBird(bird); const next=normalizeSatelliteSelection({ ...activeSatSel, bird, sector: sectors.some(s=>s.id===activeSatSel.sector)?activeSatSel.sector:sectors[0]?.id }); setSatelliteSelection(next); if(quadMode) setQuadPanes((prev)=>prev.map((p)=>p.mode==='Satellite'?{...p,satelliteSelection:next}:p)); }} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] font-semibold text-slate-200 outline-none">
@@ -2613,6 +2615,10 @@ export default function MesoVortexWorkstation() {
               <TropicalWorkspace showHurricanes={showHurricanes} onToggle={setShowHurricanes} jtwcProducts={jtwcProducts} />
               <div className="sr-only">No placeholder storms.</div>
             </>
+          )}
+
+          {openPanel === 'SatelliteHistory' && (
+            <SatelliteHistoryPanel bird={activeSatSel.bird === 'goes-west' ? 'goes-west' : 'goes-east'} onClose={() => setOpenPanel(null)} />
           )}
 
           {openPanel === 'Discussions' && (
