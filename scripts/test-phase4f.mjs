@@ -13,7 +13,7 @@ const entry = (id) => matrix.split('\n').find((line) => line.includes(`{ id: '${
 for (const id of ['goes_east', 'goes_west', 'himawari', 'meteosat', 'geocolor', 'infrared', 'water_vapor', 'glm_lightning']) {
   assert.ok(entry(id), `satellite inventory must include ${id}`);
 }
-assert.match(entry('geocolor'), /UNAVAILABLE/, 'GeoColor stays UNAVAILABLE without verified XYZ tiles');
+assert.match(entry('geocolor'), /PARTIAL/, 'GeoColor is PARTIAL with verified NASA GIBS GOES-East/West XYZ tiles');
 assert.match(entry('glm_lightning'), /UNAVAILABLE/, 'GLM stays UNAVAILABLE without verified runtime');
 assert.match(entry('infrared'), /PARTIAL/, 'IR is PARTIAL across verified sources');
 assert.match(entry('water_vapor'), /PARTIAL/, 'water vapor is PARTIAL across verified sources');

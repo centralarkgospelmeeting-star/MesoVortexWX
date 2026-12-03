@@ -85,7 +85,7 @@ const METEOSAT_WMS_LAYERS: Partial<Record<SatelliteProductId, string>> = {
 };
 
 export const SATELLITE_PRODUCTS: SatelliteProductDef[] = [
-  { id: 'geocolor', label: 'GeoColor', shortLabel: 'GeoColor', group: 'Featured', description: 'True color day / multispectral IR night', available: false, unavailableReason: 'No verified real public XYZ tile endpoint; NOAA STAR provides static imagery only' },
+  { id: 'geocolor', label: 'GeoColor', shortLabel: 'GeoColor', group: 'Featured', description: 'True color day / multispectral IR night', channel: 'geocolor', available: true },
   { id: 'true-color', label: 'True Color', shortLabel: 'True Color', group: 'Featured', description: 'Daytime true-color imagery', channel: 'true_color', available: true },
   { id: 'visible', label: 'Visible (Ch 02 Red)', shortLabel: 'Visible', group: 'Visible/IR', description: 'Daytime cloud imagery', channel: '02', available: true },
   { id: 'ir', label: 'Clean Longwave IR (Ch 13)', shortLabel: 'Infrared', group: 'Visible/IR', description: 'Day and night cloud-top temperatures', channel: '13', available: true },
@@ -286,6 +286,19 @@ export function getSatelliteTileUrl(sel: SatelliteSelection): { url: string | nu
       url: null,
       unavailableReason: 'IEM does not publish this channel for GOES-East Puerto Rico',
     };
+  }
+
+  // NASA GIBS verified WMTS XYZ GeoColor for GOES East/West. Real public
+  // tiles, no authentication; not claimed for Himawari/Meteosat or mesoscale.
+  if (product.id === 'geocolor') {
+    if (selection.bird !== 'goes-east' && selection.bird !== 'goes-west') {
+      return { url: null, unavailableReason: 'GeoColor XYZ verified only for GOES-East/West via NASA GIBS' };
+    }
+    if (selection.sector === 'mesoscale-1' || selection.sector === 'mesoscale-2') {
+      return { url: null, unavailableReason: 'GeoColor XYZ not verified for moving mesoscale sectors' };
+    }
+    const layer = selection.bird === 'goes-east' ? 'GOES-East_ABI_GeoColor' : 'GOES-West_ABI_GeoColor';
+    return { url: `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/default/GoogleMapsCompatible_Level7/{z}/{y}/{x}.png` };
   }
 
   // All other bird/sector/channel combinations follow IEM's documented template:

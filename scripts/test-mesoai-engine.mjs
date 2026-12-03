@@ -415,9 +415,9 @@ assert.equal(irSelection.values.channel, '13', 'channel must come from the real 
 assert.equal(irSelection.values.tileUrlAvailable, true, 'IR tile URL must be verified');
 const rgbSelection = data.buildObservations({ site, satelliteSelection: { bird: 'goes-east', sector: 'conus', productId: 'geocolor' } })
   .find((item) => item.id === 'obs-satellite-selection');
-assert.equal(rgbSelection.verification, 'UNAVAILABLE', 'GeoColor must fail closed');
-assert.equal(rgbSelection.values.tileUrlAvailable, false, 'no RGB tile URL may be claimed');
-assert.ok(rgbSelection.caveats.some((text) => /RGB and GeoColor/.test(text)), 'RGB unavailability must be explicit');
+assert.equal(rgbSelection.verification, 'PARTIAL', 'GeoColor is PARTIAL with verified NASA GIBS XYZ tiles');
+assert.equal(rgbSelection.values.tileUrlAvailable, true, 'verified GeoColor tile URL may be claimed');
+assert.ok(rgbSelection.caveats.some((text) => /RGB and GeoColor/.test(text) || /GeoColor/i.test(text)), 'GeoColor caveats must be explicit');
 
 delete process.env.MESOAI_ENABLED;
 assert.equal(qwenAdapter.qwenConfig(), null, 'model renderer must fail closed when disabled');

@@ -41,7 +41,7 @@ assert.doesNotMatch(entry('meteosat'), /unavailableReason:/, 'verified Meteosat 
 assert.match(entry('sector_meteosat_fes'), /TESTED_LIVE/, 'Meteosat sector must cite live GetMap evidence');
 assert.match(entry('glm_lightning'), /UNAVAILABLE/, 'GLM must stay UNAVAILABLE without the verified runtime');
 assert.match(entry('glm_lightning'), /glm-venv/, 'GLM reason must name the missing runtime');
-assert.match(entry('geocolor'), /UNAVAILABLE/, 'GeoColor must stay UNAVAILABLE without verified XYZ tiles');
+assert.match(entry('geocolor'), /PARTIAL/, 'GeoColor is PARTIAL with verified NASA GIBS GOES-East/West XYZ tiles');
 
 // Real runtime URL mapping for Meteosat products.
 const compiled = ts.transpileModule(fs.readFileSync('lib/satellite.ts', 'utf8'), {

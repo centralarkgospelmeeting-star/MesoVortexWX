@@ -174,6 +174,13 @@ for (const bird of SATELLITE_BIRDS.map((b) => b.id)) {
         if (result.url !== null) { console.error(`FAIL url himawari/${product.id}: only legacy ch02 is verified`); fail++; }
         continue;
       }
+      if (product.id === 'geocolor') {
+        if (movingSectors.includes(sector)) { if (result.url !== null) { console.error(`FAIL url ${bird}/${sector}/geocolor: moving sector emitted`); fail++; } continue; }
+        if (bird !== 'goes-east' && bird !== 'goes-west') { if (result.url !== null) { console.error(`FAIL url ${bird}/geocolor`); fail++; } continue; }
+        const gibs = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${bird === 'goes-east' ? 'GOES-East_ABI_GeoColor' : 'GOES-West_ABI_GeoColor'}/default/default/GoogleMapsCompatible_Level7/{z}/{y}/{x}.png`;
+        if (result.url !== gibs) { console.error(`FAIL url ${bird}/${sector}/geocolor: got ${result.url}`); fail++; }
+        continue;
+      }
       if (isMissingChannel) {
         if (result.url !== null) { console.error(`FAIL url ${bird}/${sector}/${product.id}: unpublished IEM layer emitted`); fail++; }
         continue;
