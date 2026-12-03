@@ -116,6 +116,7 @@ for (const bird of SATELLITE_BIRDS.map((b) => b.id)) {
     for (const ch of iemChannels) {
       if (sector === 'puertorico' && missingPuertoRicoChannels.has(ch)) continue;
       verifiedIemLayers.add(`goes_${prefix}_${sector}_ch${ch}`);
+      for (const extra of ['true_color', 'airmass_rgb', 'dust_rgb', 'day_cloud_phase', 'nighttime_microphysics', 'day_convection', 'fire_temperature']) verifiedIemLayers.add(`goes_${prefix}_${sector}_${extra}`);
     }
   }
 }

@@ -3,6 +3,7 @@ export type SatelliteSector = 'conus' | 'fulldisk' | 'mesoscale-1' | 'mesoscale-
 
 export type SatelliteProductId =
   | 'geocolor'
+  | 'true-color'
   | 'visible'
   | 'ir'
   | 'wv-upper'
@@ -11,6 +12,8 @@ export type SatelliteProductId =
   | 'airmass'
   | 'sandwich'
   | 'day-cloud-phase'
+  | 'nighttime-microphysics'
+  | 'day-convection'
   | 'fire-temperature'
   | 'dust'
   | 'ch01'
@@ -83,16 +86,19 @@ const METEOSAT_WMS_LAYERS: Partial<Record<SatelliteProductId, string>> = {
 
 export const SATELLITE_PRODUCTS: SatelliteProductDef[] = [
   { id: 'geocolor', label: 'GeoColor', shortLabel: 'GeoColor', group: 'Featured', description: 'True color day / multispectral IR night', available: false, unavailableReason: 'No verified real public XYZ tile endpoint; NOAA STAR provides static imagery only' },
+  { id: 'true-color', label: 'True Color', shortLabel: 'True Color', group: 'Featured', description: 'Daytime true-color imagery', channel: 'true_color', available: true },
   { id: 'visible', label: 'Visible (Ch 02 Red)', shortLabel: 'Visible', group: 'Visible/IR', description: 'Daytime cloud imagery', channel: '02', available: true },
   { id: 'ir', label: 'Clean Longwave IR (Ch 13)', shortLabel: 'Infrared', group: 'Visible/IR', description: 'Day and night cloud-top temperatures', channel: '13', available: true },
   { id: 'wv-upper', label: 'Upper-Level Water Vapor (Ch 08)', shortLabel: 'WV Upper', group: 'Water Vapor', description: 'Upper-level moisture / jet stream', channel: '08', available: true },
   { id: 'wv-mid', label: 'Mid-Level Water Vapor (Ch 09)', shortLabel: 'WV Mid', group: 'Water Vapor', description: 'Mid-level moisture / dry slots', channel: '09', available: true },
   { id: 'wv-lower', label: 'Lower-Level Water Vapor (Ch 10)', shortLabel: 'WV Lower', group: 'Water Vapor', description: 'Lower-level moisture', channel: '10', available: true },
-  { id: 'airmass', label: 'AirMass RGB', shortLabel: 'AirMass', group: 'RGB', description: 'RGB based on IR & water vapor', available: false, unavailableReason: 'No verified real public XYZ tile endpoint; NOAA STAR provides static imagery only' },
+  { id: 'airmass', label: 'AirMass RGB', shortLabel: 'AirMass', group: 'RGB', description: 'RGB based on IR & water vapor', channel: 'airmass_rgb', available: true },
   { id: 'sandwich', label: 'Sandwich RGB', shortLabel: 'Sandwich', group: 'RGB', description: 'IR band 13 + visible band 3 blend', available: false, unavailableReason: 'No verified real public XYZ tile endpoint; NOAA STAR provides static imagery only' },
-  { id: 'day-cloud-phase', label: 'Day Cloud Phase RGB', shortLabel: 'Cloud Phase', group: 'RGB', description: 'Daytime cloud phase distinction', available: false, unavailableReason: 'No verified real public XYZ tile endpoint; NOAA STAR provides static imagery only' },
-  { id: 'fire-temperature', label: 'Fire Temperature RGB', shortLabel: 'Fire Temp', group: 'RGB', description: 'Fire/hotspot identification', available: false, unavailableReason: 'No verified real public XYZ tile endpoint; NOAA STAR provides static imagery only' },
-  { id: 'dust', label: 'Dust RGB', shortLabel: 'Dust', group: 'RGB', description: 'Dust detection RGB', available: false, unavailableReason: 'No verified real public XYZ tile endpoint; NOAA STAR provides static imagery only' },
+  { id: 'day-cloud-phase', label: 'Day Cloud Phase RGB', shortLabel: 'Cloud Phase', group: 'RGB', description: 'Daytime cloud phase distinction', channel: 'day_cloud_phase', available: true },
+  { id: 'nighttime-microphysics', label: 'Nighttime Microphysics', shortLabel: 'Night Micro', group: 'RGB', description: 'Nighttime cloud microphysics RGB', channel: 'nighttime_microphysics', available: true },
+  { id: 'day-convection', label: 'Day Convection', shortLabel: 'Day Conv', group: 'RGB', description: 'Day convection RGB', channel: 'day_convection', available: true },
+  { id: 'fire-temperature', label: 'Fire Temperature RGB', shortLabel: 'Fire Temp', group: 'RGB', description: 'Fire/hotspot identification', channel: 'fire_temperature', available: true },
+  { id: 'dust', label: 'Dust RGB', shortLabel: 'Dust', group: 'RGB', description: 'Dust detection RGB', channel: 'dust_rgb', available: true },
   { id: 'ch01', label: 'Ch 01 - Blue Visible (0.47µm)', shortLabel: 'Ch01', group: 'Channels', description: 'Visible blue', channel: '01', available: true },
   { id: 'ch02', label: 'Ch 02 - Red Visible (0.64µm)', shortLabel: 'Ch02', group: 'Channels', description: 'Visible red', channel: '02', available: true },
   { id: 'ch03', label: 'Ch 03 - Veggie (0.86µm)', shortLabel: 'Ch03', group: 'Channels', description: 'Near-IR vegetation', channel: '03', available: true },
@@ -288,7 +294,7 @@ export function getSatelliteTileUrl(sel: SatelliteSelection): { url: string | nu
   // mesoscale sectors are checked by URL/layer contract only; the static guard
   // enforces the template (see scripts/test-satellite-capability-matrix.mjs).
   return {
-    url: `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/goes_${bird}_${sector}_ch${channel}/{z}/{x}/{y}.png`,
+    url: `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/goes_${bird}_${sector}_${/^\d+$/.test(channel) ? `ch${channel}` : channel}/{z}/{x}/{y}.png`,
   };
 }
 
