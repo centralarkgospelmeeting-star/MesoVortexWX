@@ -25,6 +25,7 @@ import { distanceMeters, formatArea, formatDistance, polygonAreaMeters2, polylin
 import { declusterStationPlots, normalizeStationPlots, stationDetailFields, DATA_UNAVAILABLE } from '../lib/surface/station-model';
 import { drawStationModels, hitTestStationModels, type PositionedStationPlot } from '../lib/surface/draw-station-model';
 import { getCompositeSource, COMPOSITE_SOURCES } from '../lib/radar/composite-sources';
+import { DEFAULT_OUTLOOK_PRODUCT, getOutlookProduct, normalizeOutlookDay, outlookFeatureColors, outlookFeatureLabel } from '../lib/outlooks';
 import { isEmergencyEvent } from '../lib/alerts/categories';
 import type { SurfaceLayerId, StationPlot } from '../lib/surface/types';
 
@@ -75,6 +76,8 @@ export interface RadarMapProps {
   maxRefWindow?: number;
   basemap?: BasemapType | string;
   spcDay?: 'Day 1' | 'Day 2' | 'Day 3' | string;
+  /** Selected verified outlook product: convective, fire weather, ERO, drought. */
+  outlookProduct?: string;
   radarOpacity?: number;
   crossSectionMode?: boolean;
   inspectionMode?: boolean;
@@ -222,6 +225,10 @@ const REPORT_CLUSTER_COUNT_ID = 'mv-reports-cluster-count';
 const REPORT_HALO_LAYER_ID = 'mv-reports-halo';
 const REPORT_POINT_LAYER_ID = 'mv-reports-point';
 const REPORT_ICON_LAYER_ID = 'mv-reports-icon';
+const OUTLOOK_SOURCE_ID = 'mv-outlook-source';
+const OUTLOOK_FILL_ID = 'mv-outlook-fill';
+const OUTLOOK_LINE_ID = 'mv-outlook-line';
+const OUTLOOK_LABEL_ID = 'mv-outlook-label';
 
 /** Escape untrusted upstream text before it reaches MapLibre's setHTML. */
 function escapeHtml(value: unknown): string {
@@ -322,6 +329,8 @@ export function RadarMap({
   product = 'ref',
   radarSite = 'KLZK',
   mode = 'Radar',
+  spcDay = 'Day 1',
+  outlookProduct = DEFAULT_OUTLOOK_PRODUCT,
   tilt = '0.5',
   maxRefWindow = 10,
   basemap = 'satellite-streets',
@@ -428,6 +437,7 @@ export function RadarMap({
   const revealLastFadeRef = useRef<number | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [tileError, setTileError] = useState<string | null>(null);
+  const [outlookStatus, setOutlookStatus] = useState<{ state: 'idle' | 'loading' | 'available' | 'unavailable'; message: string | null }>({ state: 'idle', message: null });
   const [liveOnly, setLiveOnly] = useState(false);
   const [hurricaneStatus, setHurricaneStatus] = useState<{ state: 'idle' | 'loading' | 'ready' | 'unavailable'; count: number; message?: string }>({ state: 'idle', count: 0 });
   const hurricaneHandlersBoundRef = useRef(false);
@@ -522,6 +532,7 @@ export function RadarMap({
   }>({ state: 'idle', positions: 0, reports: 0 });
   const warningHandlersBoundRef = useRef(false);
   const mcdHandlersBoundRef = useRef(false);
+  const outlookHandlersBoundRef = useRef(false);
   const showMCDRef = useRef(showMCD);
   const stationCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const stationPlotsRef = useRef<StationPlot[]>([]);
@@ -864,6 +875,160 @@ export function RadarMap({
     if (map.getSource(MCD_SOURCE_ID)) map.removeSource(MCD_SOURCE_ID);
     mcdHandlersBoundRef.current = false;
   }, []);
+
+  const removeOutlookLayers = useCallback((map: MapLibreMap) => {
+    [OUTLOOK_LABEL_ID, OUTLOOK_LINE_ID, OUTLOOK_FILL_ID].forEach((layerId) => {
+      if (map.getLayer(layerId)) map.removeLayer(layerId);
+    });
+    if (map.getSource(OUTLOOK_SOURCE_ID)) map.removeSource(OUTLOOK_SOURCE_ID);
+    outlookHandlersBoundRef.current = false;
+  }, []);
+
+  const updateOutlook = useCallback(async (map: MapLibreMap) => {
+    if (mode !== 'Outlooks') {
+      removeOutlookLayers(map);
+      setOutlookStatus({ state: 'idle', message: null });
+      return;
+    }
+
+    const product = getOutlookProduct(outlookProduct);
+    const day = product.days.length ? normalizeOutlookDay(product.id, spcDay) : 1;
+    setOutlookStatus({ state: 'loading', message: null });
+
+    try {
+      const res = await fetch(product.endpoint(day), { cache: 'no-store' });
+      const data = await res.json();
+      const meta = data?._meta ?? {};
+
+      if (meta.ok === false) {
+        removeOutlookLayers(map);
+        setOutlookStatus({ state: 'unavailable', message: meta.error || `DATA UNAVAILABLE - ${product.label} could not be loaded.` });
+        return;
+      }
+
+      const rawFeatures = Array.isArray(data?.features) ? data.features : [];
+      const features = rawFeatures
+        .filter((feature: any) => feature?.geometry)
+        .map((feature: any) => {
+          const props = feature.properties || {};
+          const colors = outlookFeatureColors(product.id, props);
+          return {
+            ...feature,
+            properties: {
+              ...props,
+              label: outlookFeatureLabel(product.id, props),
+              color: colors.fill,
+              lineColor: colors.line,
+              product: product.id,
+              productLabel: product.label,
+              agency: product.agency,
+              day: product.days.length ? `Day ${day}` : 'Current',
+            },
+          };
+        });
+
+      const geojson = { type: 'FeatureCollection' as const, features };
+      const existing = map.getSource(OUTLOOK_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+      if (existing) {
+        existing.setData(geojson as any);
+      } else {
+        map.addSource(OUTLOOK_SOURCE_ID, { type: 'geojson', data: geojson as any });
+
+        const beforeId =
+          map.getLayer(MCD_FILL_ID) ? MCD_FILL_ID :
+          map.getLayer(SPOTTER_HALO_LAYER_ID) ? SPOTTER_HALO_LAYER_ID :
+          undefined;
+
+        map.addLayer({
+          id: OUTLOOK_FILL_ID,
+          type: 'fill',
+          source: OUTLOOK_SOURCE_ID,
+          paint: {
+            'fill-color': ['coalesce', ['get', 'color'], '#f59e0b'],
+            'fill-opacity': 0.25,
+          },
+        }, beforeId);
+
+        map.addLayer({
+          id: OUTLOOK_LINE_ID,
+          type: 'line',
+          source: OUTLOOK_SOURCE_ID,
+          paint: {
+            'line-color': ['coalesce', ['get', 'lineColor'], '#b45309'],
+            'line-width': 1.6,
+            'line-opacity': 0.95,
+          },
+        }, beforeId);
+
+        map.addLayer({
+          id: OUTLOOK_LABEL_ID,
+          type: 'symbol',
+          source: OUTLOOK_SOURCE_ID,
+          layout: {
+            'text-field': ['coalesce', ['get', 'label'], ''],
+            'text-size': 10,
+            'text-font': ['Noto Sans Bold'],
+            'text-allow-overlap': false,
+          },
+          paint: {
+            'text-color': '#0f172a',
+            'text-halo-color': '#ffffff',
+            'text-halo-width': 1.4,
+          },
+        }, beforeId);
+      }
+
+      if (!outlookHandlersBoundRef.current) {
+        outlookHandlersBoundRef.current = true;
+
+        const openOutlookPopup = (e: any) => {
+          const props = e.features?.[0]?.properties;
+          if (!props) return;
+          const source = String(props.agency || 'NOAA/NWS');
+          const day = String(props.day || 'Current');
+
+          new maplibregl.Popup({ closeButton: true, offset: 12, maxWidth: '300px', className: 'mv-outlook-popup' })
+            .setLngLat(e.lngLat)
+            .setHTML(
+              `<div style="font-family:system-ui;padding:10px;background:#0f172a;color:#e2e8f0;border-radius:10px;max-width:280px;border:1px solid #475569;">
+                <div style="font-size:13px;font-weight:800;line-height:1.3;">${escapeHtml(props.label || props.productLabel || 'Outlook')}</div>
+                <div style="font-size:10px;color:#94a3b8;margin-top:4px;line-height:1.5;">
+                  <div><strong>Product:</strong> ${escapeHtml(props.productLabel || product.label)}</div>
+                  <div><strong>Period:</strong> ${escapeHtml(day)}</div>
+                  <div><strong>Source:</strong> ${escapeHtml(source)}</div>
+                </div>
+                <div style="font-size:9px;color:#94a3b8;margin-top:6px;">Verified outlook product only. Not a warning.</div>
+              </div>`
+            )
+            .addTo(map);
+        };
+
+        [OUTLOOK_FILL_ID, OUTLOOK_LINE_ID, OUTLOOK_LABEL_ID].forEach((layerId) => {
+          map.on('click', layerId, openOutlookPopup);
+          map.on('mouseenter', layerId, () => {
+            map.getCanvas().style.cursor = 'pointer';
+          });
+          map.on('mouseleave', layerId, () => {
+            map.getCanvas().style.cursor = '';
+          });
+        });
+      }
+
+      setOutlookStatus({
+        state: 'available',
+        message: features.length ? `${product.label}: ${features.length} area${features.length === 1 ? '' : 's'}` : `${product.label}: no active areas`,
+      });
+    } catch (err) {
+      removeOutlookLayers(map);
+      setOutlookStatus({ state: 'unavailable', message: `DATA UNAVAILABLE - ${String((err as Error)?.message || err)}` });
+    }
+  }, [mode, outlookProduct, spcDay, removeOutlookLayers]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    void updateOutlook(map);
+  }, [mapReady, updateOutlook]);
 
   const updateMCD = useCallback(async (map: MapLibreMap) => {
     try {
@@ -2627,6 +2792,22 @@ export function RadarMap({
           <span>⚠️</span>
           <span>{tileError}</span>
           <button type="button" onClick={() => setTileErrorDismissed(true)} className="ml-1 text-slate-400 hover:text-white" aria-label="Dismiss error">×</button>
+        </div>
+      )}
+
+      {mode === 'Outlooks' && outlookStatus.state !== 'idle' && (
+        <div
+          data-outlook-status={outlookStatus.state}
+          data-outlook-message={outlookStatus.message || ''}
+          className={`absolute top-24 left-3 z-40 rounded border px-2 py-1 font-mono text-[10px] ${
+            outlookStatus.state === 'unavailable'
+              ? 'border-amber-500/60 bg-[#0b1220]/90 text-amber-300'
+              : outlookStatus.state === 'available'
+                ? 'border-sky-600/60 bg-[#0b1220]/90 text-sky-200'
+                : 'border-slate-600/60 bg-[#0b1220]/90 text-slate-300'
+          }`}
+        >
+          {outlookStatus.state === 'loading' ? 'Loading outlook…' : outlookStatus.message}
         </div>
       )}
 

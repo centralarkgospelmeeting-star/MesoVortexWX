@@ -69,6 +69,7 @@ import { MODEL_CATALOG, getModelById } from '../lib/model-registry';
 import { parsePal, type PalTable } from '../lib/pal';
 import { DEFAULT_ALERT_SETTINGS, loadAlertSettings, saveAlertSettings, applyAlertSettingsToAlert, type AlertSettings } from '../lib/alerts/settings';
 import { PANEL_Z } from '../lib/ui/panel-layers';
+import { OUTLOOK_PRODUCTS, DEFAULT_OUTLOOK_PRODUCT, getOutlookProduct, normalizeOutlookDay, type OutlookProductId } from '../lib/outlooks';
 
 type RadarProduct =
   | 'ref'
@@ -125,7 +126,8 @@ function isCompositeProduct(value: string | null | undefined): boolean {
   return Boolean(value && COMPOSITE_PRODUCT_KEYS.has(value));
 }
 
-type SpcDay = 'Day 1' | 'Day 2' | 'Day 3';
+/** Outlook day label. Outlook products may expose Days 1-3, 1-5, 1-8, or none. */
+type SpcDay = string;
 type PaneMode = 'Radar' | 'Satellite' | 'Composite' | 'Models';
 
 type FrameMetadata = {
@@ -388,6 +390,7 @@ export default function MesoVortexWorkstation() {
   }, [compositeOptionsExpanded]);
 
   const [spcDay, setSpcDay] = useState<SpcDay>('Day 1');
+  const [outlookProduct, setOutlookProduct] = useState<OutlookProductId>(DEFAULT_OUTLOOK_PRODUCT);
   const [product, setProduct] = useState<RadarProduct>(initialPrefs.product);
   const [compositeProduct, setCompositeProduct] = useState<RadarProduct>(initialPrefs.compositeProduct);
   const [settingsSection, setSettingsSection] = useState<string>('layers');
@@ -1300,6 +1303,7 @@ export default function MesoVortexWorkstation() {
     maxRefWindow,
     basemap,
     spcDay,
+    outlookProduct,
     radarOpacity,
     showRangeRings,
     showRadarPills,
@@ -1622,6 +1626,10 @@ export default function MesoVortexWorkstation() {
   const activeSatDef = getSatelliteProductDef(activeSatSel.productId);
   const activeModel = getModelById(modelId) || MODEL_CATALOG[0];
   const activeModelField = activeModel.fields.find(f => f.id === modelField) || activeModel.fields[0];
+  const activeOutlookProduct = getOutlookProduct(outlookProduct);
+  const activeOutlookDay = activeOutlookProduct.days.length
+    ? `Day ${normalizeOutlookDay(outlookProduct, spcDay)}`
+    : 'Current';
 
   const activeProductLabel = quadMode
     ? quadPanes.map(p => p.mode === 'Radar' ? p.product.toUpperCase() : p.mode).join(' / ')
@@ -1640,7 +1648,8 @@ export default function MesoVortexWorkstation() {
           product={bannerProduct}
           satelliteLabel={activeSatDef?.label}
           satelliteProductId={activeSatSel.productId}
-          outlookDay={spcDay}
+          outlookDay={tab === 'Outlooks' ? activeOutlookDay : spcDay}
+          outlookProductLabel={tab === 'Outlooks' ? activeOutlookProduct.label : 'SPC Convective Outlook'}
           modelLabel={activeModel?.name}
           modelFieldId={activeModelField?.id}
         />
@@ -1874,19 +1883,44 @@ export default function MesoVortexWorkstation() {
             </div>
           ) : tab === 'Outlooks' ? (
             <div className="mt-1.5 flex items-center gap-2 rounded-full bg-[#181c22] px-3 py-1.5 shadow-lg border border-slate-700 text-xs font-bold text-slate-200">
-              <span className="px-1 text-slate-300">Categorical</span>
-              <span className="text-slate-600">|</span>
-              {(['Day 1', 'Day 2', 'Day 3'] as SpcDay[]).map((d) => (
-                <button
-                  key={d}
-                  onClick={() => setSpcDay(d)}
-                  className={`rounded-full px-3 py-1 text-[11px] transition cursor-pointer border ${
-                    spcDay === d ? 'bg-sky-600 border-sky-500 text-white' : 'border-slate-700 bg-[#111827] text-slate-300 hover:bg-slate-700 hover:text-white'
-                  }`}
+              <label className="flex items-center gap-1">
+                <span className="px-1 text-[10px] font-black uppercase tracking-wider text-slate-400">Product</span>
+                <select
+                  data-outlook-product="true"
+                  value={outlookProduct}
+                  onChange={(e) => {
+                    const next = e.target.value as OutlookProductId;
+                    setOutlookProduct(next);
+                    const nextDayNumber = normalizeOutlookDay(next, spcDay);
+                    setSpcDay(`Day ${nextDayNumber}`);
+                  }}
+                  className="rounded-full border border-slate-700 bg-[#111827] px-2 py-0.5 text-[11px] font-bold text-slate-200 outline-none"
                 >
-                  {d}
-                </button>
-              ))}
+                  {OUTLOOK_PRODUCTS.map((p) => (
+                    <option key={p.id} value={p.id}>{p.shortLabel}</option>
+                  ))}
+                </select>
+              </label>
+              {activeOutlookProduct.days.length > 0 && (
+                <>
+                  <span className="text-slate-600">|</span>
+                  {activeOutlookProduct.days.map((dayNumber) => {
+                    const label = `Day ${dayNumber}`;
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={() => setSpcDay(label)}
+                        className={`rounded-full px-3 py-1 text-[11px] transition cursor-pointer border ${
+                          activeOutlookDay === label ? 'bg-sky-600 border-sky-500 text-white' : 'border-slate-700 bg-[#111827] text-slate-300 hover:bg-slate-700 hover:text-white'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </>
+              )}
             </div>
           ) : null}
         </div>

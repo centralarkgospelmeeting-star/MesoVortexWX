@@ -22,6 +22,7 @@ type Props = {
   satelliteLabel?: string;
   satelliteProductId?: string;
   outlookDay?: string;
+  outlookProductLabel?: string;
   modelLabel?: string;
   modelFieldId?: string;
 };
@@ -64,7 +65,7 @@ function bannerLabel(props: Props, legend: ProductLegendInfo): string {
   if (legend.title) return legend.title;
   if (props.tab === 'Models') return props.modelLabel || 'Model';
   if (props.tab === 'Satellite') return props.satelliteLabel || 'Satellite';
-  if (props.tab === 'Outlooks') return `SPC ${props.outlookDay || 'Day 1'}`;
+  if (props.tab === 'Outlooks') return `${props.outlookProductLabel || 'SPC Convective Outlook'} ${props.outlookDay || 'Day 1'}`;
   return props.product || 'Product';
 }
 
@@ -73,7 +74,7 @@ export function ProductInfoBanner(props: Props) {
   const [hovered, setHovered] = useState<ProductLegendStep | null>(null);
   const legend = useMemo(
     () => mounted ? bannerLegend(props) : getProductLegendInfo(''),
-    [mounted, props.tab, props.product, props.satelliteLabel, props.outlookDay, props.modelLabel, props.modelFieldId]
+    [mounted, props.tab, props.product, props.satelliteLabel, props.outlookDay, props.outlookProductLabel, props.modelLabel, props.modelFieldId]
   );
 
   useEffect(() => {
