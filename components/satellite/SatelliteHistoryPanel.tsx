@@ -70,7 +70,7 @@ export function SatelliteHistoryPanel({ bird: birdProp = 'goes-east', onClose }:
           </select></label>
         <label className="block"><div className="text-[10px] text-slate-500">Product</div>
           <select value={product} onChange={(e) => setProduct(e.target.value as GoesHistoryProduct)} className="w-full rounded border border-slate-700 bg-slate-900 px-1.5 py-1">
-            <option value="GeoColor">GeoColor</option><option value="CMIPC">CMIPC</option><option value="CMIPF">CMIPF</option><option value="CMIPM">CMIPM</option><option value="ABI-L1b-RadC">ABI-L1b-RadC</option><option value="ABI-L1b-RadF">ABI-L1b-RadF</option><option value="GLM-L2-LCFA">GLM-L2-LCFA</option>
+            <option value="GeoColor">GeoColor from CMIPC source</option><option value="CMIPC">CMIPC</option><option value="CMIPF">CMIPF</option><option value="CMIPM">CMIPM</option><option value="ABI-L1b-RadC">ABI-L1b-RadC</option><option value="ABI-L1b-RadF">ABI-L1b-RadF</option><option value="GLM-L2-LCFA">GLM-L2-LCFA</option>
           </select></label>
       </div>
 
@@ -78,6 +78,7 @@ export function SatelliteHistoryPanel({ bird: birdProp = 'goes-east', onClose }:
         <div><span className="text-slate-500">Archive inventory:</span> {loading ? 'Loading…' : inventory?.available ? `${inventory.totalListed} frames` : 'DATA UNAVAILABLE'}</div>
         <div><span className="text-slate-500">Source:</span> NOAA GOES AWS S3 {inventory?.bucket || ''}</div>
         <div><span className="text-slate-500">Prefix:</span> {inventory?.prefix || ''}</div>
+        {inventory?.note && <div><span className="text-slate-500">Selection:</span> {inventory.note}</div>}
         <div><span className="text-slate-500">Range:</span> {inventory?.start || '—'} → {inventory?.end || '—'}</div>
         {inventory?.error && <div className="text-amber-300">{inventory.error}</div>}
       </div>

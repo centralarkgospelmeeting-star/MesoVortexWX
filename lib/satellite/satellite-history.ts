@@ -20,6 +20,7 @@ export type GoesArchiveInventory = {
   totalListed: number;
   start: string | null;
   end: string | null;
+  note?: string;
   error: string | null;
 };
 
@@ -78,19 +79,29 @@ export async function fetchGoesArchiveInventory(opts: {
   const { prefix: productPfx, keyProduct } = productPrefix(product);
   const bucket = BUCKETS[bird];
   const limit = Math.max(1, Math.min(100, opts.limit ?? 24));
-  const day = dayPrefix(opts.start) || null;
+  // Default to the current UTC day. Listing the bare product prefix makes S3
+  // start at the oldest objects lexicographically, which produced a misleading
+  // multi-year-old timeline instead of the latest archive.
+  const day = dayPrefix(opts.start) || dayPrefix(new Date().toISOString());
   const listPrefix = day ? `${productPfx}/${day}` : `${productPfx}/`;
   const url = `https://${bucket}.s3.amazonaws.com/?list-type=2&prefix=${encodeURIComponent(listPrefix)}&max-keys=${limit}`;
   try {
     const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'MesoVortexWX/1.0' } });
     if (!res.ok) throw new Error(`S3 HTTP ${res.status}`);
     const xml = await res.text();
-    const keys = Array.from(xml.matchAll(/<Key>([^<]+)<\/Key>/g)).map((m) => m[1]);
-    const sizes = Array.from(xml.matchAll(/<Size>(\d+)<\/Size>/g)).map((m) => Number(m[1]));
-    const frames: GoesFrame[] = keys
-      .filter((k) => k.endsWith('.nc') || k.endsWith('.nc4') || k.endsWith('.gz') || k.endsWith('.png') || !k.endsWith('/'))
+    // Pair Key/Size from the same <Contents> entry; S3 emits Size only for
+    // objects, so separately scanning every <Key> and <Size> can misalign rows
+    // when a common-prefix key appears before files.
+    const objects = Array.from(xml.matchAll(/<Contents>[\s\S]*?<\/Contents>/g)).map((match) => {
+      const chunk = match[0];
+      const key = /<Key>([^<]+)<\/Key>/.exec(chunk)?.[1] ?? null;
+      const size = /<Size>(\d+)<\/Size>/.exec(chunk)?.[1] ?? null;
+      return key === null ? null : { key, size: size === null ? null : Number(size) };
+    }).filter((entry): entry is { key: string; size: number | null } => entry !== null);
+    const frames: GoesFrame[] = objects
+      .filter((entry) => entry.key.endsWith('.nc') || entry.key.endsWith('.nc4') || entry.key.endsWith('.gz') || entry.key.endsWith('.png'))
       .slice(0, limit)
-      .map((k, i) => ({ key: k, url: `https://${bucket}.s3.amazonaws.com/${k}`, timestamp: timestampFromKey(k), sizeBytes: sizes[i] ?? null, product: keyProduct, source: 'NOAA GOES AWS S3' }));
+      .map((entry) => ({ key: entry.key, url: `https://${bucket}.s3.amazonaws.com/${entry.key}`, timestamp: timestampFromKey(entry.key), sizeBytes: entry.size, product: keyProduct, source: 'NOAA GOES AWS S3' }));
     const sorted = frames.sort((a, b) => (Date.parse(a.timestamp || '') - Date.parse(b.timestamp || '')) || a.key.localeCompare(b.key));
     return {
       available: sorted.length > 0,
@@ -99,6 +110,7 @@ export async function fetchGoesArchiveInventory(opts: {
       totalListed: sorted.length,
       start: sorted[0]?.timestamp ?? null,
       end: sorted[sorted.length - 1]?.timestamp ?? null,
+      note: day ? `Latest UTC day listing: ${day}` : 'Listing product prefix',
       error: sorted.length ? null : 'DATA UNAVAILABLE - no frames listed for prefix',
     };
   } catch (err) {

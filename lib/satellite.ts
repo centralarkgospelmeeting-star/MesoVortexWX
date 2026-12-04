@@ -76,6 +76,13 @@ export const SATELLITE_SECTORS: Array<{ id: SatelliteSector; label: string; bird
 ];
 
 const IEM_UNAVAILABLE = 'No verified real XYZ tile source in current IEM/GOES feed';
+/**
+ * Live IEM tile.py probes on 2026-12-04 returned one identical 20229-byte PNG
+ * for every bird/sector/coordinate on these RGB layers. A reachable URL that
+ * serves the same placeholder is not a verified product, so these layers are
+ * unavailable instead of being aliased or fabricated.
+ */
+const IEM_PLACEHOLDER_RGB = 'DATA UNAVAILABLE - IEM serves an identical placeholder image for this layer; no verified real tile product.';
 
 /** EUMETSAT MSG SEVIRI WMS layers verified by live GetMap on 2026-11-25. */
 const METEOSAT_WMS_LAYERS: Partial<Record<SatelliteProductId, string>> = {
@@ -86,19 +93,19 @@ const METEOSAT_WMS_LAYERS: Partial<Record<SatelliteProductId, string>> = {
 
 export const SATELLITE_PRODUCTS: SatelliteProductDef[] = [
   { id: 'geocolor', label: 'GeoColor', shortLabel: 'GeoColor', group: 'Featured', description: 'True color day / multispectral IR night', channel: 'geocolor', available: true },
-  { id: 'true-color', label: 'True Color', shortLabel: 'True Color', group: 'Featured', description: 'Daytime true-color imagery', channel: 'true_color', available: true },
+  { id: 'true-color', label: 'True Color', shortLabel: 'True Color', group: 'Featured', description: 'Daytime true-color imagery', channel: 'true_color', available: false, unavailableReason: `${IEM_PLACEHOLDER_RGB} NASA GIBS verifies GOES GeoColor, not an ABI True Color product.` },
   { id: 'visible', label: 'Visible (Ch 02 Red)', shortLabel: 'Visible', group: 'Visible/IR', description: 'Daytime cloud imagery', channel: '02', available: true },
   { id: 'ir', label: 'Clean Longwave IR (Ch 13)', shortLabel: 'Infrared', group: 'Visible/IR', description: 'Day and night cloud-top temperatures', channel: '13', available: true },
   { id: 'wv-upper', label: 'Upper-Level Water Vapor (Ch 08)', shortLabel: 'WV Upper', group: 'Water Vapor', description: 'Upper-level moisture / jet stream', channel: '08', available: true },
   { id: 'wv-mid', label: 'Mid-Level Water Vapor (Ch 09)', shortLabel: 'WV Mid', group: 'Water Vapor', description: 'Mid-level moisture / dry slots', channel: '09', available: true },
   { id: 'wv-lower', label: 'Lower-Level Water Vapor (Ch 10)', shortLabel: 'WV Lower', group: 'Water Vapor', description: 'Lower-level moisture', channel: '10', available: true },
-  { id: 'airmass', label: 'AirMass RGB', shortLabel: 'AirMass', group: 'RGB', description: 'RGB based on IR & water vapor', channel: 'airmass_rgb', available: true },
+  { id: 'airmass', label: 'AirMass RGB', shortLabel: 'AirMass', group: 'RGB', description: 'RGB based on IR & water vapor', channel: 'airmass_rgb', available: false, unavailableReason: IEM_PLACEHOLDER_RGB },
   { id: 'sandwich', label: 'Sandwich RGB', shortLabel: 'Sandwich', group: 'RGB', description: 'IR band 13 + visible band 3 blend', available: false, unavailableReason: 'No verified real public XYZ tile endpoint; NOAA STAR provides static imagery only' },
-  { id: 'day-cloud-phase', label: 'Day Cloud Phase RGB', shortLabel: 'Cloud Phase', group: 'RGB', description: 'Daytime cloud phase distinction', channel: 'day_cloud_phase', available: true },
-  { id: 'nighttime-microphysics', label: 'Nighttime Microphysics', shortLabel: 'Night Micro', group: 'RGB', description: 'Nighttime cloud microphysics RGB', channel: 'nighttime_microphysics', available: true },
-  { id: 'day-convection', label: 'Day Convection', shortLabel: 'Day Conv', group: 'RGB', description: 'Day convection RGB', channel: 'day_convection', available: true },
-  { id: 'fire-temperature', label: 'Fire Temperature RGB', shortLabel: 'Fire Temp', group: 'RGB', description: 'Fire/hotspot identification', channel: 'fire_temperature', available: true },
-  { id: 'dust', label: 'Dust RGB', shortLabel: 'Dust', group: 'RGB', description: 'Dust detection RGB', channel: 'dust_rgb', available: true },
+  { id: 'day-cloud-phase', label: 'Day Cloud Phase RGB', shortLabel: 'Cloud Phase', group: 'RGB', description: 'Daytime cloud phase distinction', channel: 'day_cloud_phase', available: false, unavailableReason: IEM_PLACEHOLDER_RGB },
+  { id: 'nighttime-microphysics', label: 'Nighttime Microphysics', shortLabel: 'Night Micro', group: 'RGB', description: 'Nighttime cloud microphysics RGB', channel: 'nighttime_microphysics', available: false, unavailableReason: IEM_PLACEHOLDER_RGB },
+  { id: 'day-convection', label: 'Day Convection', shortLabel: 'Day Conv', group: 'RGB', description: 'Day convection RGB', channel: 'day_convection', available: false, unavailableReason: IEM_PLACEHOLDER_RGB },
+  { id: 'fire-temperature', label: 'Fire Temperature RGB', shortLabel: 'Fire Temp', group: 'RGB', description: 'Fire/hotspot identification', channel: 'fire_temperature', available: false, unavailableReason: IEM_PLACEHOLDER_RGB },
+  { id: 'dust', label: 'Dust RGB', shortLabel: 'Dust', group: 'RGB', description: 'Dust detection RGB', channel: 'dust_rgb', available: false, unavailableReason: IEM_PLACEHOLDER_RGB },
   { id: 'ch01', label: 'Ch 01 - Blue Visible (0.47µm)', shortLabel: 'Ch01', group: 'Channels', description: 'Visible blue', channel: '01', available: true },
   { id: 'ch02', label: 'Ch 02 - Red Visible (0.64µm)', shortLabel: 'Ch02', group: 'Channels', description: 'Visible red', channel: '02', available: true },
   { id: 'ch03', label: 'Ch 03 - Veggie (0.86µm)', shortLabel: 'Ch03', group: 'Channels', description: 'Near-IR vegetation', channel: '03', available: true },
@@ -210,6 +217,21 @@ export function getSatelliteProbeTile(sel: SatelliteSelection): string | null {
 }
 
 /**
+ * Substitute a verified z/x/y probe tile into either MapLibre URL order.
+ *
+ * IEM templates use `{z}/{x}/{y}`. NASA GIBS WMTS EPSG:3857 templates use
+ * `{z}/{y}/{x}` because the middle path segment is the WMTS row, not the XYZ
+ * column. Probe tiles are stored as z/x/y, so GIBS probes must swap x/y.
+ */
+export function applySatelliteProbeTile(tileUrl: string, probeTile: string): string {
+  const [z, x, y] = probeTile.split('/');
+  if (tileUrl.includes('{z}/{y}/{x}')) {
+    return tileUrl.replace('{z}/{y}/{x}', `${z}/${y}/${x}`);
+  }
+  return tileUrl.replace('{z}/{x}/{y}', probeTile);
+}
+
+/**
  * Native-detail ceilings, not TileCache's advertised zoom list. Its metadata
  * reports z0-z23 for every layer, which is generic, not proof of detail.
  * Live IEM source PNGs/world files (data/gis/images/GOES/... fetched 2026-11-24)
@@ -235,7 +257,11 @@ const VERIFIED_SATELLITE_TILE_MAXZOOM: Record<SatelliteSector, number> = {
 };
 
 /** Native-detail ceiling. Beyond this MapLibre overzooms existing tiles instead of asking IEM for upscaled tiles. */
-export function getSatelliteTileMaxzoom(sector: SatelliteSector): number {
+export function getSatelliteTileMaxzoom(sector: SatelliteSector, productId?: SatelliteProductId | string): number {
+  // NASA GIBS GeoColor is served only through the GoogleMapsCompatible_Level7
+  // tile matrix set. Requesting z8 returned HTTP 400 on 2026-12-04, so GeoColor
+  // cannot borrow the sector-specific IEM maxzoom values.
+  if (productId === 'geocolor') return 7;
   return VERIFIED_SATELLITE_TILE_MAXZOOM[sector];
 }
 

@@ -10,6 +10,7 @@ import { registerSyncedMap } from '../lib/map-sync';
 import {
   DEFAULT_SATELLITE_SELECTION,
   getSatelliteProbeTile,
+  applySatelliteProbeTile,
   getSatelliteTileBounds,
   getSatelliteTileMaxzoom,
   getSatelliteTileUrl,
@@ -1659,7 +1660,7 @@ export function RadarMap({
         tileUrl = sat.url || '';
         archiveAvailable = false;
         satelliteBounds = getSatelliteTileBounds(satSel.sector);
-        satelliteMaxzoom = getSatelliteTileMaxzoom(satSel.sector);
+        satelliteMaxzoom = getSatelliteTileMaxzoom(satSel.sector, satSel.productId);
         satelliteSourceConfig = JSON.stringify({ tileUrl, bounds: satelliteBounds, maxzoom: satelliteMaxzoom });
         if (!tileUrl) {
           if (map.getLayer(rasterLayerId)) map.removeLayer(rasterLayerId);
@@ -1673,7 +1674,7 @@ export function RadarMap({
         // placeholder world tile and falsely mark a live feed unavailable.
         if (probeTile) {
           try {
-            const probe = await fetch(tileUrl.replace('{z}/{x}/{y}', probeTile), { cache: 'no-store' });
+            const probe = await fetch(applySatelliteProbeTile(tileUrl, probeTile), { cache: 'no-store' });
             if (!probe.ok) {
               if (map.getLayer(rasterLayerId)) map.removeLayer(rasterLayerId);
               if (map.getSource(rasterSourceId)) map.removeSource(rasterSourceId);
@@ -1904,7 +1905,7 @@ export function RadarMap({
     const sat = getSatelliteTileUrl(sel);
     if (!sat.url) return;
     const bounds = getSatelliteTileBounds(sel.sector);
-    const maxzoom = getSatelliteTileMaxzoom(sel.sector);
+    const maxzoom = getSatelliteTileMaxzoom(sel.sector, sel.productId);
     const config = JSON.stringify({ url: sat.url, bounds, maxzoom });
     if (satOverlayConfigRef.current !== config) {
       if (map.getLayer(SATELLITE_OVERLAY_LAYER_ID)) map.removeLayer(SATELLITE_OVERLAY_LAYER_ID);
