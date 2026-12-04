@@ -442,7 +442,7 @@ export function RadarMap({
   const [hurricaneStatus, setHurricaneStatus] = useState<{ state: 'idle' | 'loading' | 'ready' | 'unavailable'; count: number; message?: string }>({ state: 'idle', count: 0 });
   const hurricaneHandlersBoundRef = useRef(false);
   const [glmStatus, setGlmStatus] = useState<{ state: 'idle'|'loading'|'ready'|'unavailable'; count: number; message?: string }>({ state: 'idle', count: 0 });
-  const [modelStatus, setModelStatus] = useState<{ state: 'idle'|'ready'|'unavailable'; message?: string; source?: string; runTime?: string; forecastHour?: number; updateFrequency?: string; availability?: string }>({ state: 'idle' });
+  const [modelStatus, setModelStatus] = useState<{ state: 'idle'|'ready'|'unavailable'; message?: string; source?: string; runTime?: string; forecastHour?: number | string; updateFrequency?: string; availability?: string }>({ state: 'idle' });
   const [tileErrorDismissed, setTileErrorDismissed] = useState(false);
   const [liveOnlyDismissed, setLiveOnlyDismissed] = useState(false);
   const [flashDismissed, setFlashDismissed] = useState(false);
@@ -1570,11 +1570,11 @@ export function RadarMap({
     const provenance = {
       source: model?.source || 'Unknown',
       runTime: modelRun === 'latest' ? 'Latest available' : modelRun,
-      forecastHour: modelForecastHour,
+      forecastHour: field?.tileUrlTemplate ? 'Latest run (F0000)' : modelForecastHour,
       updateFrequency: model?.updateFrequency || 'Unknown',
     };
 
-    if (!model || !field || model.status !== 'READY_NOW' || field.status !== 'READY_NOW' || !field.wmsLayer) {
+    if (!model || !field || model.status !== 'READY_NOW' || field.status !== 'READY_NOW' || (!field.wmsLayer && !field.tileUrlTemplate)) {
       removeModel();
       setModelStatus({
         state: 'unavailable',
@@ -1585,7 +1585,10 @@ export function RadarMap({
       return;
     }
 
-    const wmsUrl = `https://geo.weather.gc.ca/geomet?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS=${encodeURIComponent(field.wmsLayer)}&STYLES=&CRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}`;
+    const tileUrl = field.tileUrlTemplate
+      ? field.tileUrlTemplate
+      : `${field.wmsBaseUrl || 'https://geo.weather.gc.ca/geomet'}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS=${encodeURIComponent(field.wmsLayer || '')}&STYLES=&CRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}`;
+    const availability = field.tileUrlTemplate ? 'Available (verified map tiles)' : 'Available (verified WMS)';
     const weatherLayerId = map.getLayer(RADAR_LAYER_ID)
       ? RADAR_LAYER_ID
       : map.getLayer(SATELLITE_LAYER_ID)
@@ -1596,14 +1599,14 @@ export function RadarMap({
       const src = map.getSource(MODEL_SOURCE_ID) as maplibregl.RasterTileSource | undefined;
       if (src) {
         // @ts-ignore - setTiles exists on raster tile sources
-        src.setTiles([wmsUrl]);
+        src.setTiles([tileUrl]);
       } else {
-        map.addSource(MODEL_SOURCE_ID, { type: 'raster', tiles: [wmsUrl], tileSize: 256 });
+        map.addSource(MODEL_SOURCE_ID, { type: 'raster', tiles: [tileUrl], tileSize: 256 });
       }
       if (!map.getLayer(MODEL_LAYER_ID)) {
         map.addLayer({ id: MODEL_LAYER_ID, type: 'raster', source: MODEL_SOURCE_ID, paint: { 'raster-opacity': 0.75 } }, beforeId);
       }
-      setModelStatus({ state: 'ready', ...provenance, availability: 'Available (verified WMS)' });
+      setModelStatus({ state: 'ready', ...provenance, availability });
     } catch (e: any) {
       removeModel();
       setModelStatus({ state: 'unavailable', message: String(e?.message || e), ...provenance, availability: 'DATA UNAVAILABLE' });
@@ -2808,6 +2811,25 @@ export function RadarMap({
           }`}
         >
           {outlookStatus.state === 'loading' ? 'Loading outlook…' : outlookStatus.message}
+        </div>
+      )}
+
+      {mode === 'Models' && modelStatus.state !== 'idle' && (
+        <div
+          data-model-status={modelStatus.state}
+          data-model-message={modelStatus.message || modelStatus.availability || ''}
+          data-model-source={modelStatus.source || ''}
+          className={`absolute top-24 left-3 z-40 max-w-[min(24rem,calc(100vw-1.5rem))] rounded border px-2 py-1 font-mono text-[10px] ${
+            modelStatus.state === 'unavailable'
+              ? 'border-amber-500/60 bg-[#0b1220]/90 text-amber-300'
+              : 'border-emerald-500/60 bg-[#0b1220]/90 text-emerald-200'
+          }`}
+        >
+          <div className="font-bold">{modelStatus.availability || 'DATA UNAVAILABLE'}</div>
+          {modelStatus.message && <div className="text-slate-300">{modelStatus.message}</div>}
+          <div className="text-slate-400">
+            {modelStatus.source ? `Source ${modelStatus.source}` : 'Source DATA UNAVAILABLE'} · {modelStatus.runTime || 'Run unspecified'} · {modelStatus.forecastHour !== undefined ? `F${modelStatus.forecastHour}` : 'Hour unspecified'}
+          </div>
         </div>
       )}
 

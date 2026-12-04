@@ -16,17 +16,17 @@ export type ModelCapabilityRow = {
   note?: string;
 };
 
-function capOf(status: ModelStatus): ModelCapability {
+function capOf(status: ModelStatus, readyFields: number): ModelCapability {
   if (status === 'READY_NOW') return 'IMPLEMENTED';
-  if (status === 'NEEDS_SOURCE' || status === 'RESTRICTED') return 'PARTIAL';
+  if ((status === 'NEEDS_SOURCE' || status === 'RESTRICTED') && readyFields > 0) return 'PARTIAL';
   return 'UNAVAILABLE';
 }
 
 function rowFor(model: ModelDef): ModelCapabilityRow {
   const total = model.fields.length;
   const ready = model.fields.filter((f) => f.status === 'READY_NOW').length;
-  const status = capOf(model.status);
-  // Partial if model status is ready but not all fields wired.
+  const status = capOf(model.status, ready);
+  // Partial when the model has verified fields but not the complete field set.
   const finalStatus = status === 'IMPLEMENTED' && ready < total ? 'PARTIAL' : status;
   return {
     model: model.name,

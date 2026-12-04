@@ -7,6 +7,10 @@ export interface ModelFieldDef {
   unit?: string;
   status: ModelStatus;
   wmsLayer?: string; // verified WMS layer name when READY_NOW
+  /** Verified WMS base URL. Defaults to MSC GeoMet when omitted. */
+  wmsBaseUrl?: string;
+  /** Verified XYZ/TMS template when a model field is served as map tiles. */
+  tileUrlTemplate?: string;
   note?: string;
 }
 
@@ -81,59 +85,59 @@ export const MODEL_CATALOG: ModelDef[] = [
     name: 'GDPS (Global Deterministic Prediction System)',
     provider: 'ECCC / MSC',
     category: 'Global',
-    status: 'NEEDS_SOURCE',
-    resolution: '~15km',
+    status: 'READY_NOW',
+    resolution: '15km (GeoMet WMS)',
     updateFrequency: 'Twice daily',
     forecastRange: 'Up to 240h',
-    source: 'ECCC MSC / GeoMet',
+    source: 'https://geo.weather.gc.ca/geomet?service=WMS&request=GetCapabilities',
     license: 'ECCC Open Government Licence - Canada',
     fields: [
-      { id: 'sbcape', label: 'SBCAPE', unit: 'J/kg', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'mlcape', label: 'MLCAPE', unit: 'J/kg', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'mucape', label: 'MUCAPE', unit: 'J/kg', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'cin', label: 'CIN', unit: 'J/kg', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'li', label: 'Lifted Index', unit: '°C', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'showalter', label: 'Showalter Index', unit: '°C', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'temp', label: 'Temperature', unit: '°', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'dewpoint', label: 'Dewpoint', unit: '°', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'rh', label: 'Relative Humidity', unit: '%', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'wetbulb', label: 'Wet-Bulb Temperature', unit: '°', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'wind', label: 'Wind Speed and Direction', unit: 'kt', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'gust', label: 'Wind Gusts', unit: 'kt', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'pressure', label: 'Surface Pressure', unit: 'mb', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'mslp', label: 'Mean Sea-Level Pressure', unit: 'mb', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'precip', label: 'Precipitation', unit: 'mm/in', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'ptype', label: 'Precipitation Type', unit: 'cat', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'snowice', label: 'Snowfall and Ice Accumulation', unit: 'in/mm', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'pwat', label: 'Precipitable Water', unit: 'in/mm', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'vvel', label: 'Vertical Velocity', unit: 'Pa/s', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'vort', label: 'Vorticity', unit: '1/s', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'avort', label: 'Absolute Vorticity', unit: '1/s', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'helicity', label: 'Helicity', unit: 'm²/s²', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'srh', label: 'Storm-Relative Helicity', unit: 'm²/s²', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'bshear', label: 'Bulk Wind Shear', unit: 'kt', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'dlshear', label: 'Deep-Layer Shear', unit: 'kt', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'llshear', label: 'Low-Level Shear', unit: 'kt', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'fzl', label: 'Freezing Levels', unit: 'ft/m', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'cloud', label: 'Cloud Cover', unit: '%', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'vis', label: 'Visibility', unit: 'mi/km', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'fog', label: 'Fog Potential', unit: '', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'conv_precip', label: 'Convective Precipitation', unit: 'mm/in', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'ref', label: 'Reflectivity Forecasts', unit: 'dBZ', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' },
-      { id: 'etop', label: 'Echo-Top Forecasts', unit: 'kft', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GDPS (Global Deterministic Prediction System))' }
+      { id: 'sbcape', label: 'SBCAPE', unit: 'J/kg', status: 'READY_NOW', wmsLayer: 'GDPS_15km_CAPE', wmsBaseUrl: 'https://geo.weather.gc.ca/geomet', note: 'Verified MSC GeoMet WMS layer: GDPS surface-based CAPE.' },
+      { id: 'mlcape', label: 'MLCAPE', unit: 'J/kg', status: 'READY_NOW', wmsLayer: 'GDPS_15km_ML-CAPE', wmsBaseUrl: 'https://geo.weather.gc.ca/geomet', note: 'Verified MSC GeoMet WMS layer: GDPS mixed-layer CAPE.' },
+      { id: 'mucape', label: 'MUCAPE', unit: 'J/kg', status: 'READY_NOW', wmsLayer: 'GDPS_15km_MU-CAPE', wmsBaseUrl: 'https://geo.weather.gc.ca/geomet', note: 'Verified MSC GeoMet WMS layer: GDPS most-unstable CAPE.' },
+      { id: 'cin', label: 'CIN', unit: 'J/kg', status: 'READY_NOW', wmsLayer: 'GDPS_15km_CIN', wmsBaseUrl: 'https://geo.weather.gc.ca/geomet', note: 'Verified MSC GeoMet WMS layer: GDPS surface-based CIN.' },
+      { id: 'li', label: 'Lifted Index', unit: '°C', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS Lifted Index WMS layer found in current GeoMet capabilities.' },
+      { id: 'showalter', label: 'Showalter Index', unit: '°C', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS Showalter Index WMS layer found in current GeoMet capabilities.' },
+      { id: 'temp', label: 'Temperature', unit: '°', status: 'READY_NOW', wmsLayer: 'GDPS_15km_AirTemp_2m', wmsBaseUrl: 'https://geo.weather.gc.ca/geomet', note: 'Verified MSC GeoMet WMS layer: GDPS 2m air temperature.' },
+      { id: 'dewpoint', label: 'Dewpoint', unit: '°', status: 'READY_NOW', wmsLayer: 'GDPS_15km_DewPoint_2m', wmsBaseUrl: 'https://geo.weather.gc.ca/geomet', note: 'Verified MSC GeoMet WMS layer: GDPS 2m dew point.' },
+      { id: 'rh', label: 'Relative Humidity', unit: '%', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS RH WMS layer found in current GeoMet capabilities.' },
+      { id: 'wetbulb', label: 'Wet-Bulb Temperature', unit: '°', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS wet-bulb WMS layer found in current GeoMet capabilities.' },
+      { id: 'wind', label: 'Wind Speed and Direction', unit: 'kt', status: 'READY_NOW', wmsLayer: 'GDPS_15km_Winds_10m', wmsBaseUrl: 'https://geo.weather.gc.ca/geomet', note: 'Verified MSC GeoMet WMS layer: GDPS 10m winds.' },
+      { id: 'gust', label: 'Wind Gusts', unit: 'kt', status: 'READY_NOW', wmsLayer: 'GDPS_15km_WindGust_10m', wmsBaseUrl: 'https://geo.weather.gc.ca/geomet', note: 'Verified MSC GeoMet WMS layer: GDPS 10m wind gusts.' },
+      { id: 'pressure', label: 'Surface Pressure', unit: 'mb', status: 'READY_NOW', wmsLayer: 'GDPS_15km_Pressure_MSL', wmsBaseUrl: 'https://geo.weather.gc.ca/geomet', note: 'Verified MSC GeoMet WMS layer: GDPS sea-level pressure.' },
+      { id: 'mslp', label: 'Mean Sea-Level Pressure', unit: 'mb', status: 'READY_NOW', wmsLayer: 'GDPS_15km_Pressure_MSL', wmsBaseUrl: 'https://geo.weather.gc.ca/geomet', note: 'Verified MSC GeoMet WMS layer: GDPS mean sea-level pressure.' },
+      { id: 'precip', label: 'Precipitation', unit: 'mm/in', status: 'READY_NOW', wmsLayer: 'GDPS_15km_Precip-Accum1h', wmsBaseUrl: 'https://geo.weather.gc.ca/geomet', note: 'Verified MSC GeoMet WMS layer: GDPS 1-hour precipitation accumulation.' },
+      { id: 'ptype', label: 'Precipitation Type', unit: 'cat', status: 'READY_NOW', wmsLayer: 'GDPS_15km_PrecipType-Instant', wmsBaseUrl: 'https://geo.weather.gc.ca/geomet', note: 'Verified MSC GeoMet WMS layer: GDPS instantaneous precipitation type.' },
+      { id: 'snowice', label: 'Snowfall and Ice Accumulation', unit: 'in/mm', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS snow/ice accumulation WMS layer found in current GeoMet capabilities.' },
+      { id: 'pwat', label: 'Precipitable Water', unit: 'in/mm', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS precipitable-water WMS layer found in current GeoMet capabilities.' },
+      { id: 'vvel', label: 'Vertical Velocity', unit: 'Pa/s', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS vertical-velocity WMS layer found in current GeoMet capabilities.' },
+      { id: 'vort', label: 'Vorticity', unit: '1/s', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS relative-vorticity WMS layer found in current GeoMet capabilities.' },
+      { id: 'avort', label: 'Absolute Vorticity', unit: '1/s', status: 'READY_NOW', wmsLayer: 'GDPS_15km_AbsoluteVorticity_500mb', wmsBaseUrl: 'https://geo.weather.gc.ca/geomet', note: 'Verified MSC GeoMet WMS layer: GDPS absolute vorticity at 500 mb.' },
+      { id: 'helicity', label: 'Helicity', unit: 'm²/s²', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS helicity WMS layer found in current GeoMet capabilities.' },
+      { id: 'srh', label: 'Storm-Relative Helicity', unit: 'm²/s²', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS storm-relative helicity WMS layer found in current GeoMet capabilities.' },
+      { id: 'bshear', label: 'Bulk Wind Shear', unit: 'kt', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS bulk-shear WMS layer found in current GeoMet capabilities.' },
+      { id: 'dlshear', label: 'Deep-Layer Shear', unit: 'kt', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS deep-layer-shear WMS layer found in current GeoMet capabilities.' },
+      { id: 'llshear', label: 'Low-Level Shear', unit: 'kt', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS low-level-shear WMS layer found in current GeoMet capabilities.' },
+      { id: 'fzl', label: 'Freezing Levels', unit: 'ft/m', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS freezing-level WMS layer found in current GeoMet capabilities.' },
+      { id: 'cloud', label: 'Cloud Cover', unit: '%', status: 'READY_NOW', wmsLayer: 'GDPS_15km_TotalCloudCover', wmsBaseUrl: 'https://geo.weather.gc.ca/geomet', note: 'Verified MSC GeoMet WMS layer: GDPS total cloud cover.' },
+      { id: 'vis', label: 'Visibility', unit: 'mi/km', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS visibility WMS layer found in current GeoMet capabilities.' },
+      { id: 'fog', label: 'Fog Potential', unit: '', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS fog-potential WMS layer found in current GeoMet capabilities.' },
+      { id: 'conv_precip', label: 'Convective Precipitation', unit: 'mm/in', status: 'READY_NOW', wmsLayer: 'GDPS_15km_ConvectivePrecip-Accum', wmsBaseUrl: 'https://geo.weather.gc.ca/geomet', note: 'Verified MSC GeoMet WMS layer: GDPS convective precipitation accumulation.' },
+      { id: 'ref', label: 'Composite Reflectivity', unit: 'dBZ', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS composite-reflectivity WMS/tile layer found in current GeoMet capabilities; no synthetic reflectivity is offered.' },
+      { id: 'etop', label: 'Echo-Top Forecasts', unit: 'kft', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified GDPS echo-top WMS layer found in current GeoMet capabilities.' }
     ],
-    notes: 'Deterministic GDPS map layers not yet verified/wired; GDPS-GEML has limited READY NOW verified fields.',
+    notes: 'READY NOW for verified MSC GeoMet GDPS fields listed with a wmsLayer. Other requested fields remain DATA UNAVAILABLE until a verified layer is found.',
   },
   {
     id: 'hrrr',
     name: 'HRRR (High-Resolution Rapid Refresh)',
-    provider: 'NOAA/NCEP',
+    provider: 'NOAA/NCEP via Iowa Environmental Mesonet',
     category: 'Convective',
-    status: 'NEEDS_SOURCE',
-    resolution: '3km',
+    status: 'READY_NOW',
+    resolution: '0.02° (IEM reflectivity TMS)',
     updateFrequency: 'Hourly',
     forecastRange: '18h (48h select runs)',
-    source: 'NOAA NOMADS / AWS Open Data (GRIB2)',
+    source: 'https://mesonet.agron.iastate.edu/GIS/model.phtml',
     license: 'NOAA public domain/open data',
     fields: [
       { id: 'sbcape', label: 'SBCAPE', unit: 'J/kg', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (HRRR (High-Resolution Rapid Refresh))' },
@@ -167,10 +171,10 @@ export const MODEL_CATALOG: ModelDef[] = [
       { id: 'vis', label: 'Visibility', unit: 'mi/km', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (HRRR (High-Resolution Rapid Refresh))' },
       { id: 'fog', label: 'Fog Potential', unit: '', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (HRRR (High-Resolution Rapid Refresh))' },
       { id: 'conv_precip', label: 'Convective Precipitation', unit: 'mm/in', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (HRRR (High-Resolution Rapid Refresh))' },
-      { id: 'ref', label: 'Reflectivity Forecasts', unit: 'dBZ', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (HRRR (High-Resolution Rapid Refresh))' },
-      { id: 'etop', label: 'Echo-Top Forecasts', unit: 'kft', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (HRRR (High-Resolution Rapid Refresh))' }
+      { id: 'ref', label: 'Composite Reflectivity', unit: 'dBZ', status: 'READY_NOW', tileUrlTemplate: 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFD-F0000-0/{z}/{x}/{y}.png', note: 'Verified Iowa Environmental Mesonet HRRR simulated composite-reflectivity TMS. Shows the latest run forecast minute 0000; forecast-hour selection is not wired for this layer.' },
+      { id: 'etop', label: 'Echo-Top Forecasts', unit: 'kft', status: 'NEEDS_SOURCE', note: 'DATA UNAVAILABLE - No verified HRRR echo-top map-tile layer found; NOMADS GRIB2 is not a verified map renderer.' }
     ],
-    notes: 'Real free data exists (NOMADS/AWS), but no verified map-tile rendering pipeline integrated yet.',
+    notes: 'Phase 14 verified only the HRRR composite-reflectivity TMS. Other requested HRRR fields remain DATA UNAVAILABLE until a verified map-tile/WMS layer is found. No synthetic HRRR values are offered.',
   },
   {
     id: 'rap',
@@ -218,7 +222,7 @@ export const MODEL_CATALOG: ModelDef[] = [
       { id: 'ref', label: 'Reflectivity Forecasts', unit: 'dBZ', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (RAP (Rapid Refresh))' },
       { id: 'etop', label: 'Echo-Top Forecasts', unit: 'kft', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (RAP (Rapid Refresh))' }
     ],
-    notes: 'Real free data exists; no verified map-tile rendering pipeline integrated yet.',
+    notes: 'Phase 14 audit: no verified map-tile/WMS renderer was found for the requested model fields. GRIB2 availability alone is not rendered as a map product, and no synthetic meteorology is offered.',
   },
   {
     id: 'gfs',
@@ -266,7 +270,7 @@ export const MODEL_CATALOG: ModelDef[] = [
       { id: 'ref', label: 'Reflectivity Forecasts', unit: 'dBZ', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GFS (Global Forecast System))' },
       { id: 'etop', label: 'Echo-Top Forecasts', unit: 'kft', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (GFS (Global Forecast System))' }
     ],
-    notes: 'Real free data exists; no verified map-tile rendering pipeline integrated yet.',
+    notes: 'Phase 14 audit: no verified map-tile/WMS renderer was found for the requested model fields. GRIB2 availability alone is not rendered as a map product, and no synthetic meteorology is offered.',
   },
   {
     id: 'rrfs',
@@ -410,7 +414,7 @@ export const MODEL_CATALOG: ModelDef[] = [
       { id: 'ref', label: 'Reflectivity Forecasts', unit: 'dBZ', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (NAM 3km (NAM Nest))' },
       { id: 'etop', label: 'Echo-Top Forecasts', unit: 'kft', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (NAM 3km (NAM Nest))' }
     ],
-    notes: 'Real free data exists; no verified map-tile rendering pipeline integrated yet.',
+    notes: 'Phase 14 audit: no verified map-tile/WMS renderer was found for the requested model fields. GRIB2 availability alone is not rendered as a map product, and no synthetic meteorology is offered.',
   },
   {
     id: 'nam12km',
@@ -458,7 +462,7 @@ export const MODEL_CATALOG: ModelDef[] = [
       { id: 'ref', label: 'Reflectivity Forecasts', unit: 'dBZ', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (NAM 12km)' },
       { id: 'etop', label: 'Echo-Top Forecasts', unit: 'kft', status: 'NEEDS_SOURCE', note: 'No verified map-tile/WMS rendering pipeline integrated for this field (NAM 12km)' }
     ],
-    notes: 'Real free data exists; no verified map-tile rendering pipeline integrated yet.',
+    notes: 'Phase 14 audit: no verified map-tile/WMS renderer was found for the requested model fields. GRIB2 availability alone is not rendered as a map product, and no synthetic meteorology is offered.',
   },
   {
     id: 'href',
