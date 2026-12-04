@@ -58,8 +58,9 @@ export function AlertLocationMonitor({ alerts, customPolygons = [], onSelectAler
   );
 
   return (
-    <div data-alert-location-monitor="true" className="rounded-md border border-slate-800 bg-[#0b1220] p-2 text-[11px] text-slate-200 space-y-2">
-      <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">Location-based monitoring</div>
+    <div data-alert-location-monitor="true" aria-label="Alert monitoring" className="rounded-md border border-slate-800 bg-[#0b1220] p-2 text-[11px] text-slate-200 space-y-2">
+      <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">Monitoring</div>
+      <div className="text-[10px] text-slate-500">Configuration only. This is not part of the primary alert display.</div>
 
       {/* Saved locations */}
       <div className="space-y-1">
@@ -85,10 +86,11 @@ export function AlertLocationMonitor({ alerts, customPolygons = [], onSelectAler
       {/* Current location */}
       <div className="space-y-1">
         <div className="flex items-center justify-between">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Current location</div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Current Location Monitoring</div>
           <button type="button" onClick={useCurrentLocation} className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold hover:bg-slate-800">Use current location</button>
         </div>
-        {currentError && <div className="text-amber-300">{currentError}</div>}
+        <div className="text-[10px] text-slate-500">Geolocation Permissions: browser permission is requested only when you click “Use current location”. Location stays in this browser session.</div>
+        {currentError && <div className="text-amber-300" data-current-location-error="true">{currentError}</div>}
         {current ? (
           <div className="rounded border border-slate-800 bg-[#111827] px-1.5 py-1">
             <div className="font-bold">{current.name}</div>
@@ -100,7 +102,7 @@ export function AlertLocationMonitor({ alerts, customPolygons = [], onSelectAler
 
       {/* Custom polygons */}
       <div className="space-y-1">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Custom polygons</div>
+        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Custom Polygon Monitoring</div>
         {customPolygons.length === 0 ? (
           <div className="text-slate-500">Draw a polygon on the map to monitor a custom area. No polygons drawn.</div>
         ) : (

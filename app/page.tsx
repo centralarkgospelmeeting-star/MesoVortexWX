@@ -11,7 +11,6 @@ import { WeatherWiseRadarCard } from '../components/WeatherWiseRadarCard';
 import { MesoAIPanel } from '../components/MesoAIPanel';
 import { ToolboxPanel, type ToolMode } from '../components/map-tools/ToolboxPanel';
 import { WeatherWiseAlertsPanel } from '../components/WeatherWiseAlertsPanel';
-import { AlertLocationMonitor } from '../components/alerts/AlertLocationMonitor';
 import { BroadcastAlertGraphic } from '../components/BroadcastAlertGraphic';
 import { BroadcastControls } from '../components/BroadcastControls';
 import { ForecastWorkspace } from '../components/model/ForecastWorkspace';
@@ -535,6 +534,32 @@ export default function MesoVortexWorkstation() {
   const [thirdPane, setThirdPane] = useState<PaneMode>('Composite');
 
   const [alertsOpen, setAlertsOpen] = useState(initialPrefs.alertsOpen);
+  const alertsAnchorRef = useRef<HTMLDivElement | null>(null);
+  const [alertsAnchorTop, setAlertsAnchorTop] = useState(4);
+  // Keep the primary alert rail pinned to the right edge of the viewport and
+  // below the ALERTS control even when the compact header wraps into rows.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const measure = () => {
+      const anchor = alertsAnchorRef.current;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const next = Math.max(2, Math.min(window.innerHeight - 160, rect.bottom + 8));
+      setAlertsAnchorTop(Number((next / 16).toFixed(2)));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    let observer: ResizeObserver | undefined;
+    const anchor = alertsAnchorRef.current;
+    if (anchor && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(measure);
+      observer.observe(anchor);
+    }
+    return () => {
+      window.removeEventListener('resize', measure);
+      observer?.disconnect();
+    };
+  }, [alertsOpen]);
   const [alertSettingsOpen, setAlertSettingsOpen] = useState(false);
   const [favoriteProducts, setFavoriteProducts] = useState<string[]>(initialPrefs.favorites);
   const [selectedAlertId, setSelectedAlertId] = useState<string | null>(null);
@@ -1866,7 +1891,7 @@ export default function MesoVortexWorkstation() {
           ) : null}
         </div>
 
-        <div className="pointer-events-auto relative">
+        <div className="pointer-events-auto relative" ref={alertsAnchorRef}>
           <div className="flex items-center gap-1 rounded-full bg-amber-400 px-1.5 py-1 shadow-lg border border-amber-300">
             <button
               onClick={() => setAlertsOpen((v) => !v)}
@@ -1893,42 +1918,16 @@ export default function MesoVortexWorkstation() {
           </div>
 
           {alertsOpen && (
-            <div className="absolute right-3 top-full mt-2 z-[44] w-[min(22rem,calc(100vw-1.5rem))]">
-              <AlertLocationMonitor
-                alerts={styledAlerts}
-                customPolygons={toolDrawings.filter((d) => d.kind === 'polygon').map((d) => ({ id: d.id, label: d.label, points: d.points }))}
-                onSelectAlert={(a) => { setLocationContext(null); setSelectedAlertId(a.id); setAlertsOpen(true); }}
-              />
-            </div>
-          )}
-
-          {alertsOpen && (
             <WeatherWiseAlertsPanel
               alerts={styledFilteredAlerts}
-              counts={alertCounts}
-              filters={alertFilters}
-              onToggleFilter={toggleAlertFilter}
-              onSetAllFilters={setAllAlertFilters}
-              audioEnabled={audioEnabled}
-              audioCategories={audioCategories}
-              onEnableAudio={enableAudio}
-              onDisableAudio={disableAudio}
-              onToggleAudioCategory={toggleAudioCategory}
-              onTestTone={testTone}
               lastUpdated={lastUpdated}
               error={alertError}
               loading={alertsLoading}
               onRefresh={refreshAlerts}
               onClose={() => { if (!alertSettings.sidebarPinned) setAlertsOpen(false); }}
-              onOpenSettings={() => setAlertSettingsOpen(true)}
               onSelectAlert={(a) => { setLocationContext(null); setSelectedAlertId(a.id); setAlertsOpen(true); }}
               selectedAlertId={selectedAlertId}
-              pinned={alertSettings.sidebarPinned}
-              onTogglePinned={() => setAlertSettings((s) => ({ ...s, sidebarPinned: !s.sidebarPinned }))}
-              sortMode={alertSettings.sortMode}
-              onChangeSortMode={(mode) => setAlertSettings((s) => ({ ...s, sortMode: mode }))}
-              filterMode={alertSettings.filterMode}
-              onChangeFilterMode={(mode) => setAlertSettings((s) => ({ ...s, filterMode: mode }))}
+              anchorTop={alertsAnchorTop}
             />
           )}
         </div>
@@ -2271,6 +2270,8 @@ export default function MesoVortexWorkstation() {
           onChange={setAlertSettings}
           onClose={() => setAlertSettingsOpen(false)}
           onPreviewNotification={(test) => setNotificationPreview(test)}
+          alerts={styledAlerts}
+          customPolygons={toolDrawings.filter((d) => d.kind === 'polygon').map((d) => ({ id: d.id, label: d.label, points: d.points }))}
         />
       )}
 
@@ -2288,10 +2289,16 @@ export default function MesoVortexWorkstation() {
                   <div className="space-y-0.5">
                     {group.items.map(({ id, label }) => (
                       <button key={id} type="button"
-                        aria-current={openPanel === id ? 'page' : undefined}
+                        aria-current={openPanel === id || (id === 'Alerts' && alertsOpen) ? 'page' : undefined}
                         onClick={() => {
                           if (id === 'METAR') setSurfaceSource('metar');
                           if (id === 'ASOS') setSurfaceSource('asos');
+                          if (id === 'Alerts') {
+                            setAlertsOpen(true);
+                            setOpenPanel(null);
+                            setMenuOpen(false);
+                            return;
+                          }
                           if (id === 'XSEC') {
                             setCrossSectionError(null);
                             setCrossSectionResult(null);
@@ -2308,7 +2315,7 @@ export default function MesoVortexWorkstation() {
                         }}
                         className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left transition ${openPanel===id ? 'bg-sky-900/30 text-sky-300 border border-sky-700' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`}>
                         <span>{label}</span>
-                        {(openPanel === id || (id === 'XSEC' && crossSectionMode)) && <span className="text-[10px] text-sky-400">open</span>}
+                        {(openPanel === id || (id === 'XSEC' && crossSectionMode) || (id === 'Alerts' && alertsOpen)) && <span className="text-[10px] text-sky-400">open</span>}
                       </button>
                     ))}
                   </div>
@@ -2492,28 +2499,6 @@ export default function MesoVortexWorkstation() {
                 status={surfaceStatus}
                 error={surfaceError}
               />
-            </div>
-          )}
-
-          {openPanel === 'Alerts' && (
-            <div className="space-y-3 text-[11px]">
-              <div className="text-slate-400">Fast Alerts controls. Alert polygons remain on map only when enabled.</div>
-              <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showWarnings} onChange={(e)=>setShowWarnings(e.target.checked)} />Warning polygons</label>
-              <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showWatches} onChange={(e)=>setShowWatches(e.target.checked)} />Watch polygons</label>
-              <div className="grid grid-cols-2 gap-1 text-[11px]">
-                {(['warning','watch','advisory','statement','other'] as AlertCategory[]).map((category) => (
-                  <label key={category} className="flex items-center gap-1.5 cursor-pointer text-slate-300">
-                    <input type="checkbox" checked={alertFilters[category]} onChange={() => toggleAlertFilter(category)} />
-                    <span>{ALERT_CATEGORY_META[category].label}</span>
-                    <span className="ml-auto text-slate-500">{alertCounts[category] || 0}</span>
-                  </label>
-                ))}
-              </div>
-              <div className="flex gap-2">
-                <button type="button" onClick={audioEnabled ? disableAudio : enableAudio} className={`flex-1 rounded-lg px-2 py-1.5 text-[11px] font-black ${audioEnabled ? 'bg-slate-800 text-white' : 'bg-emerald-500 text-slate-950'}`}>{audioEnabled ? 'Mute Tones' : 'Enable Tones'}</button>
-                <button type="button" onClick={() => setAlertsOpen(true)} className="flex-1 rounded-lg bg-amber-400 px-2 py-1.5 text-[11px] font-black text-slate-950">Alert Panel</button>
-              </div>
-              <button type="button" onClick={() => setAlertSettingsOpen(true)} className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] font-black text-slate-200 hover:bg-slate-800">⚙ Alert Settings</button>
             </div>
           )}
 

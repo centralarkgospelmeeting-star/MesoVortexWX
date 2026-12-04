@@ -5,12 +5,17 @@ import { DEFAULT_ALERT_SETTINGS, defaultAlertTypePreferences, type AlertSettings
 import { ALERT_SECTIONS, TEST_ALERTS } from '../lib/alerts/categories';
 import { playTestAlert } from '../lib/alerts/audio';
 import { PANEL_Z } from '../lib/ui/panel-layers';
+import { AlertLocationMonitor } from './alerts/AlertLocationMonitor';
+import type { WeatherAlert } from '../lib/alerts/model';
+import type { CustomPolygon } from '../lib/alerts/locations';
 
 type Props = {
   settings: AlertSettings;
   onChange: (next: AlertSettings) => void;
   onClose: () => void;
   onPreviewNotification?: (test: { event: string; label: string; tone: string }) => void;
+  alerts?: WeatherAlert[];
+  customPolygons?: CustomPolygon[];
 };
 
 const PROFILES: Array<{ id: AlertSoundProfile; label: string; desc: string }> = [
@@ -67,7 +72,7 @@ function UploadRow({ label, value, onUpload, onClear }: { label: string; value?:
   );
 }
 
-export function AlertSettingsPanel({ settings, onChange, onClose, onPreviewNotification }: Props) {
+export function AlertSettingsPanel({ settings, onChange, onClose, onPreviewNotification, alerts = [], customPolygons = [] }: Props) {
   const set = (patch: Partial<AlertSettings>) => onChange({ ...settings, ...patch });
   const setPrefs = (id: string, patch: Partial<AlertSettings['categoryPrefs'][string]>) =>
     set({ categoryPrefs: { ...settings.categoryPrefs, [id]: { ...settings.categoryPrefs[id], ...patch } } });
@@ -142,6 +147,14 @@ export function AlertSettingsPanel({ settings, onChange, onClose, onPreviewNotif
                 <option value={300000}>5 min</option><option value={600000}>10 min</option><option value={900000}>15 min</option>
               </select>
             </label>
+          </section>
+
+          <section className="space-y-2 md:col-span-2" data-alert-monitoring="true">
+            <div className="flex items-center justify-between">
+              <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">Monitoring</div>
+              <div className="text-[10px] text-slate-500">Configuration only — not the primary alert display</div>
+            </div>
+            <AlertLocationMonitor alerts={alerts} customPolygons={customPolygons} />
           </section>
 
           <section className="space-y-2 md:col-span-2">
