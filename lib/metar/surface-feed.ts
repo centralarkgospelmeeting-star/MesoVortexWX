@@ -53,6 +53,22 @@ export function normalizedHours(hours: string | number | null | undefined): numb
   return Math.max(1, Math.min(12, Math.round(parsed)));
 }
 
+/**
+ * AWC bbox station density depends on its `zoom` parameter. A fixed low zoom
+ * drops real nearby stations such as Little Rock AFB or Jacksonville-area
+ * airports, so derive the upstream zoom from the requested bbox extent.
+ */
+export function upstreamBboxZoom(bbox: readonly number[]): number {
+  const latSpan = Math.abs(bbox[2] - bbox[0]);
+  const lonSpan = Math.abs(bbox[3] - bbox[1]);
+  const span = Math.max(latSpan, lonSpan / 1.8);
+  if (span <= 0.25) return 10;
+  if (span <= 0.5) return 9;
+  if (span <= 1.5) return 8;
+  if (span <= 8) return 7;
+  return 6;
+}
+
 export function buildUpstreamUrl(query: SurfaceQuery): string | null {
   const ids = validIds(query.ids);
   const bbox = validBbox(query.bbox);
@@ -67,7 +83,7 @@ export function buildUpstreamUrl(query: SurfaceQuery): string | null {
     // AviationWeather requires bbox + zoom/density and rejects float noise
     // (e.g. 31.700000000000003), so round to 3 decimals and send both params.
     url.searchParams.set('bbox', bbox.map((n) => Number(n.toFixed(3))).join(','));
-    url.searchParams.set('zoom', '6');
+    url.searchParams.set('zoom', String(upstreamBboxZoom(bbox)));
     url.searchParams.set('density', '1');
   }
   return url.toString();

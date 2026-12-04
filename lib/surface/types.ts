@@ -125,7 +125,7 @@ export const SURFACE_NETWORKS: readonly SurfaceNetworkDefinition[] = [
     source: 'AviationWeather.gov METAR API',
     endpoint: '/api/metar/geojson',
     fields: ['stationId', 'obsTime', 'temp', 'dewp', 'wdir', 'wspd', 'wgst', 'visib', 'ceil', 'altim', 'rawOb', 'wx', 'clouds'],
-    limitation: null,
+    limitation: 'AWC bbox station density is derived from the requested extent; overview zoom intentionally reduces density for performance.',
     evidence: ['app/api/metar/geojson/route.ts', 'lib/metar/surface-feed.ts'],
   },
   {
@@ -186,7 +186,7 @@ export const SURFACE_NETWORKS: readonly SurfaceNetworkDefinition[] = [
     endpoint: '/api/surface/pws',
     fields: ['name', 'latitude', 'longitude', 'elevation', 'latest.observedAt', 'temperature', 'dewPoint', 'relativeHumidity', 'wind', 'pressureSeaLevel'],
     limitation: 'Sparse verified network (5 stations at probe time); not a global PWS aggregator.',
-    evidence: ['https://atmowx.net/xrpc/net.atmowx.queryStations', 'app/api/surface/pws/route.ts'],
+    evidence: ['https://atmowx.net/xrpc/net.atmowx.queryStations', 'app/api/surface/pws/route.ts', 'docs/phase15-observation-restoration.md'],
   },
   {
     id: 'wunderground',
