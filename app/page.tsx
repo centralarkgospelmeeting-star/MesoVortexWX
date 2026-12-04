@@ -185,6 +185,12 @@ const MENU_GROUPS: Array<{ label: string; items: Array<{ id: string; label: stri
     ],
   },
   {
+    label: 'Advanced / Tools / Analysis',
+    items: [
+      { id: 'XSEC', label: 'XSEC cross-section' },
+    ],
+  },
+  {
     label: 'Data & settings',
     items: [{ id: 'Settings', label: 'Settings' }],
   },
@@ -1615,7 +1621,7 @@ export default function MesoVortexWorkstation() {
         />
       </div>
 
-      <div className="pointer-events-none relative z-40 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#111318] px-4 py-2">
+      <div data-top-nav="true" className="pointer-events-none relative z-40 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#0b0f14] px-4 py-2 isolate">
         <div className="pointer-events-auto flex min-w-0 flex-wrap items-center gap-2">
           <button
             onClick={() => setMenuOpen((v) => !v)}
@@ -1624,43 +1630,18 @@ export default function MesoVortexWorkstation() {
           >
             ☰
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setCrossSectionError(null);
-              setCrossSectionResult(null);
-              setCrossSectionMode((active) => !active);
-              setToolMode('none');
-              setExpertMode(false);
-              setQuadMode(false);
-              setTripleMode(false);
-            }}
-            className={`rounded-full border px-3 py-2 text-[10px] font-black tracking-wide transition ${crossSectionMode ? 'border-amber-400 bg-amber-500 text-slate-950' : 'border-sky-700 bg-sky-950/70 text-sky-200 hover:bg-sky-900'}`}
-            title="Select two points on the map to extract a live NEXRAD Level II reflectivity cross section"
-          >
-            {crossSectionMode ? 'XSEC · CLICK A THEN B' : 'XSEC'}
-          </button>
-
           <div className="flex items-center rounded-full border border-slate-700 bg-[#181c22] p-0.5 shadow-lg">
             <button
-              onClick={() => handleSelectBasemap('satellite-streets')}
-              className={`rounded-full px-3 py-1 text-xs font-bold transition cursor-pointer ${
-                basemap === 'satellite-streets'
-                  ? 'bg-sky-600 text-white shadow-sm border border-sky-500'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Satellite
-            </button>
-            <button
+              type="button"
               onClick={() => handleSelectBasemap('custom-weather')}
               className={`rounded-full px-3 py-1 text-xs font-bold transition cursor-pointer ${
                 basemap === 'custom-weather'
                   ? 'bg-sky-600 text-white shadow-sm border border-sky-500'
                   : 'text-slate-400 hover:text-white'
               }`}
+              title="Custom weather basemap"
             >
-              Custom
+              Custom basemap
             </button>
           </div>
         </div>
@@ -2311,12 +2292,23 @@ export default function MesoVortexWorkstation() {
                         onClick={() => {
                           if (id === 'METAR') setSurfaceSource('metar');
                           if (id === 'ASOS') setSurfaceSource('asos');
+                          if (id === 'XSEC') {
+                            setCrossSectionError(null);
+                            setCrossSectionResult(null);
+                            setCrossSectionMode((active) => !active);
+                            setToolMode('none');
+                            setExpertMode(false);
+                            setQuadMode(false);
+                            setTripleMode(false);
+                            setMenuOpen(false);
+                            return;
+                          }
                           setOpenPanel(id);
                           setMenuOpen(false);
                         }}
                         className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left transition ${openPanel===id ? 'bg-sky-900/30 text-sky-300 border border-sky-700' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`}>
                         <span>{label}</span>
-                        {openPanel === id && <span className="text-[10px] text-sky-400">open</span>}
+                        {(openPanel === id || (id === 'XSEC' && crossSectionMode)) && <span className="text-[10px] text-sky-400">open</span>}
                       </button>
                     ))}
                   </div>
@@ -2326,7 +2318,7 @@ export default function MesoVortexWorkstation() {
             <div className="mt-3 border-t border-slate-800 pt-3">
               <div className="mb-1 text-[10px] font-black uppercase tracking-wider text-slate-500">Map</div>
               <div className="flex flex-wrap gap-1">
-                {([['custom-weather', 'Dark'], ['satellite-streets', 'Satellite'], ['light', 'Light']] as const).map(([id, label]) => (
+                {([['custom-weather', 'Dark'], ['light', 'Light']] as const).map(([id, label]) => (
                   <button
                     key={id}
                     type="button"
