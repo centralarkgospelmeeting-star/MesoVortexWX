@@ -77,8 +77,10 @@ export interface RadarMapProps {
   maxRefWindow?: number;
   basemap?: BasemapType | string;
   spcDay?: 'Day 1' | 'Day 2' | 'Day 3' | string;
-  /** Selected verified outlook product: convective, fire weather, ERO, drought. */
+  /** Selected verified outlook product: convective, fire weather, ERO, drought, CPC. */
   outlookProduct?: string;
+  /** Verified outlook polygon fill opacity (0.05-0.8). */
+  outlookOpacity?: number;
   radarOpacity?: number;
   crossSectionMode?: boolean;
   inspectionMode?: boolean;
@@ -142,6 +144,8 @@ export interface RadarMapProps {
   onNewScan?: (info: { latencySec: number; timestamp: string; site: string }) => void;
   onSelectSite?: (siteId: string) => void;
   onSelectWarningFromMap?: (w: any, lat?: number, lon?: number) => void;
+  /** Opens the official SPC mesoscale discussion reader. */
+  onSelectMcd?: (discussion: { number: string; name: string; issueTime: string | null; url: string | null }) => void;
   onMapContextClick?: (lat: number, lon: number) => void;
   onCursorMove?: (lat: number, lon: number) => void;
   alertOutlineThickness?: number;
@@ -149,6 +153,8 @@ export interface RadarMapProps {
   onCrossSectionComplete?: (pointA: [number, number], pointB: [number, number]) => void;
   onToolMeasurementsChange?: (items: MapToolMeasurement[]) => void;
   onToolDrawingsChange?: (items: MapToolDrawing[]) => void;
+  /** Controlled user drawings. When provided, the parent owns persistence. */
+  toolDrawings?: MapToolDrawing[];
   onToolModeChange?: (mode: MapToolMode) => void;
   onSoundingPoint?: (lat: number, lon: number) => void;
   focusTarget?: { lat: number; lon: number; zoom?: number; ts?: number } | null;
@@ -376,6 +382,7 @@ export function RadarMap({
   showSatelliteOverlay = false,
   satelliteOverlayOpacity = 35,
   projectionMode = 'mercator',
+  outlookOpacity = 0.25,
   showHurricanes = false,
   mapPitch = 0,
   modelId = 'gdps-geml',
@@ -385,6 +392,7 @@ export function RadarMap({
   onNewScan,
   onSelectSite,
   onSelectWarningFromMap,
+  onSelectMcd,
   onMapContextClick,
   onCursorMove,
   alertOutlineThickness = 2,
@@ -392,6 +400,7 @@ export function RadarMap({
   onCrossSectionComplete,
   onToolMeasurementsChange,
   onToolDrawingsChange,
+  toolDrawings: controlledToolDrawings,
   onToolModeChange,
   onSoundingPoint,
   focusTarget = null,
@@ -401,7 +410,9 @@ export function RadarMap({
   const [fastScanStatus, setFastScanStatus] = useState<{ available: boolean; scanTime: string | null; source: string | null }>({ available: false, scanTime: null, source: null });
   const [inspectionResult, setInspectionResult] = useState<{ lat: number; lon: number; product: string; site: string; tilt: string; time: string; value: string; note?: string } | null>(null);
   const [toolMeasurements, setToolMeasurements] = useState<MapToolMeasurement[]>([]);
-  const [toolDrawings, setToolDrawings] = useState<MapToolDrawing[]>([]);
+  const [localToolDrawings, setLocalToolDrawings] = useState<MapToolDrawing[]>([]);
+  const toolDrawings = controlledToolDrawings ?? localToolDrawings;
+  const toolDrawingsRef = useRef<MapToolDrawing[]>(toolDrawings);
   const toolDraftRef = useRef<LngLat[]>([]);
   const crossSectionStartRef = useRef<LngLat | null>(null);
   const onCrossSectionCompleteRef = useRef(onCrossSectionComplete);
@@ -411,6 +422,13 @@ export function RadarMap({
   const onToolDrawingsChangeRef = useRef(onToolDrawingsChange);
   const onToolModeChangeRef = useRef(onToolModeChange);
   const onSoundingPointRef = useRef(onSoundingPoint);
+  const onSelectMcdRef = useRef(onSelectMcd);
+  const setToolDrawings = useCallback((updater: MapToolDrawing[] | ((prev: MapToolDrawing[]) => MapToolDrawing[])) => {
+    const next = typeof updater === 'function' ? updater(toolDrawingsRef.current) : updater;
+    toolDrawingsRef.current = next;
+    if (controlledToolDrawings === undefined) setLocalToolDrawings(next);
+    onToolDrawingsChangeRef.current?.(next);
+  }, [controlledToolDrawings]);
   const lastFrameRef = useRef<{ time: string; product: string; site: string; tilt: string }>({ time: '', product: '', site: '', tilt: '' });
   const isRadarMode = mode === 'Radar' || mode === '3D Radar';
   const radarVisualsEnabled = isRadarMode; // beam/sweep/towers/pills/range rings/scan-ingest visuals
@@ -454,6 +472,8 @@ export function RadarMap({
   useEffect(() => { onToolDrawingsChangeRef.current = onToolDrawingsChange; }, [onToolDrawingsChange]);
   useEffect(() => { onToolModeChangeRef.current = onToolModeChange; }, [onToolModeChange]);
   useEffect(() => { onSoundingPointRef.current = onSoundingPoint; }, [onSoundingPoint]);
+  useEffect(() => { onSelectMcdRef.current = onSelectMcd; }, [onSelectMcd]);
+  useEffect(() => { toolDrawingsRef.current = toolDrawings; }, [toolDrawings]);
   useEffect(() => {
     // External revision bump signals clear/undo from UI.
     if (toolRevRef.current === toolRevision) return;
@@ -463,7 +483,6 @@ export function RadarMap({
     setToolDrawings([]);
   }, [toolRevision]);
   useEffect(() => { onToolMeasurementsChangeRef.current?.(toolMeasurements); }, [toolMeasurements]);
-  useEffect(() => { onToolDrawingsChangeRef.current?.(toolDrawings); }, [toolDrawings]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -932,6 +951,7 @@ export function RadarMap({
       const existing = map.getSource(OUTLOOK_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
       if (existing) {
         existing.setData(geojson as any);
+        if (map.getLayer(OUTLOOK_FILL_ID)) map.setPaintProperty(OUTLOOK_FILL_ID, 'fill-opacity', outlookOpacity);
       } else {
         map.addSource(OUTLOOK_SOURCE_ID, { type: 'geojson', data: geojson as any });
 
@@ -946,7 +966,7 @@ export function RadarMap({
           source: OUTLOOK_SOURCE_ID,
           paint: {
             'fill-color': ['coalesce', ['get', 'color'], '#f59e0b'],
-            'fill-opacity': 0.25,
+            'fill-opacity': outlookOpacity,
           },
         }, beforeId);
 
@@ -1023,7 +1043,7 @@ export function RadarMap({
       removeOutlookLayers(map);
       setOutlookStatus({ state: 'unavailable', message: `DATA UNAVAILABLE - ${String((err as Error)?.message || err)}` });
     }
-  }, [mode, outlookProduct, spcDay, removeOutlookLayers]);
+  }, [mode, outlookProduct, spcDay, outlookOpacity, removeOutlookLayers]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1112,6 +1132,16 @@ export function RadarMap({
         const openMcdPopup = (e: any) => {
           const props = e.features?.[0]?.properties;
           if (!props) return;
+          const discussionNumber = String(props.discussionNumber || '').replace(/\D/g, '');
+          if (onSelectMcdRef.current && discussionNumber) {
+            onSelectMcdRef.current({
+              number: discussionNumber,
+              name: String(props.name || `Mesoscale Discussion ${discussionNumber}`),
+              issueTime: props.issueTime || null,
+              url: typeof props.url === 'string' ? props.url : null,
+            });
+            return;
+          }
           const issueTime = props.issueTime
             ? `${new Date(props.issueTime).toISOString().replace('T', ' ').slice(0, 16)}Z`
             : null;

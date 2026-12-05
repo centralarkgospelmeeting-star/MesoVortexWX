@@ -71,6 +71,44 @@ function extractCurrentPoint(pointsFc: any): any | null {
   return current;
 }
 
+function decodeHtml(value: string): string {
+  return value
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&/gi, '&')
+    .replace(/</gi, '<')
+    .replace(/>/gi, '>')
+    .replace(/"/gi, '"')
+    .replace(/'|&apos;/gi, "'")
+    .replace(/\r\n?/g, '\n');
+}
+
+/** Fetch the official NHC advisory text product linked from CurrentStorms.json. */
+async function fetchAdvisoryText(url: string | null | undefined): Promise<string | null> {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    if (!/(^|\.)nhc\.noaa\.gov$/i.test(parsed.hostname)) return null;
+    const res = await fetch(parsed.toString(), {
+      cache: 'no-store',
+      headers: { Accept: 'text/html,application/xhtml+xml', 'User-Agent': 'MesoVortexWX/1.0 (tropical-data)' },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const pre = html.match(/<pre[^>]*>([\s\S]*?)<\/pre>/i)?.[1];
+    const text = decodeHtml(pre ?? html)
+      .replace(/[ \t]+$/gm, '')
+      .replace(/\n{4,}/g, '\n\n\n')
+      .trim();
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
 function stormFromSlot(slot: Slot, pointsFc: any, trackFc: any, coneFc: any, windFc: any, currentStorms: any[], watchFc: any = null): any | null {
   const points = Array.isArray(pointsFc?.features) ? pointsFc.features : [];
   if (!points.length) return null;
@@ -145,11 +183,21 @@ export async function GET() {
     }));
 
     const storms = slotResults.filter(Boolean);
+    const stormsWithText = await Promise.all(storms.map(async (storm: any) => {
+      const officialText = await fetchAdvisoryText(storm?.advisory?.url);
+      return {
+        ...storm,
+        advisory: {
+          ...storm.advisory,
+          text: officialText,
+        },
+      };
+    }));
     return NextResponse.json({
       available: true,
       source: 'NOAA/NWS National Hurricane Center & Central Pacific Hurricane Center',
       generatedAt: new Date().toISOString(),
-      storms,
+      storms: stormsWithText,
     }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (err: any) {
     return NextResponse.json({

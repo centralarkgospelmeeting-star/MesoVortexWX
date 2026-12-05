@@ -15,6 +15,8 @@ import { BroadcastAlertGraphic } from '../components/BroadcastAlertGraphic';
 import { BroadcastControls } from '../components/BroadcastControls';
 import { ForecastWorkspace } from '../components/model/ForecastWorkspace';
 import { TropicalWorkspace } from '../components/tropical/TropicalWorkspace';
+import { AFDWorkspace } from '../components/AFDWorkspace';
+import { MCDModal } from '../components/MCDModal';
 import { SatelliteHistoryPanel } from '../components/satellite/SatelliteHistoryPanel';
 import { AlertSettingsPanel } from '../components/AlertSettingsPanel';
 import { RADAR_SITES } from '../lib/radar-config';
@@ -151,6 +153,7 @@ const PREFS_STORAGE_KEY = 'mesovortex_preferences_v1';
 const HSI_STORAGE_KEY = 'mesovortex_hsi_visible';
 const OVERLAY_STORAGE_KEY = 'mesovortex_overlay_profiles_v1';
 const WORKSPACE_STORAGE_KEY = 'mesovortex_workspace_panels_v1';
+const DRAWINGS_STORAGE_KEY = 'mesovortex_tool_drawings_v1';
 const FORCASTER_WORKSPACE_KEY = 'mesovortex_forecaster_workspace_v1';
 const DEFAULT_MESONET_NETWORK = 'ISUSM';
 const DEFAULT_AWOS_NETWORK = 'IA_ASOS';
@@ -166,6 +169,7 @@ const MENU_GROUPS: Array<{ label: string; items: Array<{ id: string; label: stri
       { id: 'Satellite', label: 'Satellite data' },
       { id: 'Tropics', label: 'Tropical cyclones' },
       { id: 'Discussions', label: 'SPC discussions' },
+      { id: 'AFD', label: 'Area Forecast Discussion' },
     ],
   },
   {
@@ -220,6 +224,7 @@ const PANEL_LABELS: Record<string, string> = {  Weather: 'View status',
   Satellite: 'Satellite data',
   Tropics: 'Tropical cyclones',
   Discussions: 'SPC discussions',
+  AFD: 'Area Forecast Discussion',
   Lightning: 'GLM lightning',
   DataSources: 'Data sources',
   Settings: 'Settings',
@@ -368,6 +373,32 @@ function loadUserPrefs(): UserPrefs {
 
 export default function MesoVortexWorkstation() {
   const initialPrefs = useMemo(() => loadUserPrefs(), []);
+  const [toolDrawings, setToolDrawings] = useState<Array<{id:string;kind:'point'|'line'|'polygon'|'annotation';label?:string;points:Array<[number,number]>;color:string}>>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem(DRAWINGS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter((item: any) => (
+        item
+        && typeof item.id === 'string'
+        && ['point', 'line', 'polygon', 'annotation'].includes(item.kind)
+        && Array.isArray(item.points)
+        && item.points.every((point: any) => Array.isArray(point) && point.length === 2 && Number.isFinite(point[0]) && Number.isFinite(point[1]))
+        && typeof item.color === 'string'
+      )).map((item: any) => ({
+        id: item.id,
+        kind: item.kind,
+        label: typeof item.label === 'string' ? item.label : undefined,
+        points: item.points.map((point: any) => [Number(point[0]), Number(point[1])] as [number, number]),
+        color: item.color,
+      }));
+    } catch {
+      return [];
+    }
+  });
+  const [outlookOpacity, setOutlookOpacity] = useState(0.3);
+  const [selectedMcd, setSelectedMcd] = useState<{ number: string; name: string; issueTime: string | null; url: string | null } | null>(null);
   const [tab, setTab] = useState<ModeTab>((['Radar','Satellite','Outlooks','Models','Composite'].includes(initialPrefs.workspaceTab) ? initialPrefs.workspaceTab : 'Radar') as ModeTab);
   const [compositeSource, setCompositeSource] = useState<string>('iem_n0q');
   const [compositeOptionsExpanded, setCompositeOptionsExpanded] = useState<boolean>(false);
@@ -530,7 +561,6 @@ export default function MesoVortexWorkstation() {
   const [toolMode, setToolMode] = useState<ToolMode>('none');
   const [toolRevision, setToolRevision] = useState(0);
   const [toolMeasurements, setToolMeasurements] = useState<Array<{id:string;kind:'distance'|'area';label:string;value:string;points:Array<[number,number]>}>>([]);
-  const [toolDrawings, setToolDrawings] = useState<Array<{id:string;kind:'point'|'line'|'polygon'|'annotation';label?:string;points:Array<[number,number]>;color:string}>>([]);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportStatus, setExportStatus] = useState('');
   const [tripleMode, setTripleMode] = useState(false);
@@ -600,7 +630,25 @@ export default function MesoVortexWorkstation() {
   });
   const [notificationPreview, setNotificationPreview] = useState<{ event: string; label: string; tone: string } | null>(null);
 
-  const [jtwcProducts, setJtwcProducts] = useState<Array<{ title: string; link: string; description: string; published: string | null }>>([]);
+  const [jtwcProducts, setJtwcProducts] = useState<Array<{
+    title: string;
+    link: string;
+    description: string;
+    published: string | null;
+    category: string | null;
+    guid: string | null;
+    products: {
+      warningText: string | null;
+      prognosticReasoning: string | null;
+      warningGraphic: string | null;
+      satelliteImagery: string[];
+      jmvData: string | null;
+      googleEarth: string | null;
+    };
+    storm: string | null;
+    warningNumber: string | null;
+    issuedAt: string | null;
+  }>>([]);
 
   const [spotterReportsForContext, setSpotterReportsForContext] = useState<any[]>([]);
   const [mcdFeaturesForContext, setMcdFeaturesForContext] = useState<any[]>([]);
@@ -707,6 +755,10 @@ export default function MesoVortexWorkstation() {
   useEffect(() => {
     try { window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspacePanels)); } catch {}
   }, [workspacePanels]);
+
+  useEffect(() => {
+    try { window.localStorage.setItem(DRAWINGS_STORAGE_KEY, JSON.stringify(toolDrawings)); } catch {}
+  }, [toolDrawings]);
 
   // One predictable escape path: close the menu first, then the warning card,
   // then the open side panel or alert rail. Alert Settings owns Escape while
@@ -1304,6 +1356,7 @@ export default function MesoVortexWorkstation() {
     basemap,
     spcDay,
     outlookProduct,
+    outlookOpacity,
     radarOpacity,
     showRangeRings,
     showRadarPills,
@@ -1365,6 +1418,8 @@ export default function MesoVortexWorkstation() {
     },
     onCursorMove: (lat: number, lon: number) => setCursor({ lat, lon }),
     onSoundingPoint: (lat: number, lon: number) => { setAnalysisPoint({ lat, lon }); setToolMode('none'); },
+    onSelectMcd: (discussion: { number: string; name: string; issueTime: string | null; url: string | null }) => setSelectedMcd(discussion),
+    toolDrawings,
     focusTarget,
     onSelectSite: (id: string) => setRadarSite(id),
   } as const;
@@ -1650,6 +1705,7 @@ export default function MesoVortexWorkstation() {
           satelliteProductId={activeSatSel.productId}
           outlookDay={tab === 'Outlooks' ? activeOutlookDay : spcDay}
           outlookProductLabel={tab === 'Outlooks' ? activeOutlookProduct.label : 'SPC Convective Outlook'}
+          outlookProductId={tab === 'Outlooks' ? outlookProduct : 'spc_convective'}
           modelLabel={activeModel?.name}
           modelFieldId={activeModelField?.id}
         />
@@ -1901,6 +1957,21 @@ export default function MesoVortexWorkstation() {
                   ))}
                 </select>
               </label>
+              <label className="flex items-center gap-1" title="Verified outlook polygon fill opacity">
+                <span className="px-1 text-[10px] font-black uppercase tracking-wider text-slate-400">Opacity</span>
+                <input
+                  data-outlook-opacity="true"
+                  type="range"
+                  min={0.05}
+                  max={0.8}
+                  step={0.05}
+                  value={outlookOpacity}
+                  onChange={(e) => setOutlookOpacity(Number(e.target.value))}
+                  className="h-1 w-16 accent-cyan-400"
+                  aria-label="Outlook fill opacity"
+                />
+                <span className="w-8 font-mono text-[10px] text-sky-300">{Math.round(outlookOpacity * 100)}%</span>
+              </label>
               {activeOutlookProduct.days.length > 0 && (
                 <>
                   <span className="text-slate-600">|</span>
@@ -2121,6 +2192,14 @@ export default function MesoVortexWorkstation() {
         </div>
       )}
       {crossSectionResult && <CrossSectionModal data={crossSectionResult} onClose={() => setCrossSectionResult(null)} />}
+      {selectedMcd && (
+        <MCDModal
+          number={selectedMcd.number}
+          issueTime={selectedMcd.issueTime}
+          url={selectedMcd.url}
+          onClose={() => setSelectedMcd(null)}
+        />
+      )}
 
       {bottomBarOpen ? (
         <WeatherWiseRadarCard
@@ -2286,6 +2365,8 @@ export default function MesoVortexWorkstation() {
             onClearMeasurements={() => { setToolMeasurements([]); setToolRevision((v) => v + 1); }}
             onClearDrawings={() => { setToolDrawings([]); setToolRevision((v) => v + 1); }}
             onUndoDrawing={() => { setToolDrawings((d) => d.slice(0, -1)); }}
+            onUpdateDrawing={(id, patch) => { setToolDrawings((d) => d.map((item) => item.id === id ? { ...item, ...patch } : item)); }}
+            onDeleteDrawing={(id) => { setToolDrawings((d) => d.filter((item) => item.id !== id)); }}
             onExportPng={exportMapPng}
             onExportGif={exportMapGif}
             exportBusy={exportBusy}
@@ -2636,8 +2717,12 @@ export default function MesoVortexWorkstation() {
           {openPanel === 'Discussions' && (
             <div className="space-y-2 text-[11px] text-slate-300">
               <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showMCD} onChange={(e)=>setShowMCD(e.target.checked)} />SPC Mesoscale Discussions</label>
-              <div className="text-[10px] text-slate-500">MCD polygons render on map when enabled. No permanent floating diagnostics card.</div>
+              <div className="text-[10px] text-slate-500">MCD polygons render on map when enabled. Click a polygon to read the official discussion text.</div>
             </div>
+          )}
+
+          {openPanel === 'AFD' && (
+            <AFDWorkspace lat={currentSite?.lat} lon={currentSite?.lon} />
           )}
 
           {openPanel === 'Lightning' && (
@@ -2861,6 +2946,8 @@ export default function MesoVortexWorkstation() {
                 onClearMeasurements={() => { setToolMeasurements([]); setToolRevision((v)=>v+1); }}
                 onClearDrawings={() => { setToolDrawings([]); setToolRevision((v)=>v+1); }}
                 onUndoDrawing={() => { setToolDrawings((d)=>d.slice(0,-1)); }}
+                onUpdateDrawing={(id, patch) => { setToolDrawings((d) => d.map((item) => item.id === id ? { ...item, ...patch } : item)); }}
+                onDeleteDrawing={(id) => { setToolDrawings((d) => d.filter((item) => item.id !== id)); }}
                 onExportPng={exportMapPng}
                 onExportGif={exportMapGif}
                 exportBusy={exportBusy}

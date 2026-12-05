@@ -23,6 +23,7 @@ type Props = {
   satelliteProductId?: string;
   outlookDay?: string;
   outlookProductLabel?: string;
+  outlookProductId?: string;
   modelLabel?: string;
   modelFieldId?: string;
 };
@@ -56,7 +57,7 @@ function satelliteLegendKey(productId?: string): string {
 
 function bannerLegend(props: Props): ProductLegendInfo {
   if (props.tab === 'Satellite') return getProductLegendInfo(satelliteLegendKey(props.satelliteProductId));
-  if (props.tab === 'Outlooks') return getProductLegendInfo('spc');
+  if (props.tab === 'Outlooks') return props.outlookProductId === 'spc_convective' ? getProductLegendInfo('spc') : getProductLegendInfo('');
   if (props.tab === 'Models') return getProductLegendInfo(modelLegendKey(props.modelFieldId));
   return getProductLegendInfo(normalizedProduct(props.product));
 }
@@ -65,7 +66,9 @@ function bannerLabel(props: Props, legend: ProductLegendInfo): string {
   if (legend.title) return legend.title;
   if (props.tab === 'Models') return props.modelLabel || 'Model';
   if (props.tab === 'Satellite') return props.satelliteLabel || 'Satellite';
-  if (props.tab === 'Outlooks') return `${props.outlookProductLabel || 'SPC Convective Outlook'} ${props.outlookDay || 'Day 1'}`;
+  if (props.tab === 'Outlooks') return props.outlookProductId === 'spc_convective'
+    ? `${props.outlookProductLabel || 'SPC Convective Outlook'} ${props.outlookDay || 'Day 1'}`
+    : props.outlookProductLabel || 'Outlook product';
   return props.product || 'Product';
 }
 
@@ -74,7 +77,7 @@ export function ProductInfoBanner(props: Props) {
   const [hovered, setHovered] = useState<ProductLegendStep | null>(null);
   const legend = useMemo(
     () => mounted ? bannerLegend(props) : getProductLegendInfo(''),
-    [mounted, props.tab, props.product, props.satelliteLabel, props.outlookDay, props.outlookProductLabel, props.modelLabel, props.modelFieldId]
+    [mounted, props.tab, props.product, props.satelliteLabel, props.outlookProductId, props.outlookDay, props.outlookProductLabel, props.modelLabel, props.modelFieldId]
   );
 
   useEffect(() => {

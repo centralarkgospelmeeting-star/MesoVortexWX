@@ -35,7 +35,7 @@ assert.match(droughtRoute, /NDMC, NOAA, USDA via Iowa Environmental Mesonet/, 'd
 // Outlooks workspace owns a product selector and passes it to the map.
 assert.match(page, /data-outlook-product="true"/, 'outlook product selector exists');
 assert.match(page, /setOutlookProduct\(next\)/, 'product selector is stateful');
-assert.match(page, /outlookProduct,\n\s*radarOpacity/, 'map receives selected outlook product');
+assert.match(page, /outlookProduct,\n\s*outlookOpacity,\n\s*radarOpacity/, 'map receives selected outlook product');
 assert.match(radarMap, /outlookProduct = DEFAULT_OUTLOOK_PRODUCT/, 'RadarMap accepts the outlook product');
 assert.match(radarMap, /OUTLOOK_SOURCE_ID = 'mv-outlook-source'/, 'outlook map source exists');
 for (const layer of ['OUTLOOK_FILL_ID', 'OUTLOOK_LINE_ID', 'OUTLOOK_LABEL_ID']) {

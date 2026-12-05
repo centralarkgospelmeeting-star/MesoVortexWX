@@ -7,15 +7,27 @@ export const dynamic = 'force-dynamic';
 // https://mapservices.weather.noaa.gov/vector/rest/services/outlooks?f=json are exposed.
 const PRODUCTS: Record<string, { name: string; service: string; layer: number; sourcePage: string }> = {
   '6-10-day': {
-    name: 'CPC 6-10 Day Outlook',
+    name: 'CPC 6-10 Day Temperature Outlook',
     service: 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/cpc_6_10_day_outlk/MapServer',
     layer: 0,
     sourcePage: 'https://www.cpc.ncep.noaa.gov/products/predictions/610day/',
   },
+  '6-10-day-precip': {
+    name: 'CPC 6-10 Day Precipitation Outlook',
+    service: 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/cpc_6_10_day_outlk/MapServer',
+    layer: 1,
+    sourcePage: 'https://www.cpc.ncep.noaa.gov/products/predictions/610day/',
+  },
   '8-14-day': {
-    name: 'CPC 8-14 Day Outlook',
+    name: 'CPC 8-14 Day Temperature Outlook',
     service: 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/cpc_8_14_day_outlk/MapServer',
     layer: 0,
+    sourcePage: 'https://www.cpc.ncep.noaa.gov/products/predictions/814day/',
+  },
+  '8-14-day-precip': {
+    name: 'CPC 8-14 Day Precipitation Outlook',
+    service: 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/cpc_8_14_day_outlk/MapServer',
+    layer: 1,
     sourcePage: 'https://www.cpc.ncep.noaa.gov/products/predictions/814day/',
   },
   'monthly-temp': {

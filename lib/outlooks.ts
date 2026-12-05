@@ -4,7 +4,19 @@
  * created here; every product is served from a verified upstream endpoint.
  */
 
-export type OutlookProductId = 'spc_convective' | 'spc_fire' | 'wpc_ero' | 'usdm_drought';
+export type OutlookProductId =
+  | 'spc_convective'
+  | 'spc_fire'
+  | 'wpc_ero'
+  | 'usdm_drought'
+  | 'cpc_6_10_temp'
+  | 'cpc_6_10_precip'
+  | 'cpc_8_14_temp'
+  | 'cpc_8_14_precip'
+  | 'cpc_monthly_temp'
+  | 'cpc_monthly_precip'
+  | 'cpc_seasonal_temp'
+  | 'cpc_seasonal_precip';
 
 export type OutlookProduct = {
   id: OutlookProductId;
@@ -57,6 +69,78 @@ export const OUTLOOK_PRODUCTS: OutlookProduct[] = [
     days: [],
     endpoint: () => '/api/drought/usdm',
     source: 'https://mesonet.agron.iastate.edu/geojson/usdm.py',
+  },
+  {
+    id: 'cpc_6_10_temp',
+    label: 'CPC 6-10 Day Temperature Outlook',
+    shortLabel: 'CPC 6-10 Temp',
+    agency: 'NOAA/NWS Climate Prediction Center',
+    days: [],
+    endpoint: () => '/api/cpc/outlooks?product=6-10-day',
+    source: 'https://www.cpc.ncep.noaa.gov/products/predictions/610day/',
+  },
+  {
+    id: 'cpc_6_10_precip',
+    label: 'CPC 6-10 Day Precipitation Outlook',
+    shortLabel: 'CPC 6-10 Precip',
+    agency: 'NOAA/NWS Climate Prediction Center',
+    days: [],
+    endpoint: () => '/api/cpc/outlooks?product=6-10-day-precip',
+    source: 'https://www.cpc.ncep.noaa.gov/products/predictions/610day/',
+  },
+  {
+    id: 'cpc_8_14_temp',
+    label: 'CPC 8-14 Day Temperature Outlook',
+    shortLabel: 'CPC 8-14 Temp',
+    agency: 'NOAA/NWS Climate Prediction Center',
+    days: [],
+    endpoint: () => '/api/cpc/outlooks?product=8-14-day',
+    source: 'https://www.cpc.ncep.noaa.gov/products/predictions/814day/',
+  },
+  {
+    id: 'cpc_8_14_precip',
+    label: 'CPC 8-14 Day Precipitation Outlook',
+    shortLabel: 'CPC 8-14 Precip',
+    agency: 'NOAA/NWS Climate Prediction Center',
+    days: [],
+    endpoint: () => '/api/cpc/outlooks?product=8-14-day-precip',
+    source: 'https://www.cpc.ncep.noaa.gov/products/predictions/814day/',
+  },
+  {
+    id: 'cpc_monthly_temp',
+    label: 'CPC Monthly Temperature Outlook',
+    shortLabel: 'CPC Monthly Temp',
+    agency: 'NOAA/NWS Climate Prediction Center',
+    days: [],
+    endpoint: () => '/api/cpc/outlooks?product=monthly-temp',
+    source: 'https://www.cpc.ncep.noaa.gov/products/predictions/30day/',
+  },
+  {
+    id: 'cpc_monthly_precip',
+    label: 'CPC Monthly Precipitation Outlook',
+    shortLabel: 'CPC Monthly Precip',
+    agency: 'NOAA/NWS Climate Prediction Center',
+    days: [],
+    endpoint: () => '/api/cpc/outlooks?product=monthly-precip',
+    source: 'https://www.cpc.ncep.noaa.gov/products/predictions/30day/',
+  },
+  {
+    id: 'cpc_seasonal_temp',
+    label: 'CPC Seasonal Temperature Outlook',
+    shortLabel: 'CPC Seasonal Temp',
+    agency: 'NOAA/NWS Climate Prediction Center',
+    days: [],
+    endpoint: () => '/api/cpc/outlooks?product=seasonal-temp',
+    source: 'https://www.cpc.ncep.noaa.gov/products/predictions/long_range/seasonal.php?lead=1',
+  },
+  {
+    id: 'cpc_seasonal_precip',
+    label: 'CPC Seasonal Precipitation Outlook',
+    shortLabel: 'CPC Seasonal Precip',
+    agency: 'NOAA/NWS Climate Prediction Center',
+    days: [],
+    endpoint: () => '/api/cpc/outlooks?product=seasonal-precip',
+    source: 'https://www.cpc.ncep.noaa.gov/products/predictions/long_range/seasonal.php?lead=1',
   },
 ];
 
@@ -168,6 +252,11 @@ export function outlookFeatureLabel(productId: string, props: any): string {
     if (outlook) return outlook;
     return ERO_LABELS[dn] || 'Excessive Rainfall Outlook';
   }
+  if (productId.startsWith('cpc_')) {
+    const cat = pick(props, ['cat', 'CAT']) || 'CPC Outlook';
+    const prob = pick(props, ['prob', 'PROB']);
+    return prob ? `${cat} (${prob}%)` : cat;
+  }
   const dm = pick(props, ['dm', 'DM']);
   return DROUGHT_LABELS[dm] || 'U.S. Drought Monitor';
 }
@@ -186,6 +275,13 @@ export function outlookFeatureColors(productId: string, props: any): { fill: str
   if (productId === 'wpc_ero') {
     const fill = ERO_COLORS[pick(props, ['dn', 'DN'])] || '#facc15';
     return { fill, line: '#78350f' };
+  }
+  if (productId.startsWith('cpc_')) {
+    const cat = pick(props, ['cat', 'CAT']).toLowerCase();
+    const temperature = productId.includes('temp');
+    if (cat === 'above') return { fill: temperature ? '#ef4444' : '#22c55e', line: '#7f1d1d' };
+    if (cat === 'below') return { fill: temperature ? '#3b82f6' : '#a16207', line: '#1e3a8a' };
+    return { fill: '#94a3b8', line: '#475569' };
   }
   const fill = DROUGHT_COLORS[pick(props, ['dm', 'DM'])] || '#fbbf24';
   return { fill, line: '#451a03' };

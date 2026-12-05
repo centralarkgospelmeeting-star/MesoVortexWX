@@ -29,6 +29,8 @@ export function ToolboxPanel({
   onClearMeasurements,
   onClearDrawings,
   onUndoDrawing,
+  onUpdateDrawing,
+  onDeleteDrawing,
   onExportPng,
   onExportGif,
   exportBusy,
@@ -44,6 +46,8 @@ export function ToolboxPanel({
   onClearMeasurements: () => void;
   onClearDrawings: () => void;
   onUndoDrawing: () => void;
+  onUpdateDrawing: (id: string, patch: Partial<Pick<DrawingRecord, 'label' | 'color'>>) => void;
+  onDeleteDrawing: (id: string) => void;
   onExportPng: () => void;
   onExportGif: () => void;
   exportBusy: boolean;
@@ -110,7 +114,42 @@ export function ToolboxPanel({
 
       <div className="border-t border-slate-800 pt-2">
         <div className="flex items-center justify-between mb-1"><span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Annotations</span><div className="flex gap-2"><button type="button" onClick={onUndoDrawing} className="text-[10px] text-slate-400 hover:text-white">Undo</button><button type="button" onClick={onClearDrawings} className="text-[10px] text-slate-400 hover:text-white">Clear</button></div></div>
-        {drawings.length === 0 ? <div className="text-[10px] text-slate-500">No drawings/annotations.</div> : <div className="text-[10px] text-slate-400">{drawings.length} item(s) on map.</div>}
+        {drawings.length === 0 ? <div className="text-[10px] text-slate-500">No drawings/annotations.</div> : (
+          <div className="space-y-1 max-h-40 overflow-auto pr-0.5" data-drawing-editor="true">
+            {drawings.map((drawing) => (
+              <div key={drawing.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 rounded border border-slate-800 bg-[#0b1220] px-1.5 py-1">
+                <input
+                  type="color"
+                  value={drawing.color || '#34d399'}
+                  onChange={(event) => onUpdateDrawing(drawing.id, { color: event.target.value })}
+                  className="h-5 w-5 cursor-pointer rounded border border-slate-700 bg-transparent p-0"
+                  aria-label={`Color for ${drawing.kind} drawing`}
+                  title="Drawing color"
+                />
+                <div className="min-w-0">
+                  <div className="text-[9px] font-black uppercase tracking-wide text-slate-500">{drawing.kind}</div>
+                  <input
+                    value={drawing.label || ''}
+                    onChange={(event) => onUpdateDrawing(drawing.id, { label: event.target.value.slice(0, 80) })}
+                    placeholder="Label"
+                    className="w-full rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[10px] text-slate-200 outline-none placeholder:text-slate-600"
+                    aria-label={`Label for ${drawing.kind} drawing`}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onDeleteDrawing(drawing.id)}
+                  className="rounded px-1 py-0.5 text-[10px] font-bold text-rose-300 hover:bg-rose-500/10"
+                  aria-label={`Delete ${drawing.kind} drawing`}
+                  title="Delete drawing"
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="mt-1 text-[10px] text-slate-500">Saved locally. Styling and labels are operator annotations, not meteorological data.</div>
       </div>
 
       <div className="border-t border-slate-800 pt-2 space-y-1.5">
