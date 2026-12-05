@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { WeatherAlert } from '../../lib/alerts/model';
+import { distanceMeters } from '../../lib/map-tools/geo';
+import { computeEnvironmentalIndices, parseSoundingLevels } from '../../lib/sounding/analysis';
 import { PANEL_Z, PANEL_CHROME } from '../../lib/ui/panel-layers';
 import {
   alertsForHsiScope,
@@ -11,6 +13,9 @@ import {
   spcCategoryAtPoint,
   stormAnalysisToRadarInput,
   HSI_SCALES,
+  type EnvironmentIntensityInput,
+  type GroundTruthIntensityInput,
+  type HsiHistoryPoint,
   type HsiScaleId,
   type IntensityAlert,
   type LightningIntensityInput,
@@ -26,6 +31,8 @@ type Props = {
   siteLat: number;
   siteLon: number;
   alerts: WeatherAlert[];
+  /** True when the alert feed completed successfully, including a true zero. */
+  alertsAvailable?: boolean;
   /** Emergency-manager drawn operational area: [lon, lat] points. */
   customPolygon?: Array<[number, number]> | null;
   onStartDraw?: () => void;
@@ -45,6 +52,7 @@ export function HsiPanel({
   siteLat,
   siteLon,
   alerts,
+  alertsAvailable,
   customPolygon,
   onStartDraw,
   onClearDraw,
@@ -52,14 +60,17 @@ export function HsiPanel({
   const [radar, setRadar] = useState<RadarIntensityInput | null>(null);
   const [lightning, setLightning] = useState<LightningIntensityInput | null>(null);
   const [outlook, setOutlook] = useState<OutlookIntensityInput | null>(null);
+  const [environment, setEnvironment] = useState<EnvironmentIntensityInput | null>(null);
+  const [reports, setReports] = useState<GroundTruthIntensityInput | null>(null);
+  const [history, setHistory] = useState<HsiHistoryPoint[]>([]);
   const [scale, setScale] = useState<HsiScaleId>('national');
   const [scopeText, setScopeText] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshToken, setRefreshToken] = useState(0);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   // Phase 4H: never spin forever. Track progress and expose partial state.
-  const HSI_INPUT_TOTAL = 3;
-  const HSI_TIMEOUT_MS = 12_000;
+  const HSI_INPUT_TOTAL = 5;
+  const HSI_TIMEOUT_MS = 20_000;
   const [inputsSettled, setInputsSettled] = useState(0);
   const [timedOut, setTimedOut] = useState(false);
 
@@ -92,7 +103,75 @@ export function HsiPanel({
       .catch(() => { setOutlook(null); return null; })
       .finally(markSettled);
 
-    const all = Promise.allSettled([radarP, lightningP, outlookP]);
+    // Environmental inputs come only from the verified observed RAOB route.
+    // If no recent profile exists, environment stays unavailable instead of
+    // being estimated from a model or climatology.
+    const environmentP = json(`/api/sounding/nearest?lat=${siteLat}&lon=${siteLon}`, 18_000)
+      .then((value) => {
+        if (!value?.available) { setEnvironment(null); return value; }
+        const levels = parseSoundingLevels(value.levels);
+        const indices = computeEnvironmentalIndices(levels);
+        setEnvironment({
+          available: true,
+          capeJkg: indices.sbcape,
+          cinJkg: indices.cin,
+          shear06Kt: indices.shear06,
+          srh01M2S2: indices.srh01,
+          stp: indices.stp,
+          ehi: indices.ehi,
+          lclM: indices.lclM,
+          observedAt: typeof value.observedAt === 'string' ? value.observedAt : null,
+        });
+        return value;
+      })
+      .catch(() => { setEnvironment(null); return null; })
+      .finally(markSettled);
+
+    // Ground truth comes from the verified IEM local storm report feed. Counts
+    // are local to the site and a rolling one-hour window; a successful empty
+    // feed is a real zero, not DATA UNAVAILABLE.
+    const reportsP = json('/api/lsr', 12_000)
+      .then((value) => {
+        const features = Array.isArray(value?.features) ? value.features : [];
+        const counts = { tornado: 0, hail: 0, wind: 0, flood: 0, damage: 0 };
+        const cutoff = Date.now() - 60 * 60 * 1000;
+        for (const feature of features) {
+          const coords = feature?.geometry?.coordinates;
+          if (!Array.isArray(coords) || coords.length < 2) continue;
+          const lon = Number(coords[0]);
+          const lat = Number(coords[1]);
+          if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+          if (distanceMeters([siteLon, siteLat], [lon, lat]) > 50_000) continue;
+          const props = feature?.properties || {};
+          const validRaw = props.valid ?? props.valid_utc ?? props.validUTC ?? props.time;
+          const validMs = typeof validRaw === 'string'
+            ? Date.parse(validRaw)
+            : typeof validRaw === 'number'
+              ? validRaw
+              : NaN;
+          if (Number.isFinite(validMs) && validMs < cutoff) continue;
+          const text = `${props.typetext || ''} ${props.type || ''} ${props.remark || ''}`.toLowerCase();
+          if (/tornado/.test(text)) counts.tornado += 1;
+          else if (/hail/.test(text)) counts.hail += 1;
+          else if (/wind|gust|tstm wnd/.test(text)) counts.wind += 1;
+          else if (/flood|flash/.test(text)) counts.flood += 1;
+          if (/damage|structural|destroyed/.test(text)) counts.damage += 1;
+        }
+        setReports({
+          available: true,
+          tornadoReports: counts.tornado,
+          hailReports: counts.hail,
+          windReports: counts.wind,
+          floodReports: counts.flood,
+          damageReports: counts.damage,
+          windowMinutes: 60,
+        });
+        return value;
+      })
+      .catch(() => { setReports(null); return null; })
+      .finally(markSettled);
+
+    const all = Promise.allSettled([radarP, lightningP, outlookP, environmentP, reportsP]);
     let timer: ReturnType<typeof setTimeout> | null = null;
     const timeout = new Promise<void>((resolve) => {
       timer = setTimeout(() => { setTimedOut(true); resolve(); }, HSI_TIMEOUT_MS);
@@ -142,15 +221,36 @@ export function HsiPanel({
     radar,
     lightning,
     outlook,
+    environment,
+    reports,
     alerts: scopedAlerts,
-  }), [scale, areaLabel, radar, lightning, outlook, scopedAlerts]);
+    alertsAvailable,
+    history,
+    now: new Date().toISOString(),
+  }), [scale, areaLabel, radar, lightning, outlook, environment, reports, scopedAlerts, alertsAvailable, history]);
+
+  // Trend history is built from real panel results, never from a synthetic
+  // curve. A repeated score inside one minute does not add a duplicate point.
+  useEffect(() => {
+    const score = result.score;
+    if (score === null) return;
+    const nowMs = Date.now();
+    setHistory((prev) => {
+      const last = prev[prev.length - 1];
+      if (last && last.score === score && nowMs - Date.parse(last.at) < 60_000) return prev;
+      return [...prev, { score, at: new Date(nowMs).toISOString() }]
+        .filter((point) => nowMs - Date.parse(point.at) <= 6 * 60 * 60 * 1000);
+    });
+  }, [result.score]);
 
   const copySummary = useCallback(async () => {
     const lines = [
       `Hazard Severity Index (HSI) — ${areaLabel}`,
       `HSI: ${result.score === null ? 'unavailable' : `${result.score}/100 (${result.bandLabel})`}`,
       result.summary,
-      `Confidence: ${Math.round(result.confidence * 100)}% · Unavailable inputs: ${result.unavailable.join(', ') || 'none'}`,
+      `Confidence: ${result.confidence} (${Math.round(result.confidenceScore * 100)}%) · Trend: ${result.trend} · Near-term: ${result.nearTermHazardScore ?? 'unavailable'}`,
+      `Subscores: environment ${result.subscores.environment ?? 'unavailable'}, radar ${result.subscores.radar ?? 'unavailable'}, reports ${result.subscores.reports ?? 'unavailable'}, official ${result.subscores.official ?? 'unavailable'}, impact ${result.subscores.impact ?? 'unavailable'}`,
+      `Unavailable inputs: ${result.unavailable.join(', ') || 'none'}`,
       'Deterministic, source-scoped summary from verified app data. Not official and not a warning.',
     ];
     try {
@@ -159,7 +259,7 @@ export function HsiPanel({
       // Clipboard can be blocked; close the menu without a false success note.
     }
     setContextMenu(null);
-  }, [areaLabel, result.score, result.bandLabel, result.summary, result.confidence, result.unavailable]);
+  }, [areaLabel, result.score, result.bandLabel, result.summary, result.confidence, result.confidenceScore, result.trend, result.nearTermHazardScore, result.subscores, result.unavailable]);
 
   if (!open) return null;
 
@@ -168,10 +268,17 @@ export function HsiPanel({
   const width = score === null ? 0 : Math.max(2, score);
   const color = band?.color || '#64748b';
   const textColor = result.dataIncomplete ? 'text-amber-300' : band?.text || 'text-slate-400';
-  // Partial data: some inputs are still missing after loading finished.
-  const missingInputs = !radar || !lightning || !outlook ? true : false;
+  // Partial data: some verified inputs are still missing after loading finished.
+  const missingInputs = !radar || !lightning || !outlook || !environment || !reports;
   const partialData = !loading && missingInputs;
   const hsiState = loading ? 'loading' : timedOut ? 'partial' : partialData ? 'partial' : 'ready';
+  const subscoreLabels: Record<keyof typeof result.subscores, string> = {
+    environment: 'ENV',
+    radar: 'RADAR',
+    reports: 'GROUND',
+    official: 'OFFICIAL',
+    impact: 'IMPACT',
+  };
 
   return (
     <div
@@ -228,8 +335,25 @@ export function HsiPanel({
       )}
 
       <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
-        <span>Confidence: {Math.round(result.confidence * 100)}% · {result.sourceCount} verified sources</span>
+        <span>Confidence: {result.confidence} ({Math.round(result.confidenceScore * 100)}%) · {result.sourceCount}/5 categories</span>
         <span>{result.areaCount} areas</span>
+      </div>
+
+      <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
+        <span>
+          Trend: {result.trend}
+          {result.trendDetails.m15.delta !== null ? ` (15m ${result.trendDetails.m15.delta > 0 ? '+' : ''}${result.trendDetails.m15.delta})` : ''}
+        </span>
+        <span>Near-term: {result.nearTermHazardScore ?? '—'}</span>
+      </div>
+
+      <div className="mt-1 grid grid-cols-5 gap-1 text-center">
+        {(Object.keys(subscoreLabels) as Array<keyof typeof result.subscores>).map((key) => (
+          <div key={key} className="rounded border border-slate-800 bg-slate-900/40 px-0.5 py-0.5">
+            <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{subscoreLabels[key]}</div>
+            <div className="font-mono text-[10px] font-bold text-slate-200">{result.subscores[key] ?? '—'}</div>
+          </div>
+        ))}
       </div>
 
       {/* Scale views: national / regional / state / local / custom. */}
@@ -299,8 +423,17 @@ export function HsiPanel({
           </div>
         ))}
         {loading && result.contributors.length === 0 && (
-          <div className="text-[10px] text-slate-500">Reading live radar, lightning, SPC outlook, and alerts…</div>
+          <div className="text-[10px] text-slate-500">Reading live radar, sounding, reports, lightning, outlook, and alerts…</div>
         )}
+        {!loading && result.factors.filter((factor) => factor.effect === 'NEGATIVE').slice(0, 2).map((factor) => (
+          <div key={`limit-${factor.id}`} className="flex items-start justify-between gap-2 text-[10px] leading-tight">
+            <div className="min-w-0">
+              <div className="truncate font-bold text-slate-400">{factor.label}</div>
+              <div className="truncate text-slate-500">{factor.detail}</div>
+            </div>
+            <div className="shrink-0 font-mono font-bold text-slate-500">{factor.points > 0 ? '+' : ''}{factor.points}</div>
+          </div>
+        ))}
         {!loading && result.contributors.length === 0 && (
           <div className="text-[10px] text-slate-400">{result.summary}</div>
         )}

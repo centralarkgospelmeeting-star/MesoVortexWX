@@ -2000,6 +2000,7 @@ export default function MesoVortexWorkstation() {
             siteLat={currentSite.lat}
             siteLon={currentSite.lon}
             alerts={styledAlerts}
+            alertsAvailable={!alertsLoading && !alertError}
             customPolygon={toolDrawings.filter((d) => d.kind === 'polygon').slice(-1)[0]?.points ?? null}
             onStartDraw={() => setToolMode('draw-polygon')}
             onClearDraw={() => setToolDrawings((prev) => prev.filter((d) => d.kind !== 'polygon'))}

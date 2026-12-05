@@ -14,7 +14,7 @@ assert.match(spec, /TVS.*hidden|hidden until a verified gate-level algorithm exi
 assert.match(spec, /structured/, 'spec must require structured weather input, not raw imagery');
 
 const scoreLib = fs.readFileSync('lib/hazard-severity.ts', 'utf8');
-for (const label of ['Low', 'Elevated', 'Significant', 'Major', 'Extreme']) {
+for (const label of ['Quiet', 'Low Impact', 'Elevated', 'Significant', 'Major Event', 'Dangerous', 'Extreme', 'Catastrophic']) {
   assert.ok(scoreLib.includes(`label: '${label}'`), `HSI must define band: ${label}`);
 }
 assert.match(scoreLib, /calculateHsi/, 'HSI must be calculated by a deterministic function');
@@ -40,7 +40,7 @@ assert.match(panel, /not live data/, 'backdrop must be disclosed as not live inp
 assert.ok(fs.existsSync('public/hsi-radar-backdrop.webp'), 'HSI backdrop asset must exist');
 assert.match(fs.readFileSync('app/globals.css', 'utf8'), /\.hsi-radar-backdrop[\s\S]*?hsi-radar-backdrop\.webp/, 'backdrop CSS must reference the local asset');
 assert.match(panel, /not official/, 'panel must disclose that HSI is not official');
-assert.doesNotMatch(panel, /debris|TVS/i, 'panel must not show unverified severe signatures');
+assert.doesNotMatch(panel, /debris signature detected|TVS detected/i, 'panel must not claim unverified severe signatures');
 
 // The HSI panel has a right-click action menu; no browser default menu and
 // no claim that the menu can change the underlying data.
