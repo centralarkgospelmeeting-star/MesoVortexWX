@@ -36,9 +36,10 @@ assert.ok(aboutText.includes('/hsi-radar-backdrop.webp'), 'about page must displ
 assert.ok(page.includes('data-menu-about="true"'), 'workstation menu must link to Credits & About');
 assert.ok(drawer.includes('href="/about"'), 'main menu drawer must link to Credits & About');
 
-// Verse belongs only to Credits/About; never in operational surfaces.
+// The requested Psalm verse belongs in the workstation footer, not scattered elsewhere.
 assert.ok(aboutText.includes('Psalm 135:7'), 'credits page must include the optional footer verse');
-assert.doesNotMatch(page, /Psalm\s+135:7|He sends the lightning/i, 'operational page must not show the verse');
+assert.match(page, /He sends forth the lightning with the rain and brings forth the wind from His storehouses\./, 'workstation footer must include the requested verse');
+assert.doesNotMatch(page, /Psalm\s+135:7[\s\S]*Psalm\s+135:7/, 'footer verse citation must not be duplicated');
 const components = fs.readdirSync('components').filter((f) => f.endsWith('.tsx'));
 for (const file of components) {
   const source = fs.readFileSync(path.join('components', file), 'utf8');

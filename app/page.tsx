@@ -128,6 +128,19 @@ function isCompositeProduct(value: string | null | undefined): boolean {
   return Boolean(value && COMPOSITE_PRODUCT_KEYS.has(value));
 }
 
+/**
+ * Keep the selected field only when it is actually renderable for the model.
+ * Otherwise prefer the first verified field so a model switch does not strand
+ * users on a DATA UNAVAILABLE parameter when a verified one exists.
+ */
+function modelFieldForSelection(modelId: string, currentField: string): string {
+  const model = getModelById(modelId);
+  if (!model) return currentField;
+  const current = model.fields.find((f) => f.id === currentField);
+  if (current?.status === 'READY_NOW') return currentField;
+  return model.fields.find((f) => f.status === 'READY_NOW')?.id || currentField;
+}
+
 /** Outlook day label. Outlook products may expose Days 1-3, 1-5, 1-8, or none. */
 type SpcDay = string;
 type PaneMode = 'Radar' | 'Satellite' | 'Composite' | 'Models';
@@ -1770,6 +1783,9 @@ export default function MesoVortexWorkstation() {
                   key={modeTab}
                   onClick={() => {
                     setTab(modeTab);
+                    // Workspace switches also clear mode-specific side panels so
+                    // a Satellite/Model panel cannot clutter another workspace.
+                    setOpenPanel(null);
                     // Product state is per workspace: switching tabs never
                     // rewrites another workspace's selected product.
                     setExpertMode(false);
@@ -2256,7 +2272,7 @@ export default function MesoVortexWorkstation() {
           modelField={modelField}
           modelOptions={MODEL_CATALOG.map(m => ({ id: m.id, label: m.name.split('(')[0].trim(), status: m.status }))}
           modelFieldOptions={activeModel.fields.map(f => ({ id: f.id, label: f.label, status: f.status }))}
-          onSelectModel={(id) => { setModelId(id); const m=getModelById(id); if(m && !m.fields.find(f=>f.id===modelField)) setModelField(m.fields[0]?.id||'temp'); }}
+          onSelectModel={(id) => { setModelId(id); setModelField(modelFieldForSelection(id, modelField)); }}
           onSelectModelField={(id) => setModelField(id)}
           spcDay={spcDay}
           onSelectSpcDay={(d) => setSpcDay(d as SpcDay)}
@@ -2647,7 +2663,7 @@ export default function MesoVortexWorkstation() {
               <ForecastWorkspace />
               <input value={modelSearch} onChange={(e)=>setModelSearch(e.target.value)} placeholder="Search models..." className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 outline-none placeholder:text-slate-500" />
               <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Model</div>
-                <select value={modelId} onChange={(e)=>{ setModelId(e.target.value); const m=getModelById(e.target.value); if(m && !m.fields.find(f=>f.id===modelField)) setModelField(m.fields[0]?.id||'temp'); }} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] font-semibold text-slate-200 outline-none">
+                <select value={modelId} onChange={(e)=>{ const id=e.target.value; setModelId(id); setModelField(modelFieldForSelection(id, modelField)); }} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] font-semibold text-slate-200 outline-none">
                   {MODEL_CATALOG.filter(m=>{ const q=modelSearch.toLowerCase().trim(); return !q || m.name.toLowerCase().includes(q) || m.category.toLowerCase().includes(q) || m.id.includes(q); }).map(m=> <option key={m.id} value={m.id}>{m.status==='READY_NOW'?'':'⛔ '}{m.name}</option>)}
                 </select></label>
               <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Product selection</div>
@@ -2688,7 +2704,7 @@ export default function MesoVortexWorkstation() {
               </div>
               <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Product</div>
                 <select value={activeSatSel.productId} onChange={(e)=>{ const next=normalizeSatelliteSelection({ ...activeSatSel, productId: e.target.value as SatelliteSelection['productId'] }); setSatelliteSelection(next); if(quadMode) setQuadPanes((prev)=>prev.map((p)=>p.mode==='Satellite'?{...p,satelliteSelection:next}:p)); }} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] font-semibold text-slate-200 outline-none">
-                  {['Featured','Visible/IR','Water Vapor','RGB','Channels'].map((group)=>{ const items=SATELLITE_PRODUCTS.filter((p)=>p.group===group); if(!items.length) return null; return <optgroup key={group} label={group}>{items.map((p)=> <option key={p.id} value={p.id}>{p.available ? '' : '⛔ '}{p.label}</option>)}</optgroup>; })}
+                  {['Featured','Visible/IR','Water Vapor','RGB','Channels'].map((group)=>{ const items=SATELLITE_PRODUCTS.filter((p)=>p.group===group); if(!items.length) return null; return <optgroup key={group} label={group}>{items.map((p)=> <option key={p.id} value={p.id} disabled={!p.available}>{p.available ? '' : '⛔ '}{p.label}</option>)}</optgroup>; })}
                 </select></label>
               {!activeSatDef.available && <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-300">DATA UNAVAILABLE — {activeSatDef.unavailableReason || 'No verified real tile source'}</div>}
               <div className="text-[10px] text-slate-500">{activeSatDef.description}</div>
@@ -2969,7 +2985,8 @@ export default function MesoVortexWorkstation() {
         aria-label="Workstation footer"
       >
         <p className="mx-auto max-w-4xl px-2 text-slate-500/90">
-          Weather data first. Source-scoped, verified, and non-operational.{' '}
+          He sends forth the lightning with the rain and brings forth the wind from His storehouses.{' '}
+          <span className="text-slate-500">Psalm 135:7</span>{' '}
           <a href="/about" className="text-slate-400 underline hover:text-white">Credits &amp; About</a>
         </p>
       </footer>
