@@ -267,6 +267,12 @@ export type HsiResult = {
   sourceCount: number;
   areaCount: number;
   subscores: HsiSubscores;
+  /** Explicit named category outputs required by the deterministic model. */
+  environmentScore: number | null;
+  radarScore: number | null;
+  reportScore: number | null;
+  officialScore: number | null;
+  impactScore: number | null;
   weights: Record<HsiCategory, number>;
   trend: HsiTrendDirection;
   trendDetails: HsiTrendDetails;
@@ -1454,6 +1460,11 @@ export function calculateHsi(input: HsiInput): HsiResult {
     sourceCount,
     areaCount,
     subscores,
+    environmentScore: environment.score,
+    radarScore: radar.score,
+    reportScore: reports.score,
+    officialScore: official.score,
+    impactScore: impact.score,
     weights: HSI_CATEGORY_WEIGHTS,
     trend,
     trendDetails,

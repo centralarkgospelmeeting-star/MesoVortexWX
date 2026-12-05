@@ -31,6 +31,12 @@ isolated radar signature cannot inflate into a national-scale event.
 `lib/hazard-severity.ts` exports the weights as `HSI_CATEGORY_WEIGHTS` and the
 alias `HSI_WEIGHTS`.
 
+The result object also exposes the requested named outputs:
+`environmentScore`, `radarScore`, `reportScore`, `officialScore`, and
+`impactScore`. These mirror `subscores.environment`, `subscores.radar`,
+`subscores.reports`, `subscores.official`, and `subscores.impact` so callers can
+consume either form without a second source of truth.
+
 ## Score formula
 
 ```

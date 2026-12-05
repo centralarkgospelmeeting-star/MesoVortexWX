@@ -307,6 +307,23 @@ assert.deepEqual(empty.subscores, {
   official: null,
   impact: null,
 });
+assert.deepEqual(
+  {
+    environment: empty.environmentScore,
+    radar: empty.radarScore,
+    reports: empty.reportScore,
+    official: empty.officialScore,
+    impact: empty.impactScore,
+  },
+  {
+    environment: null,
+    radar: null,
+    reports: null,
+    official: null,
+    impact: null,
+  },
+  'named category outputs must match subscores'
+);
 
 /* ------------------------------------------------------------------ */
 /* Determinism                                                         */
@@ -316,6 +333,12 @@ const deterministicA = calculateHsi(severeInput);
 const deterministicB = calculateHsi(severeInput);
 assert.equal(deterministicA.score, deterministicB.score, 'same inputs must produce the same score');
 assert.deepEqual(deterministicA.subscores, deterministicB.subscores, 'same inputs must produce the same subscores');
+assert.equal(deterministicA.environmentScore, deterministicA.subscores.environment, 'environmentScore must mirror subscore');
+assert.equal(deterministicA.radarScore, deterministicA.subscores.radar, 'radarScore must mirror subscore');
+assert.equal(deterministicA.reportScore, deterministicA.subscores.reports, 'reportScore must mirror subscore');
+assert.equal(deterministicA.officialScore, deterministicA.subscores.official, 'officialScore must mirror subscore');
+assert.equal(deterministicA.impactScore, deterministicA.subscores.impact, 'impactScore must mirror subscore');
+assert.deepEqual(deterministicA.reasons, deterministicB.reasons, 'same inputs must produce the same reasons');
 assert.deepEqual(deterministicA.reasons, deterministicB.reasons, 'same inputs must produce the same reasons');
 assert.deepEqual(deterministicA.confidenceDetail, deterministicB.confidenceDetail, 'same inputs must produce the same confidence');
 
