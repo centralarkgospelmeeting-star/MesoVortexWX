@@ -475,7 +475,7 @@ export const RADAR_CAPABILITY_MATRIX: readonly RadarProductCapability[] = [
     networks: ['NEXRAD'],
     tiltSupport: [],
     dataHonesty: { realData: true, substitute: false, synthetic: false, reason: 'Live single-radar Level II measurements. Rotation is an app-derived azimuthal-shear/couplet proxy; it is not official NROT, mesocyclone detection, or a tornado warning. Missing moments are reported as unavailable.' },
-    verification: { level: 'PARTIALLY_VERIFIED', lastCheckedAt: '2026-11-24', evidence: ['New /api/radar/storm-analysis endpoint computes per-sweep measured reflectivity statistics, adjacent-radial velocity couplets/azimuthal-shear proxy, and available RHOHV/ZDR/PHI-derived KDP summaries.', 'Live smoke tests and synthetic algorithm fixtures run in CI; scientific thresholds are documented as screening metrics, not operational warning guidance.', 'Live only; one radar and one scan snapshot. No archive tracking or multi-radar object association.'] },
+    verification: { level: 'PARTIALLY_VERIFIED', lastCheckedAt: '2026-11-24', evidence: ['New /api/radar/storm-analysis endpoint computes per-sweep measured reflectivity statistics, adjacent-radial velocity couplets/azimuthal-shear proxy, and available RHOHV/ZDR/PHI-derived KDP summaries.', 'lib/radar/rotation-detection.ts turns those measured diagnostics into deterministic explainable markers with strength, confidence, trend, disabled outputs, and no tornado probability or EF estimate.', 'scripts/test-rotation-detection.mjs verifies deterministic classification, confidence, trend, ring geometry, and failure to flag below screening thresholds.', 'Live only; one radar and one scan snapshot. No archive tracking or multi-radar object association.'] },
   },
   {
     id: 'volume_scan',

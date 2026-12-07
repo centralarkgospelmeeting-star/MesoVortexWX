@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { assessStormRotation, rotationTrendSample, type RotationDetectionResult, type RotationTrendSample } from '../../lib/radar/rotation-detection';
 
-type Props={siteId:string;siteName:string;onClose:()=>void};
+type Props={siteId:string;siteName:string;onClose:()=>void;onRotationChange?:(detection:RotationDetectionResult|null)=>void};
 type Analysis={
  site:string;siteName:string;scanTime:string;source:string;liveOnly:boolean;sweepCount:number;
  method:{rotation:string;nrot:string;velocity:string;reflectivity:string;dualPol:string};
@@ -18,20 +19,29 @@ function Stat({label,value,unit}:{label:string;value:number|string|null|undefine
 function MomentStats({title,data}:{title:string;data:{samples:number;min:number;mean:number;max:number;unit:string}|null}){
  return <div className="rounded-lg border border-slate-800 p-2"><div className="mb-2 text-[10px] font-black uppercase text-cyan-300">{title}</div>{data?<div className="grid grid-cols-4 gap-1"><Stat label="Samples" value={data.samples}/><Stat label="Min" value={data.min} unit={data.unit}/><Stat label="Mean" value={data.mean} unit={data.unit}/><Stat label="Max" value={data.max} unit={data.unit}/></div>:<div className="text-[10px] text-slate-500">Moment not present in this scan.</div>}</div>;
 }
-export function StormAnalysisPanel({siteId,siteName,onClose}:Props){
+export function StormAnalysisPanel({siteId,siteName,onClose,onRotationChange}:Props){
  const [data,setData]=useState<Analysis|null>(null);
  const [error,setError]=useState('');
  const [loading,setLoading]=useState(true);
  const [refresh,setRefresh]=useState(0);
+ const [detection,setDetection]=useState<RotationDetectionResult|null>(null);
+ const historyRef=useRef<RotationTrendSample[]>([]);
  const load=useCallback(async()=>{
   setLoading(true);setError('');
   try{const response=await fetch('/api/radar/storm-analysis?site='+encodeURIComponent(siteId),{cache:'no-store',signal:AbortSignal.timeout(90000)});
    const payload=await response.json();
    if(!response.ok)throw new Error(payload.error||'Storm analysis unavailable');
    setData(payload as Analysis);
-  }catch(e){setError(e instanceof Error?e.message:'Unable to load radar analysis');setData(null);}
+   const sample=rotationTrendSample(payload);
+   const nextDetection=assessStormRotation(payload,{history:historyRef.current});
+   setDetection(nextDetection);
+   onRotationChange?.(nextDetection);
+   if(sample&&!historyRef.current.some(entry=>entry.at===sample.at)){
+    historyRef.current=[...historyRef.current,sample].slice(-12);
+   }
+  }catch(e){setError(e instanceof Error?e.message:'Unable to load radar analysis');setData(null);setDetection(null);onRotationChange?.(null);}
   finally{setLoading(false);}
- },[siteId]);
+ },[siteId,onRotationChange]);
  useEffect(()=>{void load();},[load,refresh]);
  return <div className="pointer-events-auto absolute inset-x-3 top-16 bottom-24 z-40 mx-auto flex max-w-5xl flex-col overflow-hidden rounded-2xl border border-cyan-700/60 bg-slate-950/95 shadow-2xl backdrop-blur">
   <header className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
@@ -61,6 +71,36 @@ export function StormAnalysisPanel({siteId,siteName,onClose}:Props){
       <Stat label="Near-radar exclusion" value={8} unit="mi"/>
      </div>
      {data.nrotPeaks.length?<div className="overflow-x-auto"><table className="w-full text-left text-[10px]"><thead className="text-slate-500"><tr><th className="p-2">NROT</th><th className="p-2">Shear</th><th className="p-2">Range</th><th className="p-2">Bearing</th><th className="p-2">Elevation</th><th className="p-2">Fit</th><th className="p-2">Location</th></tr></thead><tbody>{data.nrotPeaks.map((p,i)=><tr key={i} className="border-t border-slate-800 text-slate-200"><td className={"p-2 font-bold "+(Math.abs(p.nrot)>=2.5?'text-rose-300':Math.abs(p.nrot)>=1?'text-amber-300':'text-slate-200')}>{p.nrot>0?'+':''}{p.nrot.toFixed(3)}</td><td className="p-2">{p.azimuthalShearS1.toFixed(5)} s⁻¹</td><td className="p-2">{p.rangeKm.toFixed(1)} km</td><td className="p-2">{p.bearingDegrees.toFixed(0)}°</td><td className="p-2">{p.elevationDegrees??'—'}°</td><td className="p-2">{p.fitWindow} ({p.sampleCount})</td><td className="p-2">{p.lat.toFixed(3)}, {p.lon.toFixed(3)}</td></tr>)}</tbody></table></div>:<div className="text-[10px] text-slate-500">No usable NROT-style estimates were produced from this volume.</div>}
+    </section>
+    <section className="mb-3 rounded-xl border border-slate-800 p-3" data-rotation-detection-panel="true"><h3 className="mb-2 text-xs font-black uppercase tracking-wide text-cyan-300">Rotation detection engine</h3>
+     <div className="mb-2 rounded-lg border border-amber-700/50 bg-amber-950/20 p-2 text-[10px] leading-relaxed text-amber-100">Deterministic detection only. Same measured inputs always produce the same classification, strength, confidence and trend. This section never generates tornado probability and never estimates EF scale.</div>
+     {!detection?<div className="text-[10px] text-slate-500">No deterministic rotation detection was computed.</div>:<>
+      <div className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+       <Stat label="Detections" value={detection.markers.length}/>
+       <Stat label="Strongest strength" value={detection.strongest?detection.strongest.strength:0} unit="/100"/>
+       <Stat label="Strongest class" value={detection.strongest?detection.strongest.classification:'NONE'}/>
+       <Stat label="Strongest confidence" value={detection.strongest?detection.strongest.confidence:'LOW'}/>
+       <Stat label="Trend" value={detection.trend}/>
+       <Stat label="Trend delta" value={detection.trendDelta}/>
+       <Stat label="History samples" value={detection.historySamples}/>
+       <Stat label="Mode" value="Detection only"/>
+      </div>
+      {detection.markers.length?<div className="overflow-x-auto"><table className="w-full text-left text-[10px]"><thead className="text-slate-500"><tr><th className="p-2">Class</th><th className="p-2">Strength</th><th className="p-2">Confidence</th><th className="p-2">Trend</th><th className="p-2">Range/Bearing</th><th className="p-2">ΔV</th><th className="p-2">Az shear</th><th className="p-2">Gate-to-gate</th><th className="p-2">NROT</th><th className="p-2">Why flagged</th></tr></thead><tbody>
+      {detection.markers.map((m,i)=><tr key={i} className="border-t border-slate-800 text-slate-200">
+       <td className="p-2 font-bold text-amber-300">{m.classification}</td>
+       <td className="p-2">{m.strength}/100</td>
+       <td className="p-2">{m.confidence} ({m.confidenceScore})</td>
+       <td className="p-2">{m.trend}{m.trendDelta===null?'':` (${m.trendDelta>0?'+':''}${m.trendDelta})`}</td>
+       <td className="p-2">{m.rangeKm.toFixed(1)} km · {m.bearingDegrees.toFixed(0)}°</td>
+       <td className="p-2">{m.metrics.velocityDeltaKt===null?'DATA UNAVAILABLE':`${m.metrics.velocityDeltaKt.toFixed(1)} kt`}</td>
+       <td className="p-2">{m.metrics.azimuthalShearS1===null?'DATA UNAVAILABLE':`${m.metrics.azimuthalShearS1.toFixed(5)} s⁻¹`}</td>
+       <td className="p-2">{m.metrics.gateToGateShearS1===null?'DATA UNAVAILABLE':`${m.metrics.gateToGateShearS1.toFixed(5)} s⁻¹`}</td>
+       <td className="p-2">{m.metrics.normalizedRotation===null?'DATA UNAVAILABLE':m.metrics.normalizedRotation.toFixed(3)}</td>
+       <td className="p-2 text-[9px] text-amber-200">{m.whyFlagged.join(' ')}</td>
+      </tr>)}</tbody></table></div>:<div className="text-[10px] text-slate-500">No measured rotation marker met the fixed detection thresholds.</div>}
+      <div className="mt-2 text-[10px] text-slate-400"><b>Unavailable inputs:</b> {detection.unavailableInputs.join(', ')||'None'}.</div>
+      <div className="mt-1 text-[10px] text-slate-400"><b>Method:</b> {detection.method} Storm-relative velocity is unavailable unless a verified storm-motion-corrected field supplies it; gate-to-gate shear is measured only where supplied by the upstream analysis.</div>
+     </>}
     </section>
     <section className="mb-3 rounded-xl border border-slate-800 p-3"><h3 className="mb-2 text-xs font-black uppercase tracking-wide text-cyan-300">Reflectivity characteristics by elevation</h3><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{data.sweeps.map(s=><div key={s.sweep} className="rounded-lg border border-slate-800 p-2"><div className="mb-2 text-[10px] font-bold text-slate-300">Sweep {s.sweep} · {s.elevationDegrees??'—'}° · {s.radialCount} radials</div>{s.reflectivity?<div className="grid grid-cols-2 gap-1"><Stat label="Max dBZ" value={s.reflectivity.max}/><Stat label="Mean dBZ" value={s.reflectivity.mean}/><Stat label="≥35 dBZ gates" value={s.reflectivity.gatesAtLeast35dBZ}/><Stat label="≥50 dBZ gates" value={s.reflectivity.gatesAtLeast50dBZ}/></div>:<div className="text-[10px] text-slate-500">REF missing.</div>}</div>)}</div></section>
     <section className="mb-3 rounded-xl border border-slate-800 p-3"><h3 className="mb-2 text-xs font-black uppercase tracking-wide text-cyan-300">Dual-polarization measurements</h3><div className="grid gap-2 sm:grid-cols-2">{data.sweeps.map(s=><div key={s.sweep} className="space-y-2 rounded-lg border border-slate-800 p-2"><div className="text-[10px] font-bold text-slate-300">Sweep {s.sweep} · {s.elevationDegrees??'—'}°</div><MomentStats title="Correlation coefficient (RHOHV)" data={s.dualPol.rhohv}/><MomentStats title="Differential reflectivity (ZDR)" data={s.dualPol.zdr}/><MomentStats title="Differential phase (PHI)" data={s.dualPol.differentialPhase}/><MomentStats title="Derived KDP (PHI gradient)" data={s.dualPol.kdp}/></div>)}</div></section>

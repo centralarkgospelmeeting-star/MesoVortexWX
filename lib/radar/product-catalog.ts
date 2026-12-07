@@ -91,7 +91,7 @@ export const PRODUCT_CATALOG: readonly CatalogProduct[] = [
   { key: 'hhc', capId: 'hhc', short: 'HHC', label: 'Hydrometeor Classification', domain: 'RADAR', category: 'Classification Products' },
   { key: 'gate_to_gate_shear', capId: 'gate_to_gate_shear', short: 'GATE', label: 'Gate-to-Gate Velocity Shear', domain: 'RADAR', category: 'Severe Analysis' },
   { key: 'norm_vel', capId: 'nrot', short: 'NROT', label: 'Normalized Rotation (unverified NROT)', domain: 'RADAR', category: 'Severe Analysis' },
-  { key: 'storm_analysis', capId: 'storm_analysis', short: 'NROT', label: 'NROT-Style Normalized Rotation (Live Level II)', domain: 'RADAR', category: 'Severe Analysis' },
+  { key: 'storm_analysis', capId: 'storm_analysis', short: 'ANLZ', label: 'Rotation & Storm Analysis (Live Level II)', domain: 'RADAR', category: 'Severe Analysis' },
   { key: 'volume_scan', capId: 'volume_scan', short: 'VOL', label: 'Volume Scan / Elevation Selection', domain: 'RADAR', category: 'Tilt Products' },
   { key: 'tilt_selection', capId: 'tilt_selection', short: 'TILT', label: 'Individual Tilt Selection', domain: 'RADAR', category: 'Tilt Products' },
   { key: 'cross_section', capId: 'cross_section', short: 'XSEC', label: 'Live Level II Reflectivity Cross Section', domain: 'RADAR', category: 'Analysis Products' },

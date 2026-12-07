@@ -33,6 +33,7 @@ import {
   type WeatherAlert,
 } from '../lib/alerts/model';
 import { alertTypeForEvent, isEmergencyEvent } from '../lib/alerts/categories';
+import type { RotationDetectionResult } from '../lib/radar/rotation-detection';
 import { playEmergencyReminder } from '../lib/alerts/audio';
 import { isPageVisible } from '../lib/perf/visibility';
 import { AlertDetailsPanel, buildLocationContext } from '../components/AlertDetailsPanel';
@@ -454,6 +455,12 @@ export default function MesoVortexWorkstation() {
   }, []);
   const [tilt, setTilt] = useState(initialPrefs.tilt);
   const [volumeInspectorOpen, setVolumeInspectorOpen] = useState(false);
+  const [rotationDetection, setRotationDetection] = useState<RotationDetectionResult | null>(null);
+  // Rotation markers are scan-derived diagnostics; never leave them on the map
+  // after the analysis workspace is closed or the product changes.
+  useEffect(() => {
+    if (product !== 'storm_analysis') setRotationDetection(null);
+  }, [product]);
   const [radarSite, setRadarSite] = useState(initialPrefs.radarSite);
   const [maxRefWindow, setMaxRefWindow] = useState(10);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -1388,6 +1395,7 @@ export default function MesoVortexWorkstation() {
     showWatches: mapWatches,
     showWarnings: mapWarnings,
     showMCD,
+    rotationAnalysis: rotationDetection,
     showSpotters: mapSpotters,
     showSpotterReports: mapReports,
     showStormTracks,
@@ -2173,7 +2181,7 @@ export default function MesoVortexWorkstation() {
           />
         )}
         {product === 'storm_analysis' && !quadMode && !expertMode && tab === 'Radar' && (
-          <StormAnalysisPanel siteId={currentSite.id} siteName={currentSite.name} onClose={() => setProduct('ref')} />
+          <StormAnalysisPanel siteId={currentSite.id} siteName={currentSite.name} onClose={() => { setProduct('ref'); setRotationDetection(null); }} onRotationChange={setRotationDetection} />
         )}
         {volumeInspectorOpen && !quadMode && !expertMode && tab === 'Radar' && (
           <VolumeScanInspector

@@ -26,6 +26,7 @@ import { distanceMeters, formatArea, formatDistance, polygonAreaMeters2, polylin
 import { declusterStationPlots, normalizeStationPlots, stationDetailFields, DATA_UNAVAILABLE } from '../lib/surface/station-model';
 import { drawStationModels, hitTestStationModels, type PositionedStationPlot } from '../lib/surface/draw-station-model';
 import { getCompositeSource, COMPOSITE_SOURCES } from '../lib/radar/composite-sources';
+import { assessStormRotation, rotationMarkersGeoJson, type RotationDetectionResult } from '../lib/radar/rotation-detection';
 import { DEFAULT_OUTLOOK_PRODUCT, getOutlookProduct, normalizeOutlookDay, outlookFeatureColors, outlookFeatureLabel } from '../lib/outlooks';
 import { isEmergencyEvent } from '../lib/alerts/categories';
 import type { SurfaceLayerId, StationPlot } from '../lib/surface/types';
@@ -99,6 +100,8 @@ export interface RadarMapProps {
   showWarnings?: boolean;
   compositeSource?: string;
   showMCD?: boolean;
+  /** Deterministic rotation detection result from Level II storm analysis. */
+  rotationAnalysis?: any | null;
   showSpotters?: boolean; // people/positions layer
   showSpotterReports?: boolean; // report events layer
   /** Overlay the live MRMS 30-minute rotation-track raster on single-site radar. */
@@ -171,6 +174,12 @@ const SATELLITE_OVERLAY_SOURCE_ID = 'mv-satellite-overlay-source';
 const SATELLITE_OVERLAY_LAYER_ID = 'mv-satellite-overlay-layer';
 const ROTATION_SOURCE_ID = 'mv-rotation-tracks-source';
 const ROTATION_LAYER_ID = 'mv-rotation-tracks-layer';
+const ROTATION_MARKER_SOURCE_ID = 'mv-rotation-detection-source';
+const ROTATION_MARKER_HALO_ID = 'mv-rotation-detection-halo';
+const ROTATION_MARKER_CIRCLE_ID = 'mv-rotation-detection-circle';
+const ROTATION_MARKER_RING_SOURCE_ID = 'mv-rotation-detection-ring-source';
+const ROTATION_MARKER_RING_LINE_ID = 'mv-rotation-detection-ring-line';
+const ROTATION_MARKER_RING_FILL_ID = 'mv-rotation-detection-ring-fill';
 const RASTER_SOURCE_IDS = [RADAR_SOURCE_ID, RADAR_PREVIOUS_SOURCE_ID, SATELLITE_SOURCE_ID, SATELLITE_OVERLAY_SOURCE_ID];
 const FASTSCAN_REVEAL_MS = 6000;
 const WARNINGS_SOURCE_ID = 'mv-warnings-source';
@@ -352,6 +361,7 @@ export function RadarMap({
   compositeSource = 'iem_n0q',
   showWatches = true,
   showMCD = true,
+  rotationAnalysis = null,
   showSpotters = false,
   showSpotterReports = false,
   showStormTracks = false,
@@ -552,6 +562,7 @@ export function RadarMap({
   }>({ state: 'idle', positions: 0, reports: 0 });
   const warningHandlersBoundRef = useRef(false);
   const mcdHandlersBoundRef = useRef(false);
+  const rotationMarkerHandlersBoundRef = useRef(false);
   const outlookHandlersBoundRef = useRef(false);
   const showMCDRef = useRef(showMCD);
   const stationCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1726,6 +1737,15 @@ export function RadarMap({
         setLiveOnly(false);
         setTileError(null);
         return;
+      } else if (product === 'storm_analysis') {
+        // ANLZ is a panel product: the StormAnalysisPanel owns the display and
+        // the deterministic rotation-detection overlay draws on this map. There
+        // is no raster tile route for it, so it must not be flagged unavailable.
+        if (map.getLayer(rasterLayerId)) map.removeLayer(rasterLayerId);
+        if (map.getSource(rasterSourceId)) map.removeSource(rasterSourceId);
+        setLiveOnly(false);
+        setTileError(null);
+        return;
       } else if (product === 'max_ref') {
         try {
           const res = await fetch(
@@ -2012,6 +2032,191 @@ export function RadarMap({
       if (map.getSource(ROTATION_SOURCE_ID)) map.removeSource(ROTATION_SOURCE_ID);
     }
   }, [rotationOverlayEnabled]);
+
+  /**
+   * Deterministic rotation detection overlay. This is separate from the MRMS
+   * rolling rotation-track raster: it renders measured Level II couplet and
+   * NROT-style diagnostics passed down from storm analysis, with explanation.
+   */
+  const removeRotationMarkers = useCallback((map: MapLibreMap) => {
+    [
+      ROTATION_MARKER_RING_LINE_ID,
+      ROTATION_MARKER_RING_FILL_ID,
+      ROTATION_MARKER_CIRCLE_ID,
+      ROTATION_MARKER_HALO_ID,
+    ].forEach((id) => { if (map.getLayer(id)) map.removeLayer(id); });
+    [ROTATION_MARKER_SOURCE_ID, ROTATION_MARKER_RING_SOURCE_ID].forEach((id) => {
+      if (map.getSource(id)) map.removeSource(id);
+    });
+    rotationMarkerHandlersBoundRef.current = false;
+  }, []);
+
+  const updateRotationMarkers = useCallback((map: MapLibreMap) => {
+    const detection = rotationAnalysis ? assessStormRotation(rotationAnalysis) : null;
+    if (!detection || !detection.available) {
+      removeRotationMarkers(map);
+      return;
+    }
+
+    const geojson = rotationMarkersGeoJson(detection);
+    const pointSource = map.getSource(ROTATION_MARKER_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    const ringSource = map.getSource(ROTATION_MARKER_RING_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+
+    if (pointSource && ringSource) {
+      pointSource.setData(geojson.points as any);
+      ringSource.setData(geojson.rings as any);
+    } else {
+      map.addSource(ROTATION_MARKER_SOURCE_ID, { type: 'geojson', data: geojson.points as any });
+      map.addSource(ROTATION_MARKER_RING_SOURCE_ID, { type: 'geojson', data: geojson.rings as any });
+
+      const beforeId =
+        map.getLayer(MCD_FILL_ID) ? MCD_FILL_ID :
+        map.getLayer(WARNINGS_FILL_ID) ? WARNINGS_FILL_ID :
+        undefined;
+
+      map.addLayer({
+        id: ROTATION_MARKER_RING_FILL_ID,
+        type: 'fill',
+        source: ROTATION_MARKER_RING_SOURCE_ID,
+        paint: {
+          'fill-color': [
+            'match',
+            ['get', 'classification'],
+            'INTENSE', '#7f1d1d',
+            'STRONG', '#dc2626',
+            'DEVELOPING', '#f59e0b',
+            '#eab308',
+          ],
+          'fill-opacity': 0.16,
+        },
+      }, beforeId);
+
+      map.addLayer({
+        id: ROTATION_MARKER_RING_LINE_ID,
+        type: 'line',
+        source: ROTATION_MARKER_RING_SOURCE_ID,
+        paint: {
+          'line-color': [
+            'match',
+            ['get', 'classification'],
+            'INTENSE', '#fca5a5',
+            'STRONG', '#f87171',
+            'DEVELOPING', '#fbbf24',
+            '#facc15',
+          ],
+          'line-width': 2,
+          'line-opacity': 0.95,
+        },
+      }, beforeId);
+
+      map.addLayer({
+        id: ROTATION_MARKER_HALO_ID,
+        type: 'circle',
+        source: ROTATION_MARKER_SOURCE_ID,
+        paint: {
+          'circle-radius': 16,
+          'circle-color': '#fca5a5',
+          'circle-opacity': 0.16,
+          'circle-blur': 0.85,
+        },
+      }, beforeId);
+
+      map.addLayer({
+        id: ROTATION_MARKER_CIRCLE_ID,
+        type: 'circle',
+        source: ROTATION_MARKER_SOURCE_ID,
+        paint: {
+          'circle-radius': 6,
+          'circle-color': [
+            'match',
+            ['get', 'classification'],
+            'INTENSE', '#7f1d1d',
+            'STRONG', '#dc2626',
+            'DEVELOPING', '#f59e0b',
+            '#eab308',
+          ],
+          'circle-opacity': 0.95,
+          'circle-stroke-width': 1.6,
+          'circle-stroke-color': '#fff7ed',
+        },
+      }, beforeId);
+    }
+  }, [rotationAnalysis, removeRotationMarkers]);
+
+  const openRotationPopup = useCallback((map: MapLibreMap, event: any, props: any) => {
+    const marker = (rotationAnalysis?.markers || []).find((item: any) => item.id === props?.id)
+      || (rotationAnalysis?.markers || []).find((item: any) => item.classification === props?.classification);
+    if (!marker) return;
+    const metric = (value: number | null, unit: string) => value === null || value === undefined ? 'DATA UNAVAILABLE' : `${value.toFixed(unit === 's⁻¹' ? 5 : 1)} ${unit}`;
+    new maplibregl.Popup({ closeButton: true, offset: 12, maxWidth: '320px', className: 'mv-rotation-popup' })
+      .setLngLat(event.lngLat)
+      .setHTML(
+        `<div style="font-family:system-ui;padding:10px;background:#0f172a;color:#e2e8f0;border-radius:10px;max-width:300px;border:1px solid #475569;line-height:1.45;">
+          <div style="display:inline-block;background:#dc2626;color:#fff;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:900;letter-spacing:0.04em;">${escapeHtml(marker.classification)} ROTATION</div>
+          <div style="font-size:13px;font-weight:800;margin-top:6px;">${escapeHtml(marker.analyte === 'circulation' ? 'Detected circulation' : marker.analyte)}</div>
+          <div style="font-size:11px;margin-top:6px;">
+            <div><strong>Strength:</strong> ${marker.strength}/100</div>
+            <div><strong>Confidence:</strong> ${escapeHtml(marker.confidence)} (${marker.confidenceScore})</div>
+            <div><strong>Trend:</strong> ${escapeHtml(marker.trend)}${marker.trendDelta === null ? '' : ` (${marker.trendDelta > 0 ? '+' : ''}${marker.trendDelta})`}</div>
+          </div>
+          <div style="font-size:10px;color:#cbd5e1;margin-top:6px;">
+            <div>Velocity delta: ${metric(marker.metrics.velocityDeltaKt, 'kt')}</div>
+            <div>Azimuthal shear: ${metric(marker.metrics.azimuthalShearS1, 's⁻¹')}</div>
+            <div>Gate-to-gate shear: ${metric(marker.metrics.gateToGateShearS1, 's⁻¹')}</div>
+            <div>NROT-style: ${metric(marker.metrics.normalizedRotation, 'unitless')}</div>
+            <div>Storm-relative: ${metric(marker.metrics.stormRelativeVelocityKt, 'kt')}</div>
+          </div>
+          <div style="font-size:10px;color:#fca5a5;margin-top:6px;">${escapeHtml(marker.whyFlagged.join(' '))}</div>
+          <div style="font-size:9px;color:#94a3b8;margin-top:6px;">${escapeHtml(marker.disclaimer)}</div>
+        </div>`
+      )
+      .addTo(map);
+  }, [rotationAnalysis]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    updateRotationMarkers(map);
+
+    if (map.getLayer(ROTATION_MARKER_CIRCLE_ID) && !rotationMarkerHandlersBoundRef.current) {
+      rotationMarkerHandlersBoundRef.current = true;
+      const open = (event: any) => {
+        const props = event.features?.[0]?.properties;
+        if (!props) return;
+        openRotationPopup(map, event, props);
+      };
+      [ROTATION_MARKER_HALO_ID, ROTATION_MARKER_CIRCLE_ID, ROTATION_MARKER_RING_FILL_ID, ROTATION_MARKER_RING_LINE_ID].forEach((layerId) => {
+        if (!map.getLayer(layerId)) return;
+        map.on('click', layerId, open);
+        map.on('mouseenter', layerId, () => { map.getCanvas().style.cursor = 'pointer'; });
+        map.on('mouseleave', layerId, () => { map.getCanvas().style.cursor = ''; });
+      });
+    }
+
+    return () => {
+      removeRotationMarkers(map);
+    };
+  }, [mapReady, rotationAnalysis, updateRotationMarkers, openRotationPopup, removeRotationMarkers]);
+
+  // Optional subtle pulse animation. It only changes opacity/blur; it never
+  // changes detection values and never implies increasing tornado threat.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !rotationAnalysis) return;
+    if (!map.getLayer(ROTATION_MARKER_HALO_ID)) return;
+    let phase = 0;
+    const timer = setInterval(() => {
+      if (!map.getLayer(ROTATION_MARKER_HALO_ID)) return;
+      if (!isPageVisible()) return;
+      phase = phase === 0 ? 1 : 0;
+      const opacity = phase === 0 ? 0.14 : 0.24;
+      const radius = phase === 0 ? 14 : 20;
+      map.setPaintProperty(ROTATION_MARKER_HALO_ID, 'circle-opacity', opacity);
+      map.setPaintProperty(ROTATION_MARKER_HALO_ID, 'circle-radius', radius);
+      map.setPaintProperty(ROTATION_MARKER_HALO_ID, 'circle-blur', phase === 0 ? 0.9 : 0.6);
+    }, 1100);
+    return () => clearInterval(timer);
+  }, [mapReady, rotationAnalysis]);
 
   const updateRangeRings = useCallback((map: MapLibreMap, lat: number, lon: number) => {
     const geojson = makeRangeRings(lat, lon);
