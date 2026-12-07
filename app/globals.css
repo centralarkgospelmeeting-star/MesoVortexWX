@@ -90,6 +90,25 @@ html, body {
   box-shadow: 0 0 8px #10b981;
 }
 
+/* One-shot radar scan arrival: active pill only, active weather only. */
+@keyframes ww-radar-pill-scan-arrival {
+  0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.55); }
+  45% { box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.18); }
+  100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+}
+
+.ww-radar-pill--scan-arrival {
+  animation: ww-radar-pill-scan-arrival 1.6s ease-out 1;
+  border-color: #38bdf8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ww-radar-pill--scan-arrival {
+    animation: none;
+    border-color: #38bdf8;
+  }
+}
+
 /* ── WeatherWise & WeatherFront Live Spotter Red Dot Markers ── */
 .spotter-dot-marker {
   position: relative;

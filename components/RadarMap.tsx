@@ -164,6 +164,34 @@ export interface RadarMapProps {
   [key: string]: any;
 }
 
+/** Accept either a precomputed Phase 18 result or a raw storm-analysis payload. */
+function asRotationDetection(value: any): RotationDetectionResult | null {
+  if (!value) return null;
+  if (value.detector === 'DETERMINISTIC_ROTATION_DETECTION_ONLY' && Array.isArray(value.markers)) {
+    return value as RotationDetectionResult;
+  }
+  return assessStormRotation(value);
+}
+
+/**
+ * Active weather gate for the quiet-weather scan notification. Only warnings,
+ * emergencies, or a detected circulation qualify; ordinary watches/advisories
+ * do not.
+ */
+function hasActiveWeather(alerts: any, rotationAnalysis: any): boolean {
+  const features = Array.isArray(alerts?.features) ? alerts.features : [];
+  const warningActive = features.some((feature: any) => {
+    const props = feature?.properties || {};
+    const category = String(props.category || '').toLowerCase();
+    const event = String(props.event || '');
+    return category === 'warning'
+      || /tornado|severe thunderstorm|flash flood|storm surge|hurricane|typhoon|emergency/i.test(event);
+  });
+  if (warningActive) return true;
+  const detection = asRotationDetection(rotationAnalysis);
+  return Boolean(detection?.available && detection.markers.length > 0);
+}
+
 const RADAR_SOURCE_ID = 'mv-radar-source';
 const RADAR_LAYER_ID = 'mv-radar-layer';
 const RADAR_PREVIOUS_SOURCE_ID = 'mv-radar-previous-source';
@@ -180,6 +208,9 @@ const ROTATION_MARKER_CIRCLE_ID = 'mv-rotation-detection-circle';
 const ROTATION_MARKER_RING_SOURCE_ID = 'mv-rotation-detection-ring-source';
 const ROTATION_MARKER_RING_LINE_ID = 'mv-rotation-detection-ring-line';
 const ROTATION_MARKER_RING_FILL_ID = 'mv-rotation-detection-ring-fill';
+const ROTATION_MARKER_TRACK_SOURCE_ID = 'mv-rotation-detection-track-source';
+const ROTATION_MARKER_TRACK_LAYER_ID = 'mv-rotation-detection-track-line';
+const ROTATION_MARKER_LABEL_ID = 'mv-rotation-detection-label';
 const RASTER_SOURCE_IDS = [RADAR_SOURCE_ID, RADAR_PREVIOUS_SOURCE_ID, SATELLITE_SOURCE_ID, SATELLITE_OVERLAY_SOURCE_ID];
 const FASTSCAN_REVEAL_MS = 6000;
 const WARNINGS_SOURCE_ID = 'mv-warnings-source';
@@ -418,6 +449,9 @@ export function RadarMap({
   const [scanIngesting, setScanIngesting] = useState(false);
   const [scanIngestDismissed, setScanIngestDismissed] = useState(false);
   const [fastScanStatus, setFastScanStatus] = useState<{ available: boolean; scanTime: string | null; source: string | null }>({ available: false, scanTime: null, source: null });
+  // One-shot, active-weather-only scan notification. It is intentionally not
+  // an interval/flash loop; the pill pulses once and the timestamp updates.
+  const [scanNotice, setScanNotice] = useState<{ scanTime: string; site: string; token: number } | null>(null);
   const [inspectionResult, setInspectionResult] = useState<{ lat: number; lon: number; product: string; site: string; tilt: string; time: string; value: string; note?: string } | null>(null);
   const [toolMeasurements, setToolMeasurements] = useState<MapToolMeasurement[]>([]);
   const [localToolDrawings, setLocalToolDrawings] = useState<MapToolDrawing[]>([]);
@@ -579,6 +613,7 @@ export function RadarMap({
   const showWarningsRef = useRef(showWarnings);
   const showWatchesRef = useRef(showWatches);
   const alertFeaturesRef = useRef<any>(alertFeatures);
+  const rotationAnalysisRef = useRef<any>(rotationAnalysis);
   const onSelectWarningRef = useRef(onSelectWarningFromMap);
   const onMapContextClickRef = useRef(onMapContextClick);
   const onCursorMoveRef = useRef(onCursorMove);
@@ -1665,6 +1700,7 @@ export function RadarMap({
       }
       let tileUrl = '';
       let archiveAvailable = false;
+      let verifiedScanTime = '';
       let satelliteBounds: [number, number, number, number] | undefined;
       let satelliteMaxzoom: number | undefined;
       let satelliteSourceConfig = '';
@@ -1819,6 +1855,7 @@ export function RadarMap({
             const last = frames[frames.length - 1];
             lastFrameRef.current = { time: String(last?.time || last?.label || ''), product, site: site.radarId, tilt };
           }
+          verifiedScanTime = data.scanTime ? String(data.scanTime) : '';
           setFastScanStatus({
             available: Boolean(scanKey),
             scanTime: data.scanTime ? String(data.scanTime) : null,
@@ -1849,6 +1886,15 @@ export function RadarMap({
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
             site: site.radarId,
           });
+          // Quiet weather must stay quiet: only notify when a warning,
+          // emergency, or a detected circulation is present.
+          if (hasActiveWeather(alertFeaturesRef.current, rotationAnalysisRef.current)) {
+            setScanNotice({
+              scanTime: verifiedScanTime || new Date().toISOString(),
+              site: site.radarId,
+              token: Date.now(),
+            });
+          }
         }
       }
       if (scanKey) {
@@ -2047,19 +2093,21 @@ export function RadarMap({
    */
   const removeRotationMarkers = useCallback((map: MapLibreMap) => {
     [
+      ROTATION_MARKER_LABEL_ID,
+      ROTATION_MARKER_TRACK_LAYER_ID,
       ROTATION_MARKER_RING_LINE_ID,
       ROTATION_MARKER_RING_FILL_ID,
       ROTATION_MARKER_CIRCLE_ID,
       ROTATION_MARKER_HALO_ID,
     ].forEach((id) => { if (map.getLayer(id)) map.removeLayer(id); });
-    [ROTATION_MARKER_SOURCE_ID, ROTATION_MARKER_RING_SOURCE_ID].forEach((id) => {
+    [ROTATION_MARKER_SOURCE_ID, ROTATION_MARKER_RING_SOURCE_ID, ROTATION_MARKER_TRACK_SOURCE_ID].forEach((id) => {
       if (map.getSource(id)) map.removeSource(id);
     });
     rotationMarkerHandlersBoundRef.current = false;
   }, []);
 
   const updateRotationMarkers = useCallback((map: MapLibreMap) => {
-    const detection = rotationAnalysis ? assessStormRotation(rotationAnalysis) : null;
+    const detection = asRotationDetection(rotationAnalysis);
     if (!detection || !detection.available) {
       removeRotationMarkers(map);
       return;
@@ -2068,13 +2116,16 @@ export function RadarMap({
     const geojson = rotationMarkersGeoJson(detection);
     const pointSource = map.getSource(ROTATION_MARKER_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
     const ringSource = map.getSource(ROTATION_MARKER_RING_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    const trackSource = map.getSource(ROTATION_MARKER_TRACK_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
 
-    if (pointSource && ringSource) {
+    if (pointSource && ringSource && trackSource) {
       pointSource.setData(geojson.points as any);
       ringSource.setData(geojson.rings as any);
+      trackSource.setData(geojson.tracks as any);
     } else {
       map.addSource(ROTATION_MARKER_SOURCE_ID, { type: 'geojson', data: geojson.points as any });
       map.addSource(ROTATION_MARKER_RING_SOURCE_ID, { type: 'geojson', data: geojson.rings as any });
+      map.addSource(ROTATION_MARKER_TRACK_SOURCE_ID, { type: 'geojson', data: geojson.tracks as any });
 
       const beforeId =
         map.getLayer(MCD_FILL_ID) ? MCD_FILL_ID :
@@ -2117,6 +2168,18 @@ export function RadarMap({
       }, beforeId);
 
       map.addLayer({
+        id: ROTATION_MARKER_TRACK_LAYER_ID,
+        type: 'line',
+        source: ROTATION_MARKER_TRACK_SOURCE_ID,
+        paint: {
+          'line-color': '#fca5a5',
+          'line-width': 2,
+          'line-opacity': 0.7,
+          'line-dasharray': [2, 2],
+        },
+      }, beforeId);
+
+      map.addLayer({
         id: ROTATION_MARKER_HALO_ID,
         type: 'circle',
         source: ROTATION_MARKER_SOURCE_ID,
@@ -2147,6 +2210,33 @@ export function RadarMap({
           'circle-stroke-color': '#fff7ed',
         },
       }, beforeId);
+
+      map.addLayer({
+        id: ROTATION_MARKER_LABEL_ID,
+        type: 'symbol',
+        source: ROTATION_MARKER_SOURCE_ID,
+        layout: {
+          'text-field': ['get', 'label'],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': 10,
+          'text-offset': [0, 1.3],
+          'text-anchor': 'top',
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
+        },
+        paint: {
+          'text-color': [
+            'match',
+            ['get', 'classification'],
+            'INTENSE', '#fecaca',
+            'STRONG', '#fca5a5',
+            'DEVELOPING', '#fcd34d',
+            '#fde047',
+          ],
+          'text-halo-color': '#020617',
+          'text-halo-width': 1.4,
+        },
+      }, beforeId);
     }
   }, [rotationAnalysis, removeRotationMarkers]);
 
@@ -2159,7 +2249,7 @@ export function RadarMap({
       .setLngLat(event.lngLat)
       .setHTML(
         `<div style="font-family:system-ui;padding:10px;background:#0f172a;color:#e2e8f0;border-radius:10px;max-width:300px;border:1px solid #475569;line-height:1.45;">
-          <div style="display:inline-block;background:#dc2626;color:#fff;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:900;letter-spacing:0.04em;">${escapeHtml(marker.classification)} ROTATION</div>
+          <div style="display:inline-block;background:#dc2626;color:#fff;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:900;letter-spacing:0.04em;">LEVEL ${marker.level} · ${escapeHtml(marker.classification)} ROTATION</div>
           <div style="font-size:13px;font-weight:800;margin-top:6px;">${escapeHtml(marker.analyte === 'circulation' ? 'Detected circulation' : marker.analyte)}</div>
           <div style="font-size:11px;margin-top:6px;">
             <div><strong>Strength:</strong> ${marker.strength}/100</div>
@@ -2168,9 +2258,9 @@ export function RadarMap({
           </div>
           <div style="font-size:10px;color:#cbd5e1;margin-top:6px;">
             <div>Velocity delta: ${metric(marker.metrics.velocityDeltaKt, 'kt')}</div>
+            <div>Max rotation (NROT-style): ${metric(marker.metrics.normalizedRotation, 'unitless')}</div>
             <div>Azimuthal shear: ${metric(marker.metrics.azimuthalShearS1, 's⁻¹')}</div>
             <div>Gate-to-gate shear: ${metric(marker.metrics.gateToGateShearS1, 's⁻¹')}</div>
-            <div>NROT-style: ${metric(marker.metrics.normalizedRotation, 'unitless')}</div>
             <div>Storm-relative: ${metric(marker.metrics.stormRelativeVelocityKt, 'kt')}</div>
           </div>
           <div style="font-size:10px;color:#fca5a5;margin-top:6px;">${escapeHtml(marker.whyFlagged.join(' '))}</div>
@@ -2769,6 +2859,14 @@ export function RadarMap({
   }, [alertFeatures]);
 
   useEffect(() => {
+    rotationAnalysisRef.current = rotationAnalysis;
+  }, [rotationAnalysis]);
+
+  useEffect(() => {
+    setScanNotice(null);
+  }, [radarSite]);
+
+  useEffect(() => {
     onSelectWarningRef.current = onSelectWarningFromMap;
   }, [onSelectWarningFromMap]);
 
@@ -2798,6 +2896,25 @@ export function RadarMap({
     if (showRadarPills && radarVisualsEnabled) renderTowerPills(map);
     else clearTowerPills();
   }, [showRadarPills, radarSite, mapReady, renderTowerPills, clearTowerPills, radarVisualsEnabled]);
+
+  // One-shot pulse on the active radar pill when a verified new scan arrives
+  // during active weather. No interval, no flashing loop.
+  useEffect(() => {
+    if (!scanNotice) return;
+    const container = containerRef.current;
+    const pill = container?.querySelector('.ww-radar-pill.active') as HTMLElement | null;
+    if (!pill) return;
+    pill.classList.remove('ww-radar-pill--scan-arrival');
+    void pill.offsetWidth; // restart the one-shot animation
+    pill.classList.add('ww-radar-pill--scan-arrival');
+    const timer = window.setTimeout(() => {
+      pill.classList.remove('ww-radar-pill--scan-arrival');
+    }, 1_800);
+    return () => {
+      window.clearTimeout(timer);
+      pill.classList.remove('ww-radar-pill--scan-arrival');
+    };
+  }, [scanNotice]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -3010,6 +3127,13 @@ export function RadarMap({
     return () => { map.off('click', handler); };
   }, [inspectionMode, mapReady, product, site.radarId, tilt, playbackActive]);
 
+  const scanNoticeLabel = (() => {
+    if (!scanNotice?.scanTime) return '';
+    const parsed = new Date(scanNotice.scanTime);
+    if (Number.isNaN(parsed.getTime())) return scanNotice.scanTime;
+    return `${parsed.toISOString().replace('T', ' ').slice(11, 19)} UTC`;
+  })();
+
   return (
     <div style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'hidden', cursor: (crossSectionMode || inspectionMode) ? 'crosshair' : 'default' }}>
       <div ref={containerRef} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: '#071426' }} />
@@ -3089,6 +3213,14 @@ export function RadarMap({
           {fastScanStatus.available
             ? `FASTSCAN READY · VERIFIED ${fastScanStatus.scanTime?.replace('T', ' ').replace('Z', ' UTC') || 'SCAN'}`
             : 'FASTSCAN LIVE ONLY · NO VERIFIED SCAN TIME'}
+        </div>
+      )}
+      {scanNotice && !tileError && (
+        <div
+          data-radar-scan-notice={scanNotice.site}
+          className="absolute bottom-32 left-3 z-30 rounded border border-sky-500/40 bg-[#0b1220]/90 px-2 py-1 font-mono text-[10px] text-sky-200"
+        >
+          NEW SCAN · {scanNotice.site} · {scanNoticeLabel}
         </div>
       )}
 

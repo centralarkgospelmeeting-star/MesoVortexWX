@@ -14,6 +14,21 @@ export type RotationClassification = 'WEAK' | 'DEVELOPING' | 'STRONG' | 'INTENSE
 export type RotationTrendDirection = 'RISING' | 'STEADY' | 'FALLING' | 'UNKNOWN';
 export type RotationConfidenceLevel = 'LOW' | 'MEDIUM' | 'HIGH';
 
+/** Phase 18 detection levels. Level 0 is the absence of a detected marker. */
+export type RotationLevel = 0 | 1 | 2 | 3 | 4;
+
+export const ROTATION_LEVELS: readonly {
+  level: RotationLevel;
+  classification: RotationClassification | 'NONE';
+  label: string;
+}[] = [
+  { level: 0, classification: 'NONE', label: 'No Rotation' },
+  { level: 1, classification: 'WEAK', label: 'Weak Rotation' },
+  { level: 2, classification: 'DEVELOPING', label: 'Developing Rotation' },
+  { level: 3, classification: 'STRONG', label: 'Strong Rotation' },
+  { level: 4, classification: 'INTENSE', label: 'Intense Rotation' },
+];
+
 export type RotationMetricValue = number | null;
 
 export type RotationMetrics = {
@@ -43,6 +58,8 @@ export type RotationMarker = {
   centerLat: number;
   centerLon: number;
   classification: RotationClassification;
+  /** Phase 18 classification level: 1 weak through 4 intense. */
+  level: Exclude<RotationLevel, 0>;
   strength: number;
   confidence: RotationConfidenceLevel;
   confidenceScore: number;
@@ -62,6 +79,19 @@ export type RotationTrendSample = {
   velocityDeltaKt: RotationMetricValue;
   azimuthalShearS1: RotationMetricValue;
   normalizedRotation: RotationMetricValue;
+  /** Optional position of the strongest marker, used only to draw a track. */
+  lat?: number | null;
+  lon?: number | null;
+  radiusKm?: number | null;
+  strength?: number | null;
+};
+
+/** One observed position in a rotation track. Never interpolated or predicted. */
+export type RotationTrackPoint = {
+  at: string | number;
+  lat: number;
+  lon: number;
+  strength: number;
 };
 
 export type RotationInput = RotationMetrics & {
@@ -107,6 +137,16 @@ export type RotationDetectionResult = {
   historySamples: number;
   trend: RotationTrendDirection;
   trendDelta: number | null;
+  /** Phase 18 overall level for the strongest marker (0 means no rotation detected). */
+  rotationLevel: RotationLevel;
+  /** 0-100 deterministic strength. Detection only, not a probability. */
+  rotationScore: number;
+  /** Same value as trend, exposed for future HSI integration. */
+  rotationTrend: RotationTrendDirection;
+  /** Same value as the strongest marker confidence, exposed for future HSI integration. */
+  rotationConfidence: RotationConfidenceLevel;
+  /** Observed strongest-marker positions, oldest first. Never predicted. */
+  track: RotationTrackPoint[];
   disclaimer: string;
 };
 
@@ -207,6 +247,17 @@ function classificationForStrength(strength: number): RotationClassification {
   return 'WEAK';
 }
 
+export function rotationLevelForClassification(classification: RotationClassification): Exclude<RotationLevel, 0> {
+  if (classification === 'INTENSE') return 4;
+  if (classification === 'STRONG') return 3;
+  if (classification === 'DEVELOPING') return 2;
+  return 1;
+}
+
+export function rotationLevelLabel(level: RotationLevel): string {
+  return ROTATION_LEVELS.find((entry) => entry.level === level)?.label ?? 'No Rotation';
+}
+
 function parseTime(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value !== 'string') return null;
@@ -296,7 +347,7 @@ function whyFlagged(metrics: RotationMetrics, strength: number, classification: 
   if (!flagged.length) {
     flagged.push('No screening threshold was met; this marker should not be treated as circulation.');
   }
-  flagged.push(`Deterministic strength ${strength}/100 classified as ${classification} rotation.`);
+  flagged.push(`Deterministic strength ${strength}/100 classified as Level ${rotationLevelForClassification(classification)} ${rotationLevelLabel(rotationLevelForClassification(classification))}.`);
   return flagged;
 }
 
@@ -368,6 +419,7 @@ export function detectRotation(input: RotationInput, options: RotationDetectionO
     elevationDegrees,
     radiusKm,
     classification,
+    level: rotationLevelForClassification(classification),
     strength,
     confidence: confidence.level,
     confidenceScore: confidence.score,
@@ -548,7 +600,46 @@ export function rotationTrendSample(analysis: StormAnalysisLike | null | undefin
     velocityDeltaKt: strongest.metrics.velocityDeltaKt,
     azimuthalShearS1: strongest.metrics.azimuthalShearS1,
     normalizedRotation: strongest.metrics.normalizedRotation,
+    lat: strongest.lat,
+    lon: strongest.lon,
+    radiusKm: strongest.radiusKm,
+    strength: strongest.strength,
   };
+}
+
+/**
+ * Build a track from observed history positions only. A track needs at least
+ * two real samples; no interpolation, extrapolation, or motion vector is added.
+ */
+function buildTrack(
+  strongest: RotationMarker | null,
+  history: RotationTrendSample[] | undefined
+): RotationTrackPoint[] {
+  const points: RotationTrackPoint[] = [];
+  if (Array.isArray(history)) {
+    history
+      .map((sample) => ({ sample, at: parseTime(sample?.at) }))
+      .filter((entry): entry is { sample: RotationTrendSample; at: number } => entry.at !== null)
+      .sort((a, b) => a.at - b.at)
+      .forEach(({ sample, at }) => {
+        const lat = finiteOrNull(sample.lat);
+        const lon = finiteOrNull(sample.lon);
+        if (lat === null || lon === null) return;
+        points.push({
+          at: sample.at,
+          lat,
+          lon,
+          strength: finiteOrNull(sample.strength) ?? 0,
+        });
+      });
+  }
+  if (strongest) {
+    const last = points[points.length - 1];
+    if (!last || Math.abs(last.lat - strongest.lat) > 1e-4 || Math.abs(last.lon - strongest.lon) > 1e-4) {
+      points.push({ at: 'current', lat: strongest.lat, lon: strongest.lon, strength: strongest.strength });
+    }
+  }
+  return points;
 }
 
 /** Detect and organize rotation from a storm-analysis payload. */
@@ -586,7 +677,30 @@ export function assessStormRotation(
     historySamples,
     trend,
     trendDelta,
+    rotationLevel: strongest ? rotationLevelForClassification(strongest.classification) : 0,
+    rotationScore: strongest?.strength ?? 0,
+    rotationTrend: trend,
+    rotationConfidence: strongest?.confidence ?? 'LOW',
+    track: buildTrack(strongest, options.history),
     disclaimer: ROTATION_DISCLAIMER,
+  };
+}
+
+/** Minimal shape consumed by a future HSI engine. No probability/EF fields. */
+export type RotationHsiInput = {
+  rotationScore: number;
+  rotationTrend: RotationTrendDirection;
+  rotationConfidence: RotationConfidenceLevel;
+};
+
+/** Expose rotation fields for HSI integration without changing detection. */
+export function rotationHsiFields(
+  result: RotationDetectionResult | null | undefined
+): RotationHsiInput {
+  return {
+    rotationScore: result?.rotationScore ?? 0,
+    rotationTrend: result?.rotationTrend ?? 'UNKNOWN',
+    rotationConfidence: result?.rotationConfidence ?? 'LOW',
   };
 }
 
@@ -597,6 +711,8 @@ export function rotationMarkersGeoJson(result: RotationDetectionResult | null | 
     properties: {
       id: marker.id,
       classification: marker.classification,
+      level: marker.level,
+      label: `L${marker.level} ${marker.classification} ${marker.strength}`,
       strength: marker.strength,
       confidence: marker.confidence,
       trend: marker.trend,
@@ -622,9 +738,33 @@ export function rotationMarkersGeoJson(result: RotationDetectionResult | null | 
     },
   }));
 
+  // Phase 18 names the ring fill a rotation polygon. It is the same closed
+  // geometry, exposed under both names so callers can use either label.
+  const polygons = { type: 'FeatureCollection' as const, features: ringFeatures };
+
+  const trackPoints = (result?.track ?? []).filter((point) => Number.isFinite(point.lat) && Number.isFinite(point.lon));
+  const tracks = {
+    type: 'FeatureCollection' as const,
+    features: trackPoints.length >= 2
+      ? [{
+          type: 'Feature' as const,
+          properties: {
+            levels: (result?.markers ?? []).map((marker) => marker.level),
+            strongestLevel: result?.rotationLevel ?? 0,
+          },
+          geometry: {
+            type: 'LineString' as const,
+            coordinates: trackPoints.map((point) => [point.lon, point.lat]),
+          },
+        }]
+      : [],
+  };
+
   return {
     points: { type: 'FeatureCollection' as const, features: pointFeatures },
     rings: { type: 'FeatureCollection' as const, features: ringFeatures },
+    polygons,
+    tracks,
   };
 }
 

@@ -101,6 +101,14 @@ export type RadarIntensityInput = {
   /** Verified hail signature. Null/undefined means not assessed. */
   hailSignature?: boolean | null;
   maxEchoTopKft?: number | null;
+  /**
+   * Phase 18 rotation detection fields, reserved for future HSI scoring.
+   * rotationScore is a deterministic 0-100 detection strength, never a
+   * tornado or EF probability.
+   */
+  rotationScore?: number | null;
+  rotationTrend?: HsiTrendDirection | null;
+  rotationConfidence?: HsiConfidence | null;
 };
 
 export type LightningIntensityInput = {
@@ -1484,6 +1492,7 @@ export function stormAnalysisToRadarInput(payload: any): RadarIntensityInput {
   const reflectivity = sweeps.map((sweep: any) => sweep?.reflectivity).filter(Boolean);
   const couplets = Array.isArray(payload?.rotationCouplets) ? payload.rotationCouplets : [];
   const nrotPeaks = Array.isArray(payload?.nrotPeaks) ? payload.nrotPeaks : [];
+  const rotation = payload?.rotationDetection;
   return {
     available: sweeps.length > 0,
     scanTime: typeof payload?.scanTime === 'string' ? payload.scanTime : null,
@@ -1496,6 +1505,9 @@ export function stormAnalysisToRadarInput(payload: any): RadarIntensityInput {
       return value === null ? null : Math.abs(value);
     })),
     minRhohv: minValues(sweeps.map((sweep: any) => finite(sweep?.dualPol?.rhohv?.min))),
+    rotationScore: finite(rotation?.rotationScore),
+    rotationTrend: typeof rotation?.rotationTrend === 'string' ? rotation.rotationTrend : null,
+    rotationConfidence: typeof rotation?.rotationConfidence === 'string' ? rotation.rotationConfidence : null,
   };
 }
 

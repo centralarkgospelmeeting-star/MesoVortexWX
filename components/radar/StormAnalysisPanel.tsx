@@ -77,17 +77,20 @@ export function StormAnalysisPanel({siteId,siteName,onClose,onRotationChange}:Pr
      {!detection?<div className="text-[10px] text-slate-500">No deterministic rotation detection was computed.</div>:<>
       <div className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
        <Stat label="Detections" value={detection.markers.length}/>
+       <Stat label="Level" value={`L${detection.rotationLevel}`}/>
        <Stat label="Strongest strength" value={detection.strongest?detection.strongest.strength:0} unit="/100"/>
        <Stat label="Strongest class" value={detection.strongest?detection.strongest.classification:'NONE'}/>
        <Stat label="Strongest confidence" value={detection.strongest?detection.strongest.confidence:'LOW'}/>
        <Stat label="Trend" value={detection.trend}/>
        <Stat label="Trend delta" value={detection.trendDelta}/>
+       <Stat label="Track points" value={detection.track.length}/>
        <Stat label="History samples" value={detection.historySamples}/>
        <Stat label="Mode" value="Detection only"/>
       </div>
-      {detection.markers.length?<div className="overflow-x-auto"><table className="w-full text-left text-[10px]"><thead className="text-slate-500"><tr><th className="p-2">Class</th><th className="p-2">Strength</th><th className="p-2">Confidence</th><th className="p-2">Trend</th><th className="p-2">Range/Bearing</th><th className="p-2">ΔV</th><th className="p-2">Az shear</th><th className="p-2">Gate-to-gate</th><th className="p-2">NROT</th><th className="p-2">Why flagged</th></tr></thead><tbody>
+      {detection.markers.length?<div className="overflow-x-auto"><table className="w-full text-left text-[10px]"><thead className="text-slate-500"><tr><th className="p-2">Level</th><th className="p-2">Class</th><th className="p-2">Strength</th><th className="p-2">Confidence</th><th className="p-2">Trend</th><th className="p-2">Range/Bearing</th><th className="p-2">ΔV</th><th className="p-2">Az shear</th><th className="p-2">Gate-to-gate</th><th className="p-2">Max rotation</th><th className="p-2">Why flagged</th></tr></thead><tbody>
       {detection.markers.map((m,i)=><tr key={i} className="border-t border-slate-800 text-slate-200">
-       <td className="p-2 font-bold text-amber-300">{m.classification}</td>
+       <td className="p-2 font-bold text-cyan-300">L{m.level}</td>
+      <td className="p-2 font-bold text-amber-300">{m.classification}</td>
        <td className="p-2">{m.strength}/100</td>
        <td className="p-2">{m.confidence} ({m.confidenceScore})</td>
        <td className="p-2">{m.trend}{m.trendDelta===null?'':` (${m.trendDelta>0?'+':''}${m.trendDelta})`}</td>
@@ -98,7 +101,8 @@ export function StormAnalysisPanel({siteId,siteName,onClose,onRotationChange}:Pr
        <td className="p-2">{m.metrics.normalizedRotation===null?'DATA UNAVAILABLE':m.metrics.normalizedRotation.toFixed(3)}</td>
        <td className="p-2 text-[9px] text-amber-200">{m.whyFlagged.join(' ')}</td>
       </tr>)}</tbody></table></div>:<div className="text-[10px] text-slate-500">No measured rotation marker met the fixed detection thresholds.</div>}
-      <div className="mt-2 text-[10px] text-slate-400"><b>Unavailable inputs:</b> {detection.unavailableInputs.join(', ')||'None'}.</div>
+      <div className="mt-2 text-[10px] text-slate-400"><b>HSI exposure:</b> rotationScore {detection.rotationScore} · rotationTrend {detection.rotationTrend} · rotationConfidence {detection.rotationConfidence}. Reserved for a future HSI engine; never a tornado or EF probability.</div>
+      <div className="mt-1 text-[10px] text-slate-400"><b>Unavailable inputs:</b> {detection.unavailableInputs.join(', ')||'None'}.</div>
       <div className="mt-1 text-[10px] text-slate-400"><b>Method:</b> {detection.method} Storm-relative velocity is unavailable unless a verified storm-motion-corrected field supplies it; gate-to-gate shear is measured only where supplied by the upstream analysis.</div>
      </>}
     </section>
