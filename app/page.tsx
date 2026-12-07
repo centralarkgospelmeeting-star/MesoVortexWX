@@ -42,6 +42,7 @@ import { ProductInfoBanner } from '../components/ProductInfoBanner';
 import { ReportDetailPopup, type ReportDetail } from '../components/reports/ReportDetailPopup';
 import { AtmosphericAnalysisPanel } from '../components/sounding/AtmosphericAnalysisPanel';
 import { HsiPanel } from '../components/hsi/HsiPanel';
+import { HsiDashboard } from '../components/hsi/HsiDashboard';
 import {
   DEFAULT_OVERLAY_PROFILES,
   DEFAULT_WORKSPACE_PANELS,
@@ -733,6 +734,9 @@ export default function MesoVortexWorkstation() {
   }, [notificationPreview, alertSettings.notificationDurationMs, alertSettings.notificationAutoMinimize]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hsiOpen, setHsiOpen] = useState(false);
+  // Phase 20: the full-screen explainability dashboard. It is a separate
+  // surface from the compact HSI rail panel, and either may be open alone.
+  const [hsiDashboardOpen, setHsiDashboardOpen] = useState(false);
   const [overlayProfiles, setOverlayProfiles] = useState(() => {
     if (typeof window === 'undefined') return DEFAULT_OVERLAY_PROFILES;
     try {
@@ -844,6 +848,16 @@ export default function MesoVortexWorkstation() {
   useEffect(() => {
     if (hsiOpen) setRadarDrawerOpen(false);
   }, [hsiOpen]);
+
+  // Opening either HSI surface closes the radar product drawer; the dashboard
+  // keeps the compact rail panel hidden so the explanation reads unobstructed.
+  useEffect(() => {
+    if (hsiDashboardOpen) {
+      setRadarDrawerOpen(false);
+      setHsiOpen(false);
+      setMenuOpen(false);
+    }
+  }, [hsiDashboardOpen]);
 
   // A warning card belongs to the workspace that opened it.
   useEffect(() => {
@@ -2101,6 +2115,17 @@ export default function MesoVortexWorkstation() {
             onClearDraw={() => setToolDrawings((prev) => prev.filter((d) => d.kind !== 'polygon'))}
           />
         )}
+        {/* Phase 20: full-screen HSI explainability dashboard (entry point: HSI). */}
+        {!quadMode && !expertMode && (
+          <HsiDashboard
+            open={hsiDashboardOpen}
+            onClose={() => setHsiDashboardOpen(false)}
+            site={{ id: currentSite.id, name: currentSite.name, lat: currentSite.lat, lon: currentSite.lon }}
+            alerts={styledAlerts}
+            alertsAvailable={!alertsLoading && !alertError}
+            customPolygon={toolDrawings.filter((d) => d.kind === 'polygon').slice(-1)[0]?.points ?? null}
+          />
+        )}
         <MesoAIPanel
           open={mesoaiOpen && workspacePanels[overlayMode].mesoai}
           onClose={() => setMesoaiOpen(false)}
@@ -2497,6 +2522,15 @@ export default function MesoVortexWorkstation() {
                 className="w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-white"
               >
                 {hsiOpen ? 'Hide' : 'Show'} Hazard Severity Index (HSI)
+              </button>
+              <button
+                key="HsiDashboard"
+                type="button"
+                data-menu-hsi-dashboard="true"
+                onClick={() => { setHsiDashboardOpen((v) => !v); setMenuOpen(false); }}
+                className="w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-cyan-300 transition hover:bg-slate-800 hover:text-white"
+              >
+                {hsiDashboardOpen ? 'Hide HSI Dashboard' : 'HSI'}
               </button>
               <button
                 key="ForecasterToolbox"
