@@ -1741,6 +1741,13 @@ export function RadarMap({
         // ANLZ is a panel product: the StormAnalysisPanel owns the display and
         // the deterministic rotation-detection overlay draws on this map. There
         // is no raster tile route for it, so it must not be flagged unavailable.
+        // Ignore tile errors from a previous product still in flight.
+        activeRasterSourceIdRef.current = '';
+        rasterTileErrorsRef.current.clear();
+        if (tileErrorTimerRef.current) {
+          clearTimeout(tileErrorTimerRef.current);
+          tileErrorTimerRef.current = null;
+        }
         if (map.getLayer(rasterLayerId)) map.removeLayer(rasterLayerId);
         if (map.getSource(rasterSourceId)) map.removeSource(rasterSourceId);
         setLiveOnly(false);
