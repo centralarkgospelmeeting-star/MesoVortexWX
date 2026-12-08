@@ -46,11 +46,33 @@ for (const id of ['storm_analysis', 'cross_section']) {
 assert.match(radarBlock, /key: 'storm_analysis'[^\n]*category: 'Severe Analysis'/, 'live NROT-style analysis must be grouped with severe analysis');
 assert.match(radarBlock, /key: 'cross_section'[^\n]*category: 'Analysis Products'/, 'live cross section must be grouped as an analysis product');
 
-// Requested super-resolution products are discoverable but explicitly unavailable.
+// Phase 18A: super-resolution products are now verified. Level II is the
+// super-resolution feed, so the matrix may claim them WORKING only while the
+// Level II gate renderer and the tile route actually decode and serve real
+// gates. Anything less keeps the old guard alive.
 for (const id of ['super_res_ref', 'super_res_vel']) {
-  assert.match(matrix, new RegExp(`id: '${id}'[\\s\\S]*?availability: 'UNAVAILABLE'`), `${id} must not be claimed as available`);
-  assert.match(matrix, new RegExp(`id: '${id}'[\\s\\S]*?superResolutionSupport: 'UNKNOWN'`), `${id} must keep super-resolution support UNKNOWN`);
+  assert.match(matrix, new RegExp(`id: '${id}'[\\s\\S]*?availability: 'WORKING'`), `${id} must be claimed WORKING only once Level II decoding exists (Phase 18A)`);
+  assert.match(matrix, new RegExp(`id: '${id}'[\\s\\S]*?superResolutionSupport: 'YES'`), `${id} must record verified super-resolution support`);
+  assert.match(matrix, new RegExp(`id: '${id}'[\\s\\S]*?NOAA_NEXRAD_LEVEL2`), `${id} must cite the Level II source`);
+  assert.match(matrix, new RegExp(`id: '${id}'[\\s\\S]*?realData: true`), `${id} must report real data`);
 }
+const polarRenderer = fs.readFileSync('lib/radar/level2-polar.ts', 'utf8');
+for (const moment of ['sr_ref', 'sr_vel']) {
+  assert.ok(polarRenderer.includes(`product === '${moment}'`), `the Level II renderer must decode ${moment}`);
+}
+const level2Route = fs.readFileSync('app/api/radar/level2-tile/route.ts', 'utf8');
+for (const moment of ['sr_ref', 'sr_vel', 'phi']) {
+  assert.ok(level2Route.includes(`'${moment}'`), `the Level II tile route must serve ${moment}`);
+}
+// Phase 18A preferred defaults: Level II super-resolution products, never legacy.
+for (const id of ['super_res_ref', 'super_res_vel']) {
+  assert.doesNotMatch(radarBlock, new RegExp(`key: '${id}'[^\\n]*category: 'Unverified / Not Claimed'`), `${id} is verified and must not be filed as unverified`);
+}
+const framesRoute = fs.readFileSync('app/api/nexrad/frames/route.ts', 'utf8');
+assert.match(framesRoute, /'sr_ref'/, 'the map tile path must resolve super-resolution reflectivity to its Level II moment');
+assert.match(framesRoute, /'sr_vel'/, 'the map tile path must resolve super-resolution velocity to its Level II moment');
+// A requested product with no verified source must stay unavailable.
+assert.match(matrix, /id: 'storm_total_qpe'[\s\S]*?availability: 'UNAVAILABLE'/, 'storm total accumulation has no verified source');
 
 // Both product surfaces consume the shared catalog; neither duplicates categories locally.
 for (const [file, source] of [['WeatherWiseRadarCard', card], ['FloatingProductPanel', panel]]) {

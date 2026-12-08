@@ -98,7 +98,7 @@ function decodePngSamples(buf: Buffer): { w: number; h: number; samples: Uint32A
 export const MRMS_GRID_PRODUCTS = [
   'MergedRhoHV', 'MergedZdr', 'MergedAzShear_0-2kmAGL', 'RotationTrack30min',
   'EchoTop_18', 'VIL', 'VIL_Density', 'MESH', 'SHI',
-  'MultiSensor_QPE_01H_Pass1', 'PrecipRate',
+  'MultiSensor_QPE_01H_Pass1', 'MultiSensor_QPE_03H_Pass1', 'PrecipRate',
   'PrecipFlag',
 ] as const;
 export type MrmsGridProduct = typeof MRMS_GRID_PRODUCTS[number];

@@ -37,6 +37,8 @@ import type { RotationDetectionResult } from '../lib/radar/rotation-detection';
 import { playEmergencyReminder } from '../lib/alerts/audio';
 import { isPageVisible } from '../lib/perf/visibility';
 import { AlertDetailsPanel, buildLocationContext } from '../components/AlertDetailsPanel';
+import { alertFocusTarget } from '../lib/map-tools/geo';
+import { nearestRadarSite } from '../lib/radar-utils';
 import { getCompositeSource, COMPOSITE_SOURCES } from '../lib/radar/composite-sources';
 import { ProductInfoBanner } from '../components/ProductInfoBanner';
 import { ReportDetailPopup, type ReportDetail } from '../components/reports/ReportDetailPopup';
@@ -105,7 +107,9 @@ type RadarProduct =
   | 'storm_analysis'
   | 'tilt_selection'
   | 'super_res_ref'
-  | 'super_res_vel';
+  | 'super_res_vel'
+  | 'phi'
+  | 'qpe_3h';
 
 /**
  * Composite products come from national mosaics and must never be written to
@@ -122,6 +126,7 @@ const COMPOSITE_PRODUCT_KEYS = new Set<string>([
   'vil',
   'vil_density',
   'qpe',
+  'qpe_3h',
   'precip_rate',
   'rain_mix_snow',
 ]);
@@ -259,6 +264,8 @@ type UserPrefs = {
   compositeProduct: RadarProduct;
   tilt: string;
   radarSite: string;
+  /** Phase 18A: follow the nearest radar automatically while the map moves. */
+  autoRadar: boolean;
   colorTable: string;
   showRadarPills: boolean;
   showLightning: boolean;
@@ -298,11 +305,15 @@ const DEFAULT_PREFS: UserPrefs = {
   playbackSpeed: 1,
   playbackDirection: 'forward',
   loopPauseMs: 500,
-  favorites: ['ref', 'vel', 'srvel', 'cc'],
-  product: 'ref',
+  // Phase 18A: Level II is the super-resolution feed, so super-resolution
+  // products are the preferred defaults and legacy base products are not
+  // prioritized in the favorites strip.
+  favorites: ['super_res_ref', 'super_res_vel', 'srvel', 'cc'],
+  product: 'super_res_ref',
   compositeProduct: 'comp_ref',
   tilt: '0.5',
   radarSite: 'KLZK',
+  autoRadar: false,
   colorTable: 'nws',
   showRadarPills: true,
   showLightning: true,
@@ -361,6 +372,7 @@ function loadUserPrefs(): UserPrefs {
       compositeProduct: typeof p.compositeProduct === 'string' && isCompositeProduct(p.compositeProduct) ? (p.compositeProduct as RadarProduct) : DEFAULT_PREFS.compositeProduct,
       tilt: typeof p.tilt === 'string' && /^\d+(?:\.\d+)?$/.test(p.tilt) ? p.tilt : DEFAULT_PREFS.tilt,
       radarSite: typeof p.radarSite === 'string' ? p.radarSite : DEFAULT_PREFS.radarSite,
+      autoRadar: typeof p.autoRadar === 'boolean' ? p.autoRadar : DEFAULT_PREFS.autoRadar,
       colorTable: typeof p.colorTable === 'string' ? p.colorTable : DEFAULT_PREFS.colorTable,
       alertsOpen: typeof p.alertsOpen === 'boolean' ? p.alertsOpen : DEFAULT_PREFS.alertsOpen,
       alertSidebarState: p.alertSidebarState === 'open' ? 'open' : 'closed',
@@ -463,6 +475,13 @@ export default function MesoVortexWorkstation() {
     if (product !== 'storm_analysis') setRotationDetection(null);
   }, [product]);
   const [radarSite, setRadarSite] = useState(initialPrefs.radarSite);
+  const [autoRadar, setAutoRadar] = useState(initialPrefs.autoRadar);
+  // Refs keep the camera-callback handler stable without re-binding the map
+  // every time the site or the setting changes.
+  const autoRadarRef = useRef(autoRadar);
+  const radarSiteRef = useRef(radarSite);
+  useEffect(() => { autoRadarRef.current = autoRadar; }, [autoRadar]);
+  useEffect(() => { radarSiteRef.current = radarSite; }, [radarSite]);
   const [maxRefWindow, setMaxRefWindow] = useState(10);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2>(initialPrefs.playbackSpeed);
@@ -694,6 +713,7 @@ export default function MesoVortexWorkstation() {
         compositeProduct,
         tilt,
         radarSite,
+        autoRadar,
         colorTable,
         showRadarPills,
         showLightning,
@@ -724,7 +744,7 @@ export default function MesoVortexWorkstation() {
       };
       localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
     } catch {}
-  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen, tab, openPanel, broadcastMode, presenterMode, observationMode, observationSubMode, modelId, modelRun, modelForecastHour, modelField]);
+  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen, tab, openPanel, broadcastMode, presenterMode, observationMode, observationSubMode, modelId, modelRun, modelForecastHour, modelField, autoRadar]);
   const [alertSettings, setAlertSettings] = useState<AlertSettings>(DEFAULT_ALERT_SETTINGS);
 
   useEffect(() => {
@@ -932,6 +952,11 @@ export default function MesoVortexWorkstation() {
 
   const currentSite =
     RADAR_SITES.find((s) => s.id === radarSite) || RADAR_SITES[0];
+  // Phase 18A: preview of what auto selection would pick for the current view.
+  const nearestAutoSite = useMemo(
+    () => (autoRadar ? nearestRadarSite(mapCenter.lat, mapCenter.lon)?.site ?? null : null),
+    [autoRadar, mapCenter.lat, mapCenter.lon]
+  );
 
   // Each workspace owns its product. Radar can never inherit a composite
   // mosaic, and Composite never rewrites the single-site radar selection.
@@ -1132,6 +1157,25 @@ export default function MesoVortexWorkstation() {
   const mapAlertFeatures = useMemo(() => alertsToFeatureCollection(visibleMapAlerts), [visibleMapAlerts]);
 
   const selectedAlert = useMemo(() => styledAlerts.find((a) => a.id === selectedAlertId) || null, [styledAlerts, selectedAlertId]);
+
+  /**
+   * Phase 18A alert navigation. One helper so every alert entry point
+   * (list, banner, details card, map polygon) performs the same four steps:
+   *   1. center the map on the alert,
+   *   2. zoom to the alert polygon,
+   *   3. select the warning,
+   *   4. open the warning details.
+   * An alert without usable geometry still selects and opens its details; the
+   * camera simply stays where the operator put it.
+   */
+  const openAlertOnMap = useCallback((alertId: string) => {
+    const alert = styledAlerts.find((a) => a.id === alertId) || null;
+    setLocationContext(null);
+    setSelectedAlertId(alertId);
+    setAlertsOpen(true);
+    const target = alert ? alertFocusTarget(alert) : null;
+    if (target) setFocusTarget({ lat: target.center[1], lon: target.center[0], zoom: target.zoom, ts: target.ts });
+  }, [styledAlerts]);
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
@@ -1406,6 +1450,14 @@ export default function MesoVortexWorkstation() {
         ? prev
         : next
     )),
+    // Phase 18A: optional auto radar selection. When enabled, panning the map
+    // moves the selected radar to the one nearest the viewport center.
+    onAutoRadarSelection: (lat: number, lon: number) => {
+      if (!autoRadarRef.current) return;
+      const nearest = nearestRadarSite(lat, lon);
+      if (!nearest || nearest.site.id === radarSiteRef.current) return;
+      setRadarSite(nearest.site.id);
+    },
     showWatches: mapWatches,
     showWarnings: mapWarnings,
     showMCD,
@@ -1432,14 +1484,20 @@ export default function MesoVortexWorkstation() {
     alertOutlineThickness: alertSettings.outlineThickness,
     emergencyEffects: alertSettings.emergencyEffects,
     onSelectWarningFromMap: (w: any, lat?: number, lon?: number) => {
-      // WeatherWise-style: clicking inside a warning opens the small
-      // location summary first, not the full warning.
+      // Phase 18A: clicking a warning polygon performs the full navigation
+      // sequence — center, zoom to the polygon, select, and open the warning
+      // details. The clicked point is kept as location context so the detail
+      // panel can still answer "what matters here" for the exact position.
+      const id = String(w?.id || '');
+      if (id && styledAlerts.some((a) => a.id === id)) {
+        openAlertOnMap(id);
+        return;
+      }
+      // The polygon was not resolvable to a feed alert (e.g. a stale feature):
+      // keep the location summary instead of a dead selection.
       if (Number.isFinite(lat) && Number.isFinite(lon)) {
         setSelectedAlertId(null);
         setLocationContext({ lat: lat as number, lon: lon as number, ts: Date.now() });
-      } else {
-        const id = String(w?.id || '');
-        if (id) { setLocationContext(null); setSelectedAlertId(id); setAlertsOpen(true); }
       }
     },
     onMapContextClick: (lat: number, lon: number) => {
@@ -2068,7 +2126,7 @@ export default function MesoVortexWorkstation() {
               loading={alertsLoading}
               onRefresh={refreshAlerts}
               onClose={() => { if (!alertSettings.sidebarPinned) setAlertsOpen(false); }}
-              onSelectAlert={(a) => { setLocationContext(null); setSelectedAlertId(a.id); setAlertsOpen(true); }}
+              onSelectAlert={(a) => openAlertOnMap(a.id)}
               selectedAlertId={selectedAlertId}
               anchorTop={alertsAnchorTop}
             />
@@ -2327,7 +2385,7 @@ export default function MesoVortexWorkstation() {
           <div className="flex items-start gap-3">
             <button
               type="button"
-              onClick={() => { setLocationContext(null); setSelectedAlertId(styledBanner.id); setAlertsOpen(true); }}
+              onClick={() => openAlertOnMap(styledBanner.id)}
               className="min-w-0 flex-1 text-left"
             >
               <div className="flex items-center gap-2">
@@ -2382,7 +2440,7 @@ export default function MesoVortexWorkstation() {
           alert={selectedAlert}
           context={alertLocationContext}
           onClose={() => { setSelectedAlertId(null); setLocationContext(null); setAlertPanelPinned(false); }}
-          onSelectAlert={(a) => { setSelectedAlertId(a.id); setAlertsOpen(true); }}
+          onSelectAlert={(a) => openAlertOnMap(a.id)}
           pinned={alertPanelPinned}
           onTogglePin={() => setAlertPanelPinned((v) => !v)}
           onSelectReport={(report) => setSelectedReport(report)}
@@ -2867,6 +2925,14 @@ export default function MesoVortexWorkstation() {
                 <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showRadarPills} onChange={(e)=>{ setShowRadarPills(e.target.checked); setShowRadarSites(e.target.checked); }} />Secondary Towers / Radar Pills</label>
                 <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showRangeRings} onChange={(e)=>setShowRangeRings(e.target.checked)} />Range rings</label>
                 <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showCounties} onChange={(e)=>setShowCounties(e.target.checked)} />County boundaries</label>
+                <label className="flex items-center gap-2 font-bold cursor-pointer" title="Automatically select the radar nearest the map center while you pan">
+                  <input type="checkbox" checked={autoRadar} onChange={(e)=>setAutoRadar(e.target.checked)} data-settings-auto-radar="true" />Auto radar selection
+                </label>
+                <div className="text-[10px] text-slate-500">
+                  {autoRadar
+                    ? `Auto: nearest radar to the map center${nearestAutoSite ? ` (${nearestAutoSite.name})` : ''}.`
+                    : 'Auto: off — the selected radar site stays put unless you pick a tower pill or a search result.'}
+                </div>
               </div>
 
               <div id="settings-section-observations" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-1">

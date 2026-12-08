@@ -125,6 +125,24 @@ export async function GET(request: Request) {
     productCode = cap.id === 'cc' ? 'RHO' : cap.id === 'zdr' ? 'ZDR' : 'KDP (derived from PHI)';
     provider = 'NOAA NEXRAD Level II (single radar)';
     latestTileUrl = `/api/radar/level2-tile?site=${encodeURIComponent(site.id)}&product=${cap.id}&tilt=${encodeURIComponent(tilt)}&z={z}&x={x}&y={y}`;
+  } else if (cap.id === 'super_res_ref' || cap.id === 'super_res_vel' || cap.id === 'phi') {
+    // Phase 18A: raw Level II moments. Level II is the super-resolution feed,
+    // so these supersede the legacy Level III rasters as the preferred default.
+    if (!cap.tiltSupport.includes(tilt)) {
+      return unavailable(`DATA UNAVAILABLE - Elevation ${tilt}° is not supported for ${cap.name}.`, {
+        productKey,
+        capabilityId: cap.id,
+        tilt,
+      });
+    }
+    productCode = cap.id === 'super_res_ref' ? 'REFH (Level II reflectivity)'
+      : cap.id === 'super_res_vel' ? 'VEL (Level II radial velocity)'
+        : 'PS (Level II differential phase)';
+    provider = 'NOAA NEXRAD Level II (single radar)';
+    const level2Moment = cap.id === 'super_res_ref' ? 'sr_ref'
+      : cap.id === 'super_res_vel' ? 'sr_vel'
+        : 'phi';
+    latestTileUrl = `/api/radar/level2-tile?site=${encodeURIComponent(site.id)}&product=${level2Moment}&tilt=${encodeURIComponent(tilt)}&z={z}&x={x}&y={y}`;
   } else if (cap.id === 'sw') {
     if (!cap.tiltSupport.includes(tilt)) {
       return unavailable(`DATA UNAVAILABLE - Elevation ${tilt}° is not supported for ${cap.name}.`, { productKey, capabilityId: cap.id, tilt });

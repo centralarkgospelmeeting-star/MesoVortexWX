@@ -18,10 +18,15 @@ assert.doesNotMatch(page, /profileAllowsTone/, 'sound-profile policy must not be
 
 // Alert selection clears stale geographic context, and map context clears the
 // previously selected alert.
-assert.ok((page.match(/setLocationContext\(null\)/g) || []).length >= 4, 'all alert-selection paths must clear locationContext');
-assert.match(page, /if \(id\) \{ setLocationContext\(null\); setSelectedAlertId\(id\); setAlertsOpen\(true\); \}/, 'deep-link selection must clear locationContext');
-assert.match(page, /onSelectAlert=\{\(a\) => \{ setLocationContext\(null\); setSelectedAlertId\(a\.id\); setAlertsOpen\(true\); \}\}/, 'alert-list selection must clear locationContext');
-assert.match(page, /onClick=\{\(\) => \{ setLocationContext\(null\); setSelectedAlertId\(styledBanner\.id\); setAlertsOpen\(true\); \}\}/, 'banner selection must clear locationContext');
+// Phase 18A: every alert-selection path goes through one navigation helper,
+// so the invariant is asserted on the helper body plus its call sites instead
+// of on a duplicated inline sequence.
+assert.ok((page.match(/setLocationContext\(null\)/g) || []).length >= 2, 'alert selection must clear locationContext');
+assert.match(page, /const openAlertOnMap = useCallback/, 'alert selection must go through one navigation helper');
+assert.match(page, /setLocationContext\(null\);\s*\n\s*setSelectedAlertId\(alertId\);\s*\n\s*setAlertsOpen\(true\);/, 'the helper must clear locationContext, select the alert and open the list');
+assert.match(page, /onSelectAlert=\{\(a\) => openAlertOnMap\(a\.id\)\}/, 'alert-list selection must navigate through the helper');
+assert.match(page, /onClick=\{\(\) => openAlertOnMap\(styledBanner\.id\)\}/, 'banner selection must navigate through the helper');
+assert.match(page, /onSelectWarningFromMap:[\s\S]*?openAlertOnMap\(id\)/, 'map warning clicks must select and open the alert');
 assert.match(page, /onMapContextClick:[\s\S]*?setSelectedAlertId\(null\)/, 'map context clicks must clear selectedAlertId');
 
 // A single dispatcher owns new-alert audio, test tones, custom sounds and the
@@ -69,7 +74,8 @@ const alertApi = fs.readFileSync('app/api/alerts/route.ts', 'utf8');
 assert.match(alertApi, /resolveZonePlaces/, 'Places Affected must resolve real NWS zones');
 assert.match(alertApi, /feature\.properties = \{ \.\.\.\(feature\.properties \|\| \{\}\), places \}/, 'zone names must be attached to alert features');
 assert.match(fs.readFileSync('lib/alerts/model.ts', 'utf8'), /places: string\[\]/, 'canonical alert must carry Places Affected');
-const warningClick = map.match(/map\.on\('click', WARNINGS_FILL_ID,[\s\S]*?\n      \}\);/)?.[0] || '';
+// Phase 18A: the fill and both outline layers share one click handler.
+const warningClick = map.match(/map\.on\('click', \[WARNINGS_FILL_ID, WARNINGS_LINE_OUTER_ID, WARNINGS_LINE_INNER_ID\],[\s\S]*?\n      \}\);/)?.[0] || '';
 assert.ok(warningClick.includes('onSelectWarningRef.current'), 'warning clicks must open the single alert workflow');
 assert.doesNotMatch(warningClick, /new maplibregl\.Popup/, 'warning clicks must not open a duplicate raw popup');
 

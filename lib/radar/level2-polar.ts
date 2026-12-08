@@ -1,6 +1,15 @@
 import { RADAR_SITES, type RadarSite } from '../radar-config';
 
-export type PolarMoment = 'cc' | 'min_cc' | 'zdr' | 'kdp' | 'sw' | 'gate';
+/**
+ * Phase 18A added `sr_ref`, `sr_vel` and `phi`.
+ *
+ * `sr_ref` / `sr_vel` render the real Level II reflectivity and velocity moments
+ * directly. NEXRAD Level II is the super-resolution feed: 0.5° azimuth sampling
+ * and 250 m gate spacing, against 1° / 1 km legacy Level III. Rendering the
+ * decoded gates is therefore the verified super-resolution product; the legacy
+ * N0B / N0U raster mosaics are the down-sampled path.
+ */
+export type PolarMoment = 'cc' | 'min_cc' | 'zdr' | 'kdp' | 'sw' | 'gate' | 'sr_ref' | 'sr_vel' | 'phi';
 
 type Moment = { moment_data?: Array<number | null>; gate_count?: number; gate_size?: number; first_gate?: number };
 type Radial = { azimuth?: number; elevation_angle?: number; reflect?: Moment | Array<number | null>; rho?: Moment; zdr?: Moment; phi?: Moment; spectrum?: Moment; velocity?: Moment };
@@ -109,8 +118,96 @@ function momentFor(radial: Radial, product: PolarMoment): Moment | undefined {
   if (product === 'cc' || product === 'min_cc') return radial.rho;
   if (product === 'zdr') return radial.zdr;
   if (product === 'sw') return radial.spectrum;
-  if (product === 'gate') return radial.velocity;
+  if (product === 'gate' || product === 'sr_vel') return radial.velocity;
+  if (product === 'sr_ref') return reflectMoment(radial);
   return radial.phi;
+}
+
+/**
+ * Level II decoders expose reflectivity either as a structured moment or as a
+ * bare value array. Normalize to the structured form so one code path renders
+ * both shapes.
+ */
+function reflectMoment(radial: Radial): Moment | undefined {
+  const reflect = radial.reflect;
+  if (!reflect) return undefined;
+  if (Array.isArray(reflect)) {
+    return { moment_data: reflect as Array<number | null>, gate_size: 0.25, gate_count: reflect.length, first_gate: 2.125 };
+  }
+  return reflect;
+}
+
+/** Level II reflectivity is encoded dBZ. */
+function reflectColor(value: number): [number, number, number, number] {
+  if (!Number.isFinite(value) || value < 5 || value > 80) return [0, 0, 0, 0];
+  if (value < 10) return [30, 90, 200, 120];
+  if (value < 15) return [40, 150, 240, 130];
+  if (value < 20) return [50, 200, 250, 135];
+  if (value < 25) return [40, 220, 140, 145];
+  if (value < 30) return [30, 200, 60, 155];
+  if (value < 35) return [180, 220, 30, 165];
+  if (value < 40) return [250, 210, 40, 175];
+  if (value < 45) return [250, 150, 30, 190];
+  if (value < 50) return [240, 90, 30, 200];
+  if (value < 55) return [230, 40, 40, 210];
+  if (value < 60) return [215, 20, 120, 215];
+  if (value < 65) return [200, 20, 200, 220];
+  if (value < 70) return [170, 30, 200, 225];
+  if (value < 75) return [120, 60, 230, 230];
+  return [255, 255, 255, 235];
+}
+
+/**
+ * Radial velocity in m/s, colored by direction and scaled to the radial's
+ * Nyquist interval. Values outside the interval stay in-band by construction:
+ * Level II velocity is folded, so the sign is the physical reading.
+ */
+function velocityColor(value: number, nyquist: number): [number, number, number, number] {
+  if (!Number.isFinite(value) || value === 0) return [0, 0, 0, 0];
+  // Nyquist comes from the Level II RAD block. When a volume omits it, fall
+  // back to the gate's own magnitude so the display still has a valid scale
+  // instead of silently rendering nothing (or a NaN alpha).
+  const scale = Number.isFinite(nyquist) && nyquist > 0 ? nyquist : Math.abs(value);
+  const magnitude = Math.min(1, Math.abs(value) / scale);
+  if (value < 0) {
+    // Inbound (toward radar): green → deep blue with magnitude.
+    const green = Math.round(120 + 100 * (1 - magnitude));
+    const blue = Math.round(60 + 170 * magnitude);
+    return [20, green, blue, Math.round(160 + 70 * magnitude)];
+  }
+  // Outbound (away from radar): yellow → red with magnitude.
+  const red = Math.round(220 + 35 * magnitude);
+  const green = Math.round(220 - 190 * magnitude);
+  return [red, green, 30, Math.round(160 + 70 * magnitude)];
+}
+
+/**
+ * Per-radial Nyquist. Some volumes omit the RAD-block field, so the observed
+ * maximum magnitude of the radial is used and the fallback is documented at the
+ * call site. Never returns a non-positive or non-finite number.
+ */
+function radialNyquist(radial: Radial, values: Float32Array): number {
+  const declared = (radial as { nyquist_velocity?: number }).nyquist_velocity;
+  if (typeof declared === 'number' && Number.isFinite(declared) && declared > 0) return declared;
+  let maximum = 0;
+  for (let index = 0; index < values.length; index++) {
+    const value = values[index];
+    if (Number.isFinite(value)) maximum = Math.max(maximum, Math.abs(value));
+  }
+  return maximum > 0 ? maximum : 1;
+}
+
+/** Raw differential phase in degrees, masked to the physically usable range. */
+function phaseColor(value: number): [number, number, number, number] {
+  if (!Number.isFinite(value) || value < 0 || value > 360) return [0, 0, 0, 0];
+  if (value < 20) return [60, 80, 230, 150];
+  if (value < 60) return [0, 190, 220, 165];
+  if (value < 100) return [0, 200, 90, 180];
+  if (value < 140) return [200, 220, 30, 190];
+  if (value < 180) return [250, 190, 40, 200];
+  if (value < 240) return [255, 130, 30, 205];
+  if (value < 300) return [235, 60, 60, 210];
+  return [190, 0, 200, 215];
 }
 
 function unwrapPhase(data: Array<number | null>): Float64Array {
@@ -231,7 +328,20 @@ export function level2RgbaTile(frame: PolarTileFrame, product: PolarMoment, tilt
       const gateShearKt = product === 'gate' && Number.isFinite(values[gate + 1])
         ? Math.abs(values[gate + 1] - value) * 1.94384
         : Number.NaN;
-      const color = product === 'cc' ? ccColor(value) : product === 'zdr' ? zdrColor(value) : product === 'sw' ? spectrumWidthColor(value) : product === 'gate' ? gateShearColor(gateShearKt) : kdpColor(value);
+      // Differential phase below 10° is clear air; showing it adds noise, not signal.
+      if (product === 'phi' && (!Number.isFinite(value) || value < 10)) continue;
+      const rawNyquist = (radial as { nyquist_velocity?: number }).nyquist_velocity;
+      const nyquist = product === 'sr_vel'
+        ? radialNyquist(radial, values)
+        : (typeof rawNyquist === 'number' && rawNyquist > 0 ? rawNyquist : Number.NaN);
+      const color = product === 'cc' ? ccColor(value)
+        : product === 'zdr' ? zdrColor(value)
+        : product === 'sw' ? spectrumWidthColor(value)
+        : product === 'gate' ? gateShearColor(gateShearKt)
+        : product === 'sr_ref' ? reflectColor(value)
+        : product === 'sr_vel' ? velocityColor(value, nyquist)
+        : product === 'phi' ? phaseColor(value)
+        : kdpColor(value);
       const offset = (py * size + px) * 4;
       rgba[offset] = color[0]; rgba[offset + 1] = color[1]; rgba[offset + 2] = color[2]; rgba[offset + 3] = color[3];
     }

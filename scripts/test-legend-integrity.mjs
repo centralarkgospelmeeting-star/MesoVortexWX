@@ -75,7 +75,11 @@ for (const removed of ['radarSite=', 'tilt=', 'satelliteDescription=', 'modelSta
 // Phase 4G: product selection is per workspace, so entering a mode must not
 // rewrite another workspace's product.
 assert.match(page, /compositeProduct: 'comp_ref'/, 'Composite must start from the documented national mosaic');
-assert.match(page, /product: 'ref'/, 'Radar must start from reflectivity');
+// Phase 18A: the radar default is the verified Level II super-resolution
+// reflectivity, which supersedes the legacy N0B base raster. The old legacy
+// default must not silently return.
+assert.match(page, /product: 'super_res_ref'/, 'Radar must start from verified super-resolution reflectivity');
+assert.doesNotMatch(page, /product: 'ref'\n/, 'the legacy base reflectivity must not be the radar default');
 assert.doesNotMatch(page, /modeTab === 'Composite'\) \{\s*setProduct\('comp_ref'\)/, 'entering Composite must not overwrite the radar product');
 assert.doesNotMatch(page, /modeTab === 'Radar'\) setProduct\('ref'\)/, 'entering Radar must not reset the radar product');
 

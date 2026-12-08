@@ -55,6 +55,68 @@ export function pointInRing(point: LngLat, ring: number[][]): boolean {
   return inside;
 }
 
+/**
+ * Axis-aligned geographic bounds of a GeoJSON geometry, or null when the
+ * geometry carries no usable coordinates. Handles Polygon, MultiPolygon,
+ * LineString, Point and the nested Feature/FeatureCollection shapes the alert
+ * feed emits. Used to fly the map to an alert polygon.
+ */
+export function geometryBounds(geometry: any): { west: number; south: number; east: number; north: number } | null {
+  if (!geometry) return null;
+  const candidate = geometry.type ? geometry : geometry.geometry;
+  if (!candidate || !candidate.type) return null;
+  let west = Number.POSITIVE_INFINITY;
+  let south = Number.POSITIVE_INFINITY;
+  let east = Number.NEGATIVE_INFINITY;
+  let north = Number.NEGATIVE_INFINITY;
+  let found = false;
+  const visit = (node: any) => {
+    if (!node) return;
+    if (typeof node[0] === 'number' && typeof node[1] === 'number') {
+      const lon = node[0];
+      const lat = node[1];
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) return;
+      west = Math.min(west, lon);
+      east = Math.max(east, lon);
+      south = Math.min(south, lat);
+      north = Math.max(north, lat);
+      found = true;
+      return;
+    }
+    if (Array.isArray(node)) node.forEach(visit);
+  };
+  visit(candidate.coordinates);
+  if (!found) return null;
+  return { west, south, east, north };
+}
+
+/** Center of a geography bounds box. Null when the box is degenerate. */
+export function geometryCenter(bounds: { west: number; south: number; east: number; north: number } | null): LngLat | null {
+  if (!bounds) return null;
+  const lon = (bounds.west + bounds.east) / 2;
+  const lat = (bounds.south + bounds.north) / 2;
+  if (!Number.isFinite(lon) || !Number.isFinite(lat)) return null;
+  return [lon, lat];
+}
+
+/**
+ * Phase 18A alert navigation. Clicking an alert must center the map, zoom to
+ * the polygon, select the warning, and open its details. This returns the
+ * camera target for that workflow in one call.
+ */
+export function alertFocusTarget(alert: any): { center: LngLat; zoom: number; ts: number } | null {
+  const bounds = geometryBounds(alert?.geometry) ?? geometryBounds(alert);
+  if (!bounds) return null;
+  const center = geometryCenter(bounds);
+  if (!center) return null;
+  const lonSpan = Math.abs(bounds.east - bounds.west);
+  const latSpan = Math.abs(bounds.north - bounds.south);
+  const span = Math.max(lonSpan, latSpan);
+  // A county-scale warning is roughly 1 degree; a state warning is several.
+  const zoom = span > 8 ? 5 : span > 4 ? 6 : span > 2 ? 7 : span > 0.75 ? 8 : span > 0.2 ? 10 : 12;
+  return { center, zoom, ts: Date.now() };
+}
+
 export function pointInGeometry(point: LngLat, geometry: any): boolean {
   if (!geometry) return false;
   if (geometry.type === 'Polygon') {

@@ -146,6 +146,8 @@ export interface RadarMapProps {
   modelForecastHour?: number;
   onNewScan?: (info: { latencySec: number; timestamp: string; site: string }) => void;
   onSelectSite?: (siteId: string) => void;
+  /** Phase 18A: auto radar selection. Receives the viewport center on moveend. */
+  onAutoRadarSelection?: (lat: number, lon: number) => void;
   onSelectWarningFromMap?: (w: any, lat?: number, lon?: number) => void;
   /** Opens the official SPC mesoscale discussion reader. */
   onSelectMcd?: (discussion: { number: string; name: string; issueTime: string | null; url: string | null }) => void;
@@ -436,6 +438,7 @@ export function RadarMap({
   onSelectMcd,
   onMapContextClick,
   onCursorMove,
+  onAutoRadarSelection,
   alertOutlineThickness = 2,
   emergencyEffects = true,
   onCrossSectionComplete,
@@ -617,6 +620,7 @@ export function RadarMap({
   const onSelectWarningRef = useRef(onSelectWarningFromMap);
   const onMapContextClickRef = useRef(onMapContextClick);
   const onCursorMoveRef = useRef(onCursorMove);
+  const onAutoRadarSelectionRef = useRef(onAutoRadarSelection);
   // The coordinate readout lives in the page component. Throttle it so a mouse
   // sweep does not re-render the entire workstation on every pointer event.
   const cursorThrottleRef = useRef(0);
@@ -780,6 +784,8 @@ export function RadarMap({
     map.on('moveend', () => {
       const center = map.getCenter();
       onCameraChangeRef.current?.({ lat: center.lat, lon: center.lng, zoom: map.getZoom() });
+      // Phase 18A: optional auto radar selection follows the viewport center.
+      onAutoRadarSelectionRef.current?.(center.lat, center.lng);
     });
 
     map.on('load', () => {
@@ -918,11 +924,12 @@ export function RadarMap({
 
     if (!warningHandlersBoundRef.current) {
       warningHandlersBoundRef.current = true;
-      map.on('click', WARNINGS_FILL_ID, (e) => {
+      map.on('click', [WARNINGS_FILL_ID, WARNINGS_LINE_OUTER_ID, WARNINGS_LINE_INNER_ID], (e) => {
         const props = e.features?.[0]?.properties;
         if (!props) return;
         // One compact AlertDetailsPanel owns the workflow; do not open a second
-        // raw MapLibre popup for the same warning click.
+        // raw MapLibre popup for the same warning click. The polygon outline is
+        // clickable too, so an operator does not have to hit the exact fill.
         if (onSelectWarningRef.current) onSelectWarningRef.current(props, e.lngLat?.lat, e.lngLat?.lng);
       });
       map.on('mouseenter', WARNINGS_FILL_ID, () => {
@@ -2872,6 +2879,7 @@ export function RadarMap({
 
   useEffect(() => { onMapContextClickRef.current = onMapContextClick; }, [onMapContextClick]);
   useEffect(() => { onCursorMoveRef.current = onCursorMove; }, [onCursorMove]);
+  useEffect(() => { onAutoRadarSelectionRef.current = onAutoRadarSelection; }, [onAutoRadarSelection]);
   useEffect(() => { onCrossSectionCompleteRef.current = onCrossSectionComplete; }, [onCrossSectionComplete]);
   useEffect(() => { if (!crossSectionMode) crossSectionStartRef.current = null; }, [crossSectionMode]);
   useEffect(() => {

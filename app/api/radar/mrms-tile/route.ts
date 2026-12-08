@@ -86,7 +86,7 @@ function colorFor(product: string, v: number): [number,number,number,number] {
     if (v < 15) return [230,20,20,205];
     return [190,0,200,210];
   }
-  if (product === 'VIL' || product === 'MultiSensor_QPE_01H_Pass1' || product === 'MESH') {
+  if (product === 'VIL' || product === 'MultiSensor_QPE_01H_Pass1' || product === 'MultiSensor_QPE_03H_Pass1' || product === 'MESH') {
     if (v <= 0) return [0,0,0,0];
     if (product === 'MESH') {
       if (v < 12.7) return [40,150,255,160];
@@ -148,7 +148,11 @@ const MRMS_CAPABILITIES: Record<string, { id: string; grid: MrmsGridProduct }> =
   tops: { id: 'tops', grid: 'EchoTop_18' }, et: { id: 'tops', grid: 'EchoTop_18' },
   vil: { id: 'vil', grid: 'VIL' }, vild: { id: 'vil_density', grid: 'VIL_Density' }, vil_density: { id: 'vil_density', grid: 'VIL_Density' },
   mesh: { id: 'mesh', grid: 'MESH' }, hail_detection: { id: 'hail_detection', grid: 'SHI' }, hail: { id: 'hail_detection', grid: 'SHI' },
-  qpe: { id: 'qpe', grid: 'MultiSensor_QPE_01H_Pass1' }, precip_rate: { id: 'precip_rate', grid: 'PrecipRate' }, rate: { id: 'precip_rate', grid: 'PrecipRate' },
+  qpe: { id: 'qpe', grid: 'MultiSensor_QPE_01H_Pass1' },
+  qpe_1h: { id: 'qpe', grid: 'MultiSensor_QPE_01H_Pass1' },
+  // Phase 18A: verified three-hour accumulation, real separate MRMS grid.
+  qpe_3h: { id: 'qpe_3h', grid: 'MultiSensor_QPE_03H_Pass1' },
+  precip_rate: { id: 'precip_rate', grid: 'PrecipRate' }, rate: { id: 'precip_rate', grid: 'PrecipRate' },
   rain_mix_snow: { id: 'rain_mix_snow', grid: 'PrecipFlag' }, rms: { id: 'rain_mix_snow', grid: 'PrecipFlag' },
 };
 
@@ -198,7 +202,9 @@ export async function GET(request: Request) {
   const gridProduct = mapping.grid;
   try {
     const grid = await fetchMrmsGrid(gridProduct);
-    const maxAgeMs = gridProduct === 'MultiSensor_QPE_01H_Pass1' ? 3 * 60 * 60_000 : 15 * 60_000;
+    const maxAgeMs = (gridProduct === 'MultiSensor_QPE_01H_Pass1' || gridProduct === 'MultiSensor_QPE_03H_Pass1')
+      ? 3 * 60 * 60_000
+      : 15 * 60_000;
     const observedAt = Date.parse(grid.time);
     if (!Number.isFinite(observedAt) || Date.now() - observedAt > maxAgeMs) {
       return unavailable(`DATA UNAVAILABLE - NOAA MRMS ${gridProduct} latest grid is stale; refusing to display old data.`, cap);
