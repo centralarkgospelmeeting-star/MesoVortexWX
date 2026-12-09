@@ -37,6 +37,27 @@ behind a disclosure row so the operator can still see it.
 Each entry shows label, the engine's own `detail`, and `source` (e.g.
 `KLZK Level II`, `RAOB`, `NWS`).
 
+## 2b. Reasons
+
+The engine also returns an ordered `reasons` output — a sentence-per-factor
+summary already carrying the `+` / `−` / `·` sign convention. The dashboard
+renders it **verbatim**, unedited and unfiltered, in a dedicated `Reasons` block
+directly below the contributing factors.
+
+This matters for auditability: the reason list is the engine's own
+self-description, so it can be diffed against `calculateHsi()`'s output rather
+than paraphrased by the UI. A factor's detail string and the reason string are
+different views of the same measurement.
+
+Live example from KLZK (national scope):
+
+```
+·+ Deep-layer shear 54 kt
+·+ LCL 600 m
+·+ 143 other warnings in scope
+·- CIN 9994 J/kg; strong inhibition
+```
+
 ## 3. Transparency section
 
 | Field | Source | Meaning |
@@ -46,6 +67,37 @@ Each entry shows label, the engine's own `detail`, and `source` (e.g.
 | Sources reporting | `result.sourceCount` | 0–5 |
 | Data completeness | `result.dataCompleteness` (0–1) | Weighted category coverage, the same number the engine's confidence uses |
 | Unavailable inputs | `result.unavailable` | Per-field labels: `SRH`, `STP`, `EHI`, `Reflectivity coverage`, `Velocity couplet`, `Debris signature`, … |
+
+### 3b. Confidence drivers
+
+Confidence is not a single number the dashboard asserts; it is the engine's
+`confidenceDetail`, shown in full:
+
+| Driver | Source | Range |
+|---|---|---|
+| **Completeness** | `confidenceDetail.components.completeness` | 0–1 (50% of the raw weight) |
+| **Agreement** | `confidenceDetail.components.agreement` | 0–1 (30%) |
+| **Recency** | `confidenceDetail.components.recency` | 0–1 (20%) |
+| **Caps** | `confidenceDetail.caps[]` | Every rule that forced the level down |
+
+The three components are re-weighted by whichever are present, so a missing
+component shows `DATA UNAVAILABLE` rather than a fabricated zero — the same
+honesty rule the engine uses internally.
+
+Live example from KLZK (national scope):
+
+```
+COMPLETENESS  38%
+AGREEMENT     88%
+RECENCY        0%
+
+↓ 3 of 5 categories available
+↓ Data completeness 38%
+↓ Inputs are stale
+```
+
+This answers the question "why is confidence only MEDIUM?" that a bare level
+and percentage could not.
 
 The example format from the phase brief
 (`Environment: Available · Radar: Available · Reports: Unavailable`) is exactly
@@ -94,10 +146,10 @@ a template over measured values, not a generated narrative.
 
 | Question an operator can answer from this surface | Where |
 |---|---|
-| Why is the score this value? | Contributing factors, ordered by absolute contribution |
+| Why is the score this value? | Contributing factors, ordered by absolute contribution, plus the engine's own `Reasons` block verbatim |
 | Which inputs moved it? | Factor `points`, `detail`, `source` |
 | Which inputs were missing? | Transparency → unavailable sources + unavailable input list |
-| How sure is the number? | Confidence level + % + the caps that produced it |
+| How sure is the number? | Confidence level + % + the three weighted drivers **and** every cap that lowered it |
 | Is it getting worse? | Trend graph + engine trend + 15/30/60 m deltas |
 | What happens next? | Forecast panel, with the exact observed slope used |
 | What is this *not*? | Caveat line on every section; no EF, no probability, no tornado claim |

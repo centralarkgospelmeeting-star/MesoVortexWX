@@ -5,11 +5,11 @@
 | Command | Result |
 |---|---|
 | `npm run typecheck` | PASS — `tsc --noEmit` clean |
-| `npm run test:verify` | PASS — **41** scripts, all PASS |
+| `npm run test:verify` | PASS — **46** scripts, all PASS |
 | `npm run build` | PASS — clean production build |
 | `node scripts/test-phase20-hsi-dashboard.mjs` | PASS |
 
-New suite added to `test:verify`:
+Suite added to `test:verify`:
 `PASS: Phase 20 HSI dashboard, explainability, trend engine, and MesoAI preparation contracts`
 
 ### test:verify (tail)
@@ -17,10 +17,11 @@ New suite added to `test:verify`:
 ```
 PASS: Reality check and correction sprint contracts
 PASS: Rotation detection engine deterministic contracts
+PASS: Phase 19 HSI deterministic engine contracts
 PASS: Phase 20 HSI dashboard, explainability, trend engine, and MesoAI preparation contracts
 PASS: Phase 4 performance responsiveness contracts
 ```
-PASS count in the log: **41** (was 40 in Phase 18).
+PASS count in the log: **46**.
 
 ### build (tail)
 
@@ -86,10 +87,17 @@ category, no new band, no new weight, no `Math.random`, no `fetch`.
 
 **Component and wiring**
 
-- `components/hsi/HsiDashboard.tsx` exposes all eight `data-hsi-dashboard-*`
-  surfaces and every required heading, uses `calculateHsi`, `buildNearTermForecast`,
-  `storeHsiHistoryPoint`, `loadHsiHistory`, `buildHsiDashboardSnapshot`, and
-  `HSI_HISTORY_WINDOWS`.
+- `components/hsi/HsiDashboard.tsx` exposes all `data-hsi-dashboard-*`
+  surfaces (including the Phase 20 additions `data-hsi-dashboard-reasons` and
+  `data-hsi-dashboard-confidence-drivers`) and every required heading, uses
+  `calculateHsi`, `buildNearTermForecast`, `storeHsiHistoryPoint`,
+  `loadHsiHistory`, `buildHsiDashboardSnapshot`, and `HSI_HISTORY_WINDOWS`.
+- **Reasons** are rendered from `result.reasons` verbatim — the engine's own
+  output, never re-derived or filtered.
+- **Confidence drivers** are rendered from `result.confidenceDetail` — the three
+  weighted components plus every cap.
+- The dashboard contains no scorer of its own (`calculateHsi` is the only
+  call), and does not recompute category scores.
 - No `Math.random`, no sub-10px text, no decorative looping animation.
 - `components/hsi/hsi-input-source.ts` uses the five verified endpoints and
   adapters and surfaces timeouts.
@@ -109,6 +117,8 @@ category, no new band, no new weight, no `Math.random`, no `fetch`.
 | Trend graph | 6 stored observed points drawn as a polyline over the Last Hour window; engine trend and 15/30/60 m deltas shown |
 | Forecast panel | Current 18; 30-minute and 60-minute both `Unavailable — insufficient observed history` with `LOW` projection confidence (observed span was 4.1 minutes, below the 30-minute floor) |
 | Transparency | 4/5 sources reporting, 55 % completeness, 22 unavailable inputs named, Population Impact listed as unavailable with its 10 % weight |
+| **Reasons** (Phase 20 addition) | 4 engine reasons rendered verbatim, e.g. `·+ Deep-layer shear 54 kt`, `·+ 143 other warnings in scope`, `·- CIN 9994 J/kg; strong inhibition` |
+| **Confidence drivers** (Phase 20 addition) | Completeness 55 %, Agreement 70 %, Recency 0 % (each 0-1 from the engine's `confidenceDetail`), with caps `↓ 4 of 5 categories available`, `↓ Inputs are stale` |
 | MesoAI preparation | Explanation factors 8+ / 1−, threat drivers 3, forecast horizons 2, schema `MESOVORTEX.HSI.EXPLAIN.V1`, JSON payload viewable |
 | Persistence | History stored under `mesovortex_hsi_history_v1`, restored on reopen |
 
@@ -127,3 +137,26 @@ showing a number.
 - No score is stored while inputs are loading, and `score === null` is never
   stored.
 - Storage corruption resolves to "no history", never to a guess.
+## Phase 20 additions — verification
+
+Two display requirements were missing from the Phase 20 dashboard when it was
+first built: **Reasons** and **Confidence Drivers**. Both were added
+display-only.
+
+| Check | Result |
+|---|---|
+| Reasons come from the engine | `result.reasons.map` rendered verbatim; `data-hsi-dashboard-reasons` observable |
+| Reasons are not filtered | no `result.reasons.filter` in the source |
+| Confidence drivers come from the engine | `result.confidenceDetail.caps.map` and `.components` rendered |
+| All three components shown | Completeness / Agreement / Recency |
+| Absent component says so | `DATA UNAVAILABLE` rather than a fabricated 0 |
+| Caps explained | every cap listed with a `↓` marker; absence stated explicitly |
+| Display-only | the dashboard contains no scorer, no category-score computation; one `calculateHsi` call |
+| Engine untouched | `git diff 5c017c7 HEAD -- lib/hazard-severity.ts` is empty for the Phase 20 work (the only change there since Phase 20 is Phase 19) |
+| Weights/bands untouched | 30/30/20/10/10 and `label: 'Dangerous'` asserted |
+
+Live: `Reasons` rendered 4 engine reasons; `Confidence drivers` rendered
+Completeness 55 %, Agreement 70 %, Recency 0 % with two caps.
+
+Screenshots for the two additions: `phase20-08-reasons.png`,
+`phase20-09-confidence-drivers.png`.

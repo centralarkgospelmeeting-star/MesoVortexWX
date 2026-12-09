@@ -427,6 +427,23 @@ export function HsiDashboard({
               )}
             </div>
           </div>
+
+          {/* Reasons: the engine's own ordered explanation, shown verbatim
+              with its + / − / · coding so the score reads as a sentence. */}
+          <div className="mt-3 border-t border-slate-700 pt-2" data-hsi-dashboard-reasons="true">
+            <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">Reasons</div>
+            {result.reasons.length === 0 && (
+              <div className="mt-1 text-[11px] text-slate-500">No reason was produced for this area.</div>
+            )}
+            <ul className="mt-1 space-y-1">
+              {result.reasons.map((reason, index) => (
+                <li key={`reason-${index}`} className="flex items-start gap-2 text-[11px] leading-relaxed">
+                  <span className="shrink-0 font-mono text-slate-500">·</span>
+                  <span className="text-slate-200">{reason}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </section>
 
         {/* TREND GRAPH --------------------------------------------------- */}
@@ -581,6 +598,33 @@ export function HsiDashboard({
               {result.unavailable.length > 8 ? ` +${result.unavailable.length - 8} more` : ''}
             </div>
           )}
+
+          {/* Confidence drivers: the three weighted components the engine used
+              and the caps that held the level down. */}
+          <div className="mt-3 border-t border-slate-700 pt-2" data-hsi-dashboard-confidence-drivers="true">
+            <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">Confidence drivers</div>
+            <div className="mt-1 text-[10px] leading-snug text-slate-500">
+              Confidence is completeness (50%), source agreement (30%) and input recency (20%), re-weighted by
+              whichever components are present. Each value is 0-1.
+            </div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              <Metric label="Completeness" value={pct(result.confidenceDetail.components.completeness)} />
+              <Metric label="Agreement" value={pct(result.confidenceDetail.components.agreement)} />
+              <Metric label="Recency" value={pct(result.confidenceDetail.components.recency)} />
+            </div>
+            {result.confidenceDetail.caps.length > 0 ? (
+              <ul className="mt-2 space-y-1">
+                {result.confidenceDetail.caps.map((cap, index) => (
+                  <li key={`cap-${index}`} className="flex items-start gap-2 text-[11px] leading-relaxed">
+                    <span className="shrink-0 font-bold text-amber-400">↓</span>
+                    <span className="text-amber-200">{cap}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="mt-2 text-[11px] text-emerald-300">No cap held the confidence level down for this area.</div>
+            )}
+          </div>
         </section>
 
         {/* MESOAI / SUPERNATUR PREPARATION ------------------------------- */}
@@ -644,6 +688,12 @@ export function HsiDashboard({
       </div>
     </div>
   );
+}
+
+/** Phase 20: confidence components are 0-1; an absent component says so. */
+function pct(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return 'DATA UNAVAILABLE';
+  return `${Math.round(value * 100)}%`;
 }
 
 function Metric({ label, value }: { label: string; value: string }) {

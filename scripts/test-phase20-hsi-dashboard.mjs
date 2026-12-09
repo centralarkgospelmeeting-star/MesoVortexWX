@@ -226,6 +226,8 @@ for (const marker of [
   'data-hsi-dashboard-factors="true"',
   'data-hsi-dashboard-trend="true"',
   'data-hsi-dashboard-forecast="true"',
+  'data-hsi-dashboard-reasons="true"',
+  'data-hsi-dashboard-confidence-drivers="true"',
   'data-hsi-dashboard-transparency="true"',
   'data-hsi-dashboard-mesoai="true"',
 ]) {
@@ -233,14 +235,39 @@ for (const marker of [
 }
 for (const section of ['HSI Score', 'Threat Level', 'Confidence', 'Trend',
   'Threat Breakdown', 'Contributing Factors', 'Trend Graph',
+  'Reasons',
   'Forecast Panel', 'Current HSI', 'estimate.label',
   'Transparency', 'Available sources', 'Unavailable sources', 'Data completeness',
+  'Confidence drivers',
   'MesoAI Preparation', 'Positive factors', 'Negative factors']) {
   assert.ok(dashboard.includes(section), `dashboard must display ${section}`);
 }
 assert.ok(dashboard.includes('Near-Term Hazard Potential'), 'the forecast panel must label itself as near-term hazard potential');
 assert.ok(dashboard.includes('not a tornado prediction'), 'the forecast panel must state what it is not');
 assert.ok(dashboard.includes('HSI_HISTORY_WINDOWS'), 'the trend graph must render every stored window (Last Hour, Last Six Hours, Last Day)');
+/* Phase 20: reasons must come from the engine, not from a re-derivation. */
+assert.ok(dashboard.includes('result.reasons.map'), 'reasons must be rendered from the engine result');
+assert.ok(dashboard.includes('data-hsi-dashboard-reasons'), 'the reasons block must be observable');
+assert.doesNotMatch(dashboard, /result\.reasons\.filter\(/ , 'reasons must be shown in full, not filtered');
+
+/* Phase 20: confidence drivers must come from the engine's own detail. */
+assert.ok(dashboard.includes('result.confidenceDetail.caps.map'), 'confidence caps must be rendered from the engine');
+assert.ok(dashboard.includes('result.confidenceDetail.components'), 'confidence components must be rendered from the engine');
+assert.match(dashboard, /Completeness.*Agreement.*Recency/s, 'all three confidence components must be shown');
+assert.match(dashboard, /held the confidence level down/, 'a cap must be explained when present');
+assert.match(dashboard, /No cap held the confidence level down/, 'the absence of a cap must be stated');
+
+/* Phase 20: display-only. The dashboard must not score anything itself. */
+assert.doesNotMatch(dashboard, /export function calculate/, 'the dashboard must not contain its own scorer');
+assert.doesNotMatch(dashboard, /EnvironmentScore *= *\{/, 'the dashboard must not recompute category scores');
+assert.ok(dashboard.includes('calculateHsi'), 'the dashboard must call the engine');
+assert.match(dashboard, /const result = useMemo\(\(\) => calculateHsi\(/, 'the score must come from one calculateHsi call');
+// The engine stays the authority: unchanged weights and bands.
+const engine = fs.readFileSync('lib/hazard-severity.ts', 'utf8');
+assert.match(engine, /environment: 0\.30,\s*\n\s*radar: 0\.30,\s*\n\s*reports: 0\.20,\s*\n\s*official: 0\.10,\s*\n\s*impact: 0\.10/, 'category weights must be untouched');
+assert.match(engine, /label: 'Dangerous'/, 'threat bands must be untouched');
+assert.doesNotMatch(engine, /Math\.random|fetch\(/, 'the engine must stay deterministic and offline');
+
 assert.ok(dashboard.includes('buildNearTermForecast'), 'projections must come from the deterministic forecast module');
 assert.ok(dashboard.includes('storeHsiHistoryPoint'), 'observations must be persisted for trend calculation');
 assert.ok(dashboard.includes('loadHsiHistory'), 'stored history must be restored when the dashboard opens');

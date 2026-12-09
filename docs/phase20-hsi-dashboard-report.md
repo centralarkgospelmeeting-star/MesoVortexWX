@@ -39,9 +39,11 @@ untouched and still opens from its own menu item.
 | 1 | Top | `data-hsi-dashboard-top` | HSI score (large), threat level, confidence + %, trend + delta, score bar, engine summary, detection-only caveat |
 | 2 | Threat breakdown | `data-hsi-dashboard-breakdown` | Environment, Radar, Reports, Official Signals, Population Impact — each score, bar, and fixed weight |
 | 3 | Contributing factors | `data-hsi-dashboard-factors` | Positive factors and negative factors with points, detail and source; neutral factors behind a disclosure |
+| 3b | **Reasons** | `data-hsi-dashboard-reasons` | The engine's own ordered `reasons` output, verbatim, with its +/−/· coding so the score reads as a sentence |
 | 4 | Trend graph | `data-hsi-dashboard-trend` | Last Hour / Last Six Hours / Last Day, observed polyline, span, stored point count, engine trend + 15/30/60 m deltas, clear-history action |
 | 5 | Forecast panel | `data-hsi-dashboard-forecast` | Current HSI, 30-minute HSI, 60-minute HSI, projection confidence, engine near-term hazard score |
 | 6 | Transparency | `data-hsi-dashboard-transparency` | Available sources, unavailable sources with the reason and the weight they would have carried, sources reporting, data completeness, unavailable input list |
+| 6b | **Confidence drivers** | `data-hsi-dashboard-confidence-drivers` | The three weighted components (completeness / agreement / recency, each 0-1) and every cap that held the confidence level down |
 | 7 | MesoAI preparation | `data-hsi-dashboard-mesoai` | Schema-tagged explanation / threat / forecast payloads, counts, and the JSON preview |
 | 8 | Scope + footer | — | HSI scale pills, area input, caveat |
 
