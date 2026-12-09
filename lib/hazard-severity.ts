@@ -727,17 +727,73 @@ function reportsScore(input: HsiInput): ScoredCategory {
 /* Official signals: 10%                                               */
 /* ------------------------------------------------------------------ */
 
-function alertText(alert: IntensityAlert): string {
-  let parameters = '';
-  try {
-    parameters = alert.parameters ? JSON.stringify(alert.parameters) : '';
-  } catch {
-    parameters = '';
+/**
+ * Phase 19: official CAP event codes, matched **exactly** against the structured
+ * `event` field.
+ *
+ * This is a fixed taxonomy lookup, not recognition. Headlines, event
+ * descriptions and CAP parameters are never parsed, and no regex is matched
+ * against the event string, so an alert's meaning comes only from the
+ * structured field NWS published — never from what a sentence happens to say.
+ *
+ * Escalation between tiers uses the structured `severity` field only.
+ */
+export type HsiOfficialFamily = 'tornado' | 'severe' | 'flood';
+export type HsiOfficialProduct = 'warning' | 'watch';
+export type HsiOfficialTier = 'emergency' | 'ordinary';
+
+export type HsiCapEventCode = {
+  /** Exact CAP event value, compared case-insensitively after trimming. */
+  code: string;
+  family: HsiOfficialFamily;
+  product: HsiOfficialProduct;
+  /** `emergency` is the top tier of a family; `ordinary` is the routine product. */
+  tier: HsiOfficialTier;
+  /** Points contributed to the official category (warnings only). */
+  points: number;
+  /** Human label used in scores and reasons. */
+  label: string;
+};
+
+export const HSI_CAP_EVENT_CODES: readonly HsiCapEventCode[] = [
+  // Tornado family.
+  { code: 'Tornado Emergency', family: 'tornado', product: 'warning', tier: 'emergency', points: 30, label: 'Tornado Emergency' },
+  { code: 'PDS Tornado Warning', family: 'tornado', product: 'warning', tier: 'ordinary', points: 24, label: 'PDS Tornado Warning' },
+  { code: 'Tornado Warning', family: 'tornado', product: 'warning', tier: 'ordinary', points: 16, label: 'Tornado Warning' },
+  { code: 'Tornado Watch', family: 'tornado', product: 'warning', tier: 'ordinary', points: 6, label: 'Tornado Watch' },
+  // Severe thunderstorm family.
+  { code: 'Severe Thunderstorm Warning', family: 'severe', product: 'warning', tier: 'ordinary', points: 8, label: 'Severe Thunderstorm Warning' },
+  { code: 'Destructive Severe Thunderstorm Warning', family: 'severe', product: 'warning', tier: 'emergency', points: 14, label: 'Destructive Severe Thunderstorm Warning' },
+  { code: 'Severe Thunderstorm Watch', family: 'severe', product: 'warning', tier: 'ordinary', points: 4, label: 'Severe Thunderstorm Watch' },
+  // Flash flood family.
+  { code: 'Flash Flood Emergency', family: 'flood', product: 'warning', tier: 'emergency', points: 14, label: 'Flash Flood Emergency' },
+  { code: 'Flash Flood Warning', family: 'flood', product: 'warning', tier: 'ordinary', points: 8, label: 'Flash Flood Warning' },
+  { code: 'Flash Flood Watch', family: 'flood', product: 'warning', tier: 'ordinary', points: 3, label: 'Flash Flood Watch' },
+] as const;
+
+/** Points for a warning outside the three named families. */
+export const HSI_OTHER_WARNING_POINTS = 3;
+
+/**
+ * Resolve a structured CAP event value to its code. Returns null for anything
+ * not in the fixed table, which keeps unrecognized codes from being scored by
+ * string heuristics.
+ */
+export function hsiCapEventFor(event: string | null | undefined): HsiCapEventCode | null {
+  if (typeof event !== 'string') return null;
+  const key = event.trim().toLowerCase();
+  if (!key) return null;
+  return HSI_CAP_EVENT_CODES.find((entry) => entry.code.toLowerCase() === key) ?? null;
+}
+
+/** Structured severity escalation: only the CAP severity field is consulted. */
+export function hsiSeverityRank(severity: string | null | undefined): number {
+  switch (String(severity || '').trim().toLowerCase()) {
+    case 'extreme': return 3;
+    case 'severe': return 2;
+    case 'moderate': return 1;
+    default: return 0;
   }
-  return [alert.event, alert.severity, alert.headline, alert.description, parameters]
-    .filter((value) => typeof value === 'string' && value.trim().length > 0)
-    .join(' ')
-    .toLowerCase();
 }
 
 function outlookPoints(category: string | null | undefined, map: Record<string, number>): number {
@@ -759,131 +815,85 @@ function officialScore(input: HsiInput): ScoredCategory {
   const warnings = alerts.filter((alert) => String(alert.category).toLowerCase() === 'warning');
   const watches = alerts.filter((alert) => String(alert.category).toLowerCase() === 'watch');
 
-  const tornadoTier = (() => {
-    const relevant = warnings.filter((alert) => /tornado/i.test(alert.event));
-    if (relevant.length === 0) return null;
-    const texts = relevant.map(alertText);
-    if (texts.some((text) => /tornado emergency|catastrophic/.test(text))) return 'emergency' as const;
-    if (texts.some((text) => /pds|particularly dangerous situation|damage threat[^]{0,40}considerable/.test(text))) return 'pds' as const;
-    if (texts.some((text) => /confirmed/.test(text))) return 'confirmed' as const;
-    return 'warning' as const;
-  })();
-
-  const severeTier = (() => {
-    const relevant = warnings.filter((alert) => /severe thunderstorm/i.test(alert.event));
-    if (relevant.length === 0) return null;
-    return relevant.some((alert) => /destructive/.test(alertText(alert))) ? 'destructive' as const : 'warning' as const;
-  })();
-
-  const floodTier = (() => {
-    const relevant = warnings.filter((alert) => /flash flood/i.test(alert.event));
-    if (relevant.length === 0) return null;
-    return relevant.some((alert) => /emergency/.test(alertText(alert))) ? 'emergency' as const : 'warning' as const;
-  })();
-
-  if (tornadoTier) {
-    usable += 1;
-    const points = tornadoTier === 'emergency' ? 30 : tornadoTier === 'pds' ? 24 : tornadoTier === 'confirmed' ? 20 : 16;
-    const label = tornadoTier === 'emergency'
-      ? 'Tornado Emergency'
-      : tornadoTier === 'pds'
-        ? 'PDS Tornado Warning'
-        : tornadoTier === 'confirmed'
-          ? 'Confirmed Tornado Warning'
-          : 'Tornado Warning';
-    const alert = warnings.find((item) => /tornado/i.test(item.event));
-    pushFactor(factors, 'official', {
-      id: 'official-tornado',
-      label,
-      effect: 'POSITIVE',
-      value: label,
-      detail: `${alert?.event || 'Tornado Warning'}${alert?.areaDesc ? ` — ${alert.areaDesc}` : ''}`,
-      points,
-      source: 'NWS alerts',
-    });
-  } else if (alertsKnown) {
-    const watch = watches.find((alert) => /tornado/i.test(alert.event));
-    if (watch) {
-      usable += 1;
-      pushFactor(factors, 'official', {
-        id: 'official-tornado-watch',
-        label: 'Tornado Watch',
-        effect: 'POSITIVE',
-        value: watch.event,
-        detail: watch.areaDesc || 'Tornado watch in scope',
-        points: 6,
-        source: 'NWS alerts',
-      });
+  /*
+   * Phase 19: official signals are scored from the structured CAP taxonomy
+   * only. Each alert is resolved by exact event code, and tier escalation uses
+   * the structured severity field. Free text is never read, so an alert cannot
+   * be upgraded by what its headline or description happens to say.
+   */
+  /**
+   * Score a hazard family from the structured CAP codes only. The returned label
+   * is the label of the code that actually matched, so the factor always names
+   * the alert NWS published.
+   */
+  const familyPoints = (family: HsiOfficialFamily): { points: number; label: string } | null => {
+    const matches = warnings
+      .map((alert) => hsiCapEventFor(alert.event))
+      .filter((code): code is HsiCapEventCode => code !== null && code.family === family && code.product === 'warning');
+    if (matches.length === 0) return null;
+    // Emergency tier is an exact code (e.g. Tornado Emergency). A structured
+    // severity of Extreme escalates an ordinary warning into its family's top
+    // tier — the only structured escalation signal this engine consults.
+    const emergencyCode = matches.find((code) => code.tier === 'emergency');
+    if (emergencyCode) return { points: emergencyCode.points, label: emergencyCode.label };
+    const best = matches.reduce((top, code) => (code.points > top.points ? code : top));
+    const escalated = warnings.some(
+      (alert) => hsiCapEventFor(alert.event)?.family === family && hsiSeverityRank(alert.severity) >= 3
+    );
+    if (escalated) {
+      const top = HSI_CAP_EVENT_CODES.filter((entry) => entry.family === family && entry.tier === 'emergency')
+        .sort((a, b) => b.points - a.points)[0];
+      if (top) return { points: top.points, label: top.label };
     }
+    return { points: best.points, label: best.label };
+  };
+
+  const familyAlert = (family: HsiOfficialFamily): IntensityAlert | undefined =>
+    warnings.find((alert) => hsiCapEventFor(alert.event)?.family === family);
+
+  const familyWatch = (family: HsiOfficialFamily): IntensityAlert | undefined =>
+    watches.find((alert) => hsiCapEventFor(alert.event)?.family === family && hsiCapEventFor(alert.event)!.product === 'warning');
+
+  const families: HsiOfficialFamily[] = ['tornado', 'severe', 'flood'];
+  const scoredFamilies: Array<{ family: HsiOfficialFamily; points: number; label: string }> = [];
+  for (const family of families) {
+    const scored = familyPoints(family);
+    if (scored === null) continue;
+    scoredFamilies.push({ family, points: scored.points, label: scored.label });
+    usable += 1;
+    const alert = familyAlert(family);
+    pushFactor(factors, 'official', {
+      id: family === 'tornado' ? 'official-tornado' : family === 'severe' ? 'official-severe' : 'official-flood',
+      label: scored.label,
+      effect: 'POSITIVE',
+      value: scored.label,
+      detail: `${alert?.event || scored.label}${alert?.areaDesc ? ` — ${alert.areaDesc}` : ''}`,
+      points: scored.points,
+      source: 'NWS alerts (structured CAP event code)',
+    });
   }
 
-  if (severeTier) {
+  for (const family of families) {
+    if (scoredFamilies.some((scored) => scored.family === family)) continue;
+    if (!alertsKnown) continue;
+    const watch = familyWatch(family);
+    if (!watch) continue;
     usable += 1;
-    const points = severeTier === 'destructive' ? 14 : 8;
-    const label = severeTier === 'destructive' ? 'Destructive Severe Thunderstorm Warning' : 'Severe Thunderstorm Warning';
-    const alert = warnings.find((item) => /severe thunderstorm/i.test(item.event));
+    const code = hsiCapEventFor(watch.event)!;
     pushFactor(factors, 'official', {
-      id: 'official-severe',
-      label,
+      id: `${family === 'tornado' ? 'official-tornado' : family === 'severe' ? 'official-severe' : 'official-flood'}-watch`,
+      label: code.label,
       effect: 'POSITIVE',
-      value: label,
-      detail: `${alert?.event || 'Severe Thunderstorm Warning'}${alert?.areaDesc ? ` — ${alert.areaDesc}` : ''}`,
-      points,
-      source: 'NWS alerts',
+      value: watch.event,
+      detail: watch.areaDesc || `${code.label} in scope`,
+      points: code.points,
+      source: 'NWS alerts (structured CAP event code)',
     });
-  } else if (alertsKnown) {
-    const watch = watches.find((alert) => /severe thunderstorm/i.test(alert.event));
-    if (watch) {
-      usable += 1;
-      pushFactor(factors, 'official', {
-        id: 'official-severe-watch',
-        label: 'Severe Thunderstorm Watch',
-        effect: 'POSITIVE',
-        value: watch.event,
-        detail: watch.areaDesc || 'Severe thunderstorm watch in scope',
-        points: 4,
-        source: 'NWS alerts',
-      });
-    }
-  }
-
-  if (floodTier) {
-    usable += 1;
-    const points = floodTier === 'emergency' ? 14 : 8;
-    const label = floodTier === 'emergency' ? 'Flash Flood Emergency' : 'Flash Flood Warning';
-    const alert = warnings.find((item) => /flash flood/i.test(item.event));
-    pushFactor(factors, 'official', {
-      id: 'official-flood',
-      label,
-      effect: 'POSITIVE',
-      value: label,
-      detail: `${alert?.event || 'Flash Flood Warning'}${alert?.areaDesc ? ` — ${alert.areaDesc}` : ''}`,
-      points,
-      source: 'NWS alerts',
-    });
-  } else if (alertsKnown) {
-    const watch = watches.find((alert) => /flash flood/i.test(alert.event));
-    if (watch) {
-      usable += 1;
-      pushFactor(factors, 'official', {
-        id: 'official-flood-watch',
-        label: 'Flash Flood Watch',
-        effect: 'POSITIVE',
-        value: watch.event,
-        detail: watch.areaDesc || 'Flash flood watch in scope',
-        points: 3,
-        source: 'NWS alerts',
-      });
-    }
   }
 
   if (alertsKnown) {
     usable += 1;
-    const otherWarnings = warnings.filter((alert) =>
-      !/tornado/i.test(alert.event) &&
-      !/severe thunderstorm/i.test(alert.event) &&
-      !/flash flood/i.test(alert.event)
-    );
+    const otherWarnings = warnings.filter((alert) => hsiCapEventFor(alert.event) === null);
     if (otherWarnings.length > 0) {
       pushFactor(factors, 'official', {
         id: 'official-other',
