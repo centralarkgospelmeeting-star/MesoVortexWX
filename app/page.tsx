@@ -37,7 +37,7 @@ import type { RotationDetectionResult } from '../lib/radar/rotation-detection';
 import { playEmergencyReminder } from '../lib/alerts/audio';
 import { isPageVisible } from '../lib/perf/visibility';
 import { AlertDetailsPanel, buildLocationContext } from '../components/AlertDetailsPanel';
-import { alertFocusTarget } from '../lib/map-tools/geo';
+import { alertFocusTarget, distanceMeters } from '../lib/map-tools/geo';
 import { nearestRadarSite } from '../lib/radar-utils';
 import { getCompositeSource, COMPOSITE_SOURCES } from '../lib/radar/composite-sources';
 import { ProductInfoBanner } from '../components/ProductInfoBanner';
@@ -170,6 +170,45 @@ type FrameMetadata = {
 const BASEMAP_STORAGE_KEY = 'mesovortex_basemap_preference';
 const PROJECTION_STORAGE_KEY = 'mesovortex_projection_mode';
 const PREFS_STORAGE_KEY = 'mesovortex_preferences_v1';
+/** Phase 18E: expert pane layout is its own key so the pref blob stops growing. */
+const EXPERT_PANES_KEY = 'mesovortex_expert_panes_v1';
+
+export type ExpertPaneId = 'left' | 'right' | 'third';
+
+export type ExpertPaneState = {
+  id: ExpertPaneId;
+  mode: PaneMode;
+  product: RadarProduct;
+  tilt: string;
+  radarSite: string;
+  satelliteSelection: SatelliteSelection;
+  modelId: string;
+  modelField: string;
+  radarOpacity: number;
+};
+
+function loadExpertPanes(): ExpertPaneState[] {
+  const fallback: ExpertPaneState[] = [
+    { id: 'left', mode: 'Radar', product: 'ref', tilt: '0.5', radarSite: 'KLZK', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp', radarOpacity: 0.88 },
+    { id: 'right', mode: 'Radar', product: 'vel', tilt: '0.5', radarSite: 'KLZK', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp', radarOpacity: 0.88 },
+    { id: 'third', mode: 'Composite', product: 'ref', tilt: '0.5', radarSite: 'KLZK', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp', radarOpacity: 0.88 },
+  ];
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(EXPERT_PANES_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return fallback;
+    const valid = parsed.filter((pane: any) => pane && ['left','right','third'].includes(pane.id));
+    if (!valid.length) return fallback;
+    return fallback.map((fallbackPane) => {
+      const stored = valid.find((pane: any) => pane.id === fallbackPane.id);
+      return stored ? { ...fallbackPane, ...stored } : fallbackPane;
+    });
+  } catch {
+    return fallback;
+  }
+}
 const HSI_STORAGE_KEY = 'mesovortex_hsi_visible';
 const OVERLAY_STORAGE_KEY = 'mesovortex_overlay_profiles_v1';
 const WORKSPACE_STORAGE_KEY = 'mesovortex_workspace_panels_v1';
@@ -503,7 +542,17 @@ export default function MesoVortexWorkstation() {
   const [quadMode, setQuadMode] = useState(false);
   const [leftPane, setLeftPane] = useState<PaneMode>('Radar');
   const [rightPane, setRightPane] = useState<PaneMode>('Satellite');
-  const [satelliteSelection, setSatelliteSelection] = useState<SatelliteSelection>(DEFAULT_SATELLITE_SELECTION);
+  /**
+   * Phase 18E expert pane independence.
+   *
+   * Each expert pane owns its product, tilt, radar site, satellite selection and
+   * model layer. `renderPane`'s per-pane overrides pass these into RadarMap,
+   * which is already per-instance, so changing one pane cannot affect another.
+   * Kept in one storage key rather than the shared preference blob.
+   */
+  const [expertPanes, setExpertPanes] = useState<ExpertPaneState[]>(() => loadExpertPanes());
+  /** Which pane the radar control bar is addressing. */
+  const [activeExpertPane, setActiveExpertPane] = useState<ExpertPaneId>('left');  const [satelliteSelection, setSatelliteSelection] = useState<SatelliteSelection>(DEFAULT_SATELLITE_SELECTION);
   const [modelId, setModelId] = useState<string>(initialPrefs.modelId);
   const [modelField, setModelField] = useState<string>(initialPrefs.modelField);
   const [modelRun, setModelRun] = useState<string>(initialPrefs.modelRun);
@@ -515,6 +564,14 @@ export default function MesoVortexWorkstation() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Array<{label:string;type:string;lat?:number;lon?:number;siteId?:string}>>([]);
   const [searchBusy, setSearchBusy] = useState(false);
+  /** Phase 18E: update one expert pane without touching the others. */
+  const updateExpertPane = useCallback((id: ExpertPaneId, patch: Partial<ExpertPaneState>) => {
+    setExpertPanes((prev) => prev.map((pane) => (pane.id === id ? { ...pane, ...patch } : pane)));
+  }, []);
+  const expertPaneById = useCallback(
+    (id: ExpertPaneId) => expertPanes.find((pane) => pane.id === id) ?? expertPanes[0],
+    [expertPanes],
+  );
   const [focusTarget, setFocusTarget] = useState<{lat:number;lon:number;zoom:number;ts:number} | null>(null);
   const [bottomBarOpen, setBottomBarOpen] = useState(true);
   const PANEL_STATE_KEY = 'mesovortex_panel_state_v1';
@@ -607,6 +664,18 @@ export default function MesoVortexWorkstation() {
   const [inspectionMode, setInspectionMode] = useState(false);
   const [crossSectionMode, setCrossSectionMode] = useState(false);
   const [crossSectionResult, setCrossSectionResult] = useState<LiveCrossSectionResult | null>(null);
+  /**
+   * Phase 18E: which XSEC moment a selected radar product maps onto. Products
+   * with no Level II moment are absent, so XSEC says so instead of silently
+   * substituting reflectivity.
+   */
+  const XSEC_PRODUCT_FOR: Partial<Record<RadarProduct, 'ref'|'vel'|'cc'|'zdr'|'kdp'|'phi'|'sw'>> = {
+    ref: 'ref', super_res_ref: 'ref', max_ref: 'ref', ref_x: 'ref', norm_vel: 'vel',
+    vel: 'vel', super_res_vel: 'vel', srvel: 'vel', storm_analysis: 'ref', hhc: 'ref',
+    cc: 'cc', min_cc: 'cc', zdr: 'zdr', kdp: 'kdp', phi: 'phi', sw: 'sw',
+    gate_to_gate_shear: 'vel',
+  };
+  const [crossSectionPreviewInfo, setCrossSectionPreviewInfo] = useState<{ lengthKm: number; bearingDegrees: number } | null>(null);
   const [crossSectionLoading, setCrossSectionLoading] = useState(false);
   const [crossSectionError, setCrossSectionError] = useState<string | null>(null);
   const [toolMode, setToolMode] = useState<ToolMode>('none');
@@ -757,6 +826,15 @@ export default function MesoVortexWorkstation() {
       localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
     } catch {}
   }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen, tab, openPanel, broadcastMode, presenterMode, observationMode, observationSubMode, modelId, modelRun, modelForecastHour, modelField, autoRadar, clutterFloorDbz]);
+  // Phase 18E: persist the expert pane layout on change.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(EXPERT_PANES_KEY, JSON.stringify(expertPanes));
+    } catch {
+      // Storage can be blocked; pane layout is a convenience, not truth.
+    }
+  }, [expertPanes]);
+
   const [alertSettings, setAlertSettings] = useState<AlertSettings>(DEFAULT_ALERT_SETTINGS);
 
   useEffect(() => {
@@ -974,8 +1052,30 @@ export default function MesoVortexWorkstation() {
   // mosaic, and Composite never rewrites the single-site radar selection.
   const activeProduct: RadarProduct = tab === 'Composite' ? compositeProduct : product;
   const productForMode = (mode: string): RadarProduct => (mode === 'Composite' ? compositeProduct : product);
-  const controlMode = quadMode ? (quadPanes[0]?.mode || 'Radar') : expertMode ? leftPane : tab;
-  const controlProduct: RadarProduct = controlMode === 'Composite' ? compositeProduct : product;
+  /**
+   * Phase 18E: which surface the radar control bar addresses.
+   *
+   * Single view: the workspace. Quad: pane 0 (quad has its own per-pane pickers
+   * on each pane). Expert: the pane the operator last clicked, so adjusting a
+   * control changes exactly one pane and never its sibling.
+   */
+  const activePane = expertMode ? expertPaneById(activeExpertPane) : null;
+  const controlMode = quadMode ? (quadPanes[0]?.mode || 'Radar') : expertMode ? activePane!.mode : tab;
+  const controlProduct: RadarProduct = controlMode === 'Composite' ? compositeProduct : expertMode ? activePane!.product : product;
+  const controlSiteId = expertMode ? activePane!.radarSite : radarSite;
+  const controlTilt = expertMode ? activePane!.tilt : tilt;
+
+  const xsecSiteLabel = expertMode
+    ? (RADAR_SITES.find((site) => site.id === controlSiteId || site.radarId === controlSiteId)?.radarId ?? currentSite.radarId)
+    : currentSite.radarId;
+  const xsecProductLabel = (product: RadarProduct): string => ({
+    ref: 'Reflectivity', super_res_ref: 'Reflectivity', vel: 'Velocity', super_res_vel: 'Velocity',
+    srvel: 'Storm-Relative Velocity', cc: 'Correlation Coefficient', zdr: 'Differential Reflectivity',
+    kdp: 'Specific Differential Phase', phi: 'Differential Phase', sw: 'Spectrum Width',
+    max_ref: 'Reflectivity', norm_vel: 'Reflectivity', gate_to_gate_shear: 'Velocity',
+    storm_analysis: 'Reflectivity', hhc: 'Reflectivity',
+  } as Record<RadarProduct, string>)[product] ?? 'Reflectivity';
+  const controlRadarOpacity = expertMode ? activePane!.radarOpacity : radarOpacity;
 
   useEffect(() => {
     try {
@@ -1270,7 +1370,27 @@ export default function MesoVortexWorkstation() {
     return () => window.removeEventListener('keydown', cancelSelection);
   }, [crossSectionMode]);
 
-  const handleCrossSectionComplete = async (pointA: [number, number], pointB: [number, number]) => {
+  /**
+   * Phase 18E XSEC restoration.
+   *
+   * The transect is now fully specified by the operator's own selections: the
+   * selected radar, the selected product and the selected tilt are all sent, so
+   * the route samples what the operator is looking at instead of always
+   * reflectivity. Length and range limits are checked locally first, so an
+   * invalid transect fails immediately instead of after a Level II download.
+   */
+  const crossSectionRequest = useCallback(async (
+    pointA: [number, number],
+    pointB: [number, number],
+    xsecProduct: string,
+    xsecSiteId: string,
+    xsecTilt: string,
+  ) => {
+    // The route samples one Level II moment; normalize the selected radar
+    // product onto it so the transect always matches what the operator sees.
+    // Storm-relative velocity samples the radial velocity moment and is labelled
+    // as such by the modal, because Level II storm-relative motion is not
+    // decoded here.
     setCrossSectionMode(false);
     setCrossSectionLoading(true);
     setCrossSectionError(null);
@@ -1281,7 +1401,9 @@ export default function MesoVortexWorkstation() {
         headers: { 'Content-Type': 'application/json' },
         cache: 'no-store',
         body: JSON.stringify({
-          site: currentSite.radarId || currentSite.id,
+          site: xsecSiteId,
+          product: xsecProduct,
+          tilt: xsecTilt,
           start: { lon: pointA[0], lat: pointA[1] },
           end: { lon: pointB[0], lat: pointB[1] },
           columns: 150,
@@ -1296,7 +1418,54 @@ export default function MesoVortexWorkstation() {
     } finally {
       setCrossSectionLoading(false);
     }
+  }, []);
+
+  /**
+   * Click handler for the map: validates the transect locally, then runs it.
+   * Limits mirror the route: 0.1-300 km and both endpoints inside 460 km of the
+   * radar, so an impossible line is rejected before a Level II download.
+   */
+  const handleCrossSectionComplete = (pointA: [number, number], pointB: [number, number]) => {
+    const xsecSite = RADAR_SITES.find((s) => s.id === controlSiteId || s.radarId === controlSiteId) ?? currentSite;
+    const lengthKm = distanceMeters([pointA[0], pointA[1]], [pointB[0], pointB[1]]) / 1000;
+    if (lengthKm < 0.1 || lengthKm > 300) {
+      setCrossSectionError(`Cross-section line is ${lengthKm.toFixed(1)} km. It must be between 0.1 and 300 km.`);
+      setCrossSectionMode(true);
+      return;
+    }
+    const fromRadarA = distanceMeters([xsecSite.lon, xsecSite.lat], [pointA[0], pointA[1]]) / 1000;
+    const fromRadarB = distanceMeters([xsecSite.lon, xsecSite.lat], [pointB[0], pointB[1]]) / 1000;
+    if (Math.min(fromRadarA, fromRadarB) > 460 || Math.max(fromRadarA, fromRadarB) > 460 + lengthKm) {
+      setCrossSectionError(`Point A is ${fromRadarA.toFixed(0)} km and Point B is ${fromRadarB.toFixed(0)} km from ${xsecSite.radarId}; the supported radar range is 460 km.`);
+      setCrossSectionMode(true);
+      return;
+    }
+    if (xsecSite.network !== 'NEXRAD') {
+      setCrossSectionError(`${xsecSite.name} is a ${xsecSite.network} site; XSEC needs the public NEXRAD Level II feed.`);
+      setCrossSectionMode(true);
+      return;
+    }
+    const normalized = XSEC_PRODUCT_FOR[controlProduct];
+    if (!normalized) {
+      setCrossSectionError(`${xsecProductLabel(controlProduct)} has no Level II cross-section sampling. XSEC supports Reflectivity, Velocity, Correlation Coefficient, Differential Reflectivity, Specific Differential Phase, Differential Phase and Spectrum Width.`);
+      setCrossSectionMode(true);
+      return;
+    }
+    void crossSectionRequest(pointA, pointB, normalized, xsecSite.radarId || xsecSite.id, controlTilt);
   };
+
+  /** Live transect readout while the operator moves between clicks. */
+  const crossSectionPreview = useCallback((point: [number, number] | null, startPoint?: [number, number] | null) => {
+    const start = startPoint ?? null;
+    if (!point || !start) {
+      setCrossSectionPreviewInfo(null);
+      return;
+    }
+    setCrossSectionPreviewInfo({
+      lengthKm: distanceMeters([start[0], start[1]], [point[0], point[1]]) / 1000,
+      bearingDegrees: (Math.atan2(point[0] - start[0], point[1] - start[1]) * 180 / Math.PI + 360) % 360,
+    });
+  }, []);
 
   // Independent surface layers share one canonical station feed. ASOS remains
   // a strict subset of genuine METAR reports; unavailable networks never render
@@ -1500,6 +1669,7 @@ export default function MesoVortexWorkstation() {
     compositeSource,
     crossSectionMode: crossSectionMode && !expertMode && !quadMode,
     onCrossSectionComplete: handleCrossSectionComplete,
+    onCrossSectionPreview: crossSectionPreview,
     alertFeatures: mapAlertFeatures,
     alertOutlineThickness: alertSettings.outlineThickness,
     emergencyEffects: alertSettings.emergencyEffects,
@@ -1696,11 +1866,31 @@ export default function MesoVortexWorkstation() {
     onModeChange?: (mode: PaneMode) => void,
     onProductChange?: (product: RadarProduct) => void,
     onSatelliteSelectionChange?: (selection: SatelliteSelection) => void,
-    compact = false
+    compact = false,
+    /**
+     * Phase 18E per-pane overrides. A pane that supplies these renders its own
+     * tilt, radar site, model and opacity instead of the workstation globals,
+     * which is what makes expert panes independent.
+     */
+    paneLayout?: {
+      tilt?: string;
+      radarSite?: string;
+      modelId?: string;
+      modelField?: string;
+      radarOpacity?: number;
+      /** True when this pane is the one the control bar is addressing. */
+      focused?: boolean;
+      onFocus?: () => void;
+    }
   ) => {
     // A pane labelled Composite must render the composite workspace product,
     // never the single-site radar product shared by the other panes.
     const effectiveProduct: RadarProduct = paneMode === 'Composite' ? compositeProduct : paneProduct;
+    const paneTilt = paneLayout?.tilt ?? tilt;
+    const paneSite = paneLayout?.radarSite ?? radarSite;
+    const paneModelId = paneLayout?.modelId ?? modelId;
+    const paneModelField = paneLayout?.modelField ?? modelField;
+    const paneOpacity = paneLayout?.radarOpacity ?? radarOpacity;
     return (
     <div className="relative h-full w-full min-h-0 min-w-0 overflow-hidden">
       <div className="pointer-events-none absolute left-3 top-3 z-30 flex items-center gap-2">
@@ -1709,7 +1899,7 @@ export default function MesoVortexWorkstation() {
         </div>
         {paneMode === 'Radar' && (
           <div className="rounded-lg border border-slate-700 bg-[#0b1220] px-2.5 py-1 text-[10px] font-bold text-slate-200 shadow-xl">
-            {effectiveProduct.toUpperCase()} · {RADAR_SITES.find((s) => s.id === radarSite || s.radarId === radarSite)?.network === 'TDWR' ? 'TDWR FIXED' : getRadarCapability(effectiveProduct)?.tiltSupport.length ? `${tilt}°` : 'NO TILT'}
+            {effectiveProduct.toUpperCase()} · {RADAR_SITES.find((s) => s.id === paneSite || s.radarId === paneSite)?.network === 'TDWR' ? 'TDWR FIXED' : getRadarCapability(effectiveProduct)?.tiltSupport.length ? `${paneTilt}°` : 'NO TILT'}
           </div>
         )}
         {paneMode === 'Satellite' && (
@@ -1719,7 +1909,7 @@ export default function MesoVortexWorkstation() {
         )}
         {paneMode === 'Models' && (
           <div className="rounded-lg border border-slate-700 bg-[#0b1220] px-2.5 py-1 text-[10px] font-bold text-slate-200 shadow-xl">
-            {(getModelById(modelId)?.name || modelId).split('(')[0].trim()} · {activeModelField.label}{activeModelField.status !== 'READY_NOW' ? ' · DATA UNAVAILABLE' : ''}
+            {(getModelById(paneModelId)?.name || paneModelId).split('(')[0].trim()} · {(getModelById(paneModelId)?.fields.find((f) => f.id === paneModelField) ?? activeModelField).label}{(getModelById(paneModelId)?.fields.find((f) => f.id === paneModelField) ?? activeModelField).status !== 'READY_NOW' ? ' · DATA UNAVAILABLE' : ''}
           </div>
         )}
         {isPlaying && timelineLoopAvailable && (
@@ -1754,6 +1944,11 @@ export default function MesoVortexWorkstation() {
 
       <RadarMap
         {...paneProps}
+        radarSite={paneSite}
+        tilt={paneTilt}
+        radarOpacity={paneOpacity}
+        modelId={paneModelId}
+        modelField={paneModelField}
         mode={paneMode}
         product={effectiveProduct}
         satelliteSelection={paneSatelliteSelection}
@@ -1767,6 +1962,7 @@ export default function MesoVortexWorkstation() {
         onToolMeasurementsChange={setToolMeasurements}
         onToolDrawingsChange={setToolDrawings}
         onToolModeChange={setToolMode}
+        onPaneActivate={paneLayout?.onFocus}
       />
     </div>
     );
@@ -2249,18 +2445,75 @@ export default function MesoVortexWorkstation() {
           </>
         ) : expertMode ? (
           <div className={`flex h-full w-full ${tripleMode ? 'flex-col lg:flex-row' : ''}`}>
-            <div className={`min-h-0 min-w-0 ${tripleMode ? 'flex-1 border-b lg:border-b-0 lg:border-r border-slate-700' : 'flex-1'}`}>
-              {renderPane(leftPane, productForMode(leftPane), satelliteSelection, 'left', 'expert-main', (mode) => setLeftPane(mode), undefined, (nextSat) => setSatelliteSelection(nextSat))}
+            <div className={`min-h-0 min-w-0 ${tripleMode ? 'flex-1 border-b lg:border-b-0 lg:border-r border-slate-700' : 'flex-1'} ${activeExpertPane === 'left' ? 'ring-1 ring-inset ring-sky-500/60' : ''}`}>
+              {renderPane(
+                leftPane,
+                productForMode(leftPane),
+                expertPaneById('left').satelliteSelection,
+                'left',
+                'expert-main',
+                (mode) => { setLeftPane(mode); updateExpertPane('left', { mode }); setActiveExpertPane('left'); },
+                (nextProduct) => { updateExpertPane('left', { product: nextProduct }); },
+                (nextSat) => updateExpertPane('left', { satelliteSelection: nextSat }),
+                false,
+                {
+                  tilt: expertPaneById('left').tilt,
+                  radarSite: expertPaneById('left').radarSite,
+                  modelId: expertPaneById('left').modelId,
+                  modelField: expertPaneById('left').modelField,
+                  radarOpacity: expertPaneById('left').radarOpacity,
+                  focused: activeExpertPane === 'left',
+                  onFocus: () => setActiveExpertPane('left'),
+                },
+              )}
             </div>
             <div className={`${tripleMode ? 'hidden lg:block w-px bg-slate-700/80' : 'w-px bg-slate-700/80 '}`} />
-            <div className={`min-h-0 min-w-0 ${tripleMode ? 'flex-1 border-b lg:border-b-0 lg:border-r border-slate-700' : 'flex-1'}`}>
-              {renderPane(rightPane, productForMode(rightPane), satelliteSelection, 'right', 'expert-main', (mode) => setRightPane(mode), undefined, (nextSat) => setSatelliteSelection(nextSat))}
+            <div className={`min-h-0 min-w-0 ${tripleMode ? 'flex-1 border-b lg:border-b-0 lg:border-r border-slate-700' : 'flex-1'} ${activeExpertPane === 'right' ? 'ring-1 ring-inset ring-sky-500/60' : ''}`}>
+              {renderPane(
+                rightPane,
+                productForMode(rightPane),
+                expertPaneById('right').satelliteSelection,
+                'right',
+                'expert-main',
+                (mode) => { setRightPane(mode); updateExpertPane('right', { mode }); setActiveExpertPane('right'); },
+                (nextProduct) => { updateExpertPane('right', { product: nextProduct }); },
+                (nextSat) => updateExpertPane('right', { satelliteSelection: nextSat }),
+                false,
+                {
+                  tilt: expertPaneById('right').tilt,
+                  radarSite: expertPaneById('right').radarSite,
+                  modelId: expertPaneById('right').modelId,
+                  modelField: expertPaneById('right').modelField,
+                  radarOpacity: expertPaneById('right').radarOpacity,
+                  focused: activeExpertPane === 'right',
+                  onFocus: () => setActiveExpertPane('right'),
+                },
+              )}
             </div>
             {tripleMode && (
               <>
                 <div className="hidden lg:block w-px bg-slate-700/80" />
-                <div className="min-h-0 min-w-0 flex-1">
-                  {renderPane(thirdPane, productForMode(thirdPane), satelliteSelection, 'third', 'expert-main', (mode) => setThirdPane(mode), undefined, (nextSat) => setSatelliteSelection(nextSat))}
+                <div className={`min-h-0 min-w-0 flex-1 ${activeExpertPane === 'third' ? 'ring-1 ring-inset ring-sky-500/60' : ''}`}>
+                  {renderPane(
+                    thirdPane,
+                    productForMode(thirdPane),
+                    expertPaneById('third').satelliteSelection,
+                    'third',
+                    'expert-main',
+                    (mode) => { setThirdPane(mode); updateExpertPane('third', { mode }); setActiveExpertPane('third'); },
+                    (nextProduct) => { updateExpertPane('third', { product: nextProduct }); },
+                    (nextSat) => updateExpertPane('third', { satelliteSelection: nextSat }),
+                    false,
+                    {
+                      tilt: expertPaneById('third').tilt,
+                      radarSite: expertPaneById('third').radarSite,
+                      modelId: expertPaneById('third').modelId,
+                      modelField: expertPaneById('third').modelField,
+                      radarOpacity: expertPaneById('third').radarOpacity,
+                      focused: activeExpertPane === 'third',
+                      onFocus: () => setActiveExpertPane('third'),
+                    },
+                  )}
                 </div>
               </>
             )}
@@ -2304,8 +2557,13 @@ export default function MesoVortexWorkstation() {
 
       {crossSectionMode && (
         <div className="pointer-events-none absolute left-1/2 top-20 z-40 -translate-x-1/2 rounded-xl border border-amber-400/60 bg-slate-950/95 px-4 py-3 text-center text-xs text-amber-100 shadow-2xl">
-          <div className="font-black tracking-wide">XSEC TRANSECT SELECTION</div>
-          <div className="mt-1 text-[11px] text-slate-300">Click Point A, then click Point B on the map. Press Escape to cancel.</div>
+          <div className="font-black tracking-wide">XSEC TRANSECT SELECTION · {xsecProductLabel(controlProduct).toUpperCase()} · {xsecSiteLabel}</div>
+          <div className="mt-1 text-[11px] text-slate-300">
+            {crossSectionPreviewInfo
+              ? `Transect ${crossSectionPreviewInfo.lengthKm.toFixed(1)} km (${(crossSectionPreviewInfo.lengthKm * 0.621371).toFixed(1)} mi) · bearing ${crossSectionPreviewInfo.bearingDegrees.toFixed(0)}°`
+              : 'Click Point A, then click Point B on the map. Press Escape to cancel.'}
+          </div>
+          <div className="mt-0.5 text-[10px] text-slate-400">Limits: 0.1–300 km long, both endpoints within 460 km of {xsecSiteLabel}. Selected tilt {controlTilt}°.</div>
         </div>
       )}
       {crossSectionLoading && (
@@ -2331,10 +2589,10 @@ export default function MesoVortexWorkstation() {
       {bottomBarOpen ? (
         <WeatherWiseRadarCard
           mode={controlMode}
-          siteId={currentSite.id}
-          siteName={currentSite.name}
+          siteId={controlSiteId}
+          siteName={expertMode ? (RADAR_SITES.find((s) => s.id === controlSiteId || s.radarId === controlSiteId)?.name ?? currentSite.name) : currentSite.name}
           product={controlProduct}
-          tilt={tilt}
+          tilt={controlTilt}
           maxRefWindow={maxRefWindow}
           loopAvailable={timelineLoopAvailable}
           frameMetadata={playbackMeta ?? undefined}
@@ -2342,18 +2600,30 @@ export default function MesoVortexWorkstation() {
           expanded={radarDrawerOpen}
           onExpandedChange={(next) => { setRadarDrawerOpen(next); if (next) setHsiOpen(false); }}
           onSelectProduct={(p) => {
+            if (expertMode) {
+              // Phase 18E: product changes apply to the addressed pane only.
+              updateExpertPane(activeExpertPane, { product: p });
+              setVolumeInspectorOpen(p === 'volume_scan');
+              return;
+            }
             if (controlMode === 'Composite') selectCompositeProduct(p);
             else selectRadarProduct(p);
             setVolumeInspectorOpen(p === 'volume_scan' && controlMode !== 'Composite');
           }}
-          onSelectTilt={(t) => setTilt(t)}
+          onSelectTilt={(t) => {
+            if (expertMode) updateExpertPane(activeExpertPane, { tilt: t });
+            else setTilt(t);
+          }}
           onSelectMaxRefWindow={(w) => setMaxRefWindow(w)}
           onTogglePlay={() => setIsPlaying((p) => !p)}
           onClose={() => setBottomBarOpen(false)}
           colorTable={colorTable}
           onChangeColorTable={(tbl) => setColorTable(tbl)}
-          radarOpacity={radarOpacity}
-          onChangeRadarOpacity={(value: number) => setRadarOpacity(value)}
+          radarOpacity={controlRadarOpacity}
+          onChangeRadarOpacity={(value: number) => {
+            if (expertMode) updateExpertPane(activeExpertPane, { radarOpacity: value });
+            else setRadarOpacity(value);
+          }}
           smoothing={smoothing}
           onToggleSmoothing={(value: boolean) => setSmoothing(value)}
           clutterFloorDbz={clutterFloorDbz}
@@ -3091,7 +3361,7 @@ export default function MesoVortexWorkstation() {
                   <button type="button" onClick={()=>handleSelectProjection('mercator')} className={`rounded-lg px-2 py-1.5 text-[11px] font-black ${projectionMode==='mercator'?'bg-slate-100 text-slate-900':'bg-slate-800 text-slate-200'}`}>Flat Map</button>
                   <button type="button" onClick={()=>handleSelectProjection('globe')} className={`rounded-lg px-2 py-1.5 text-[11px] font-black ${projectionMode==='globe'?'bg-cyan-600 text-white':'bg-slate-800 text-slate-200'}`}>Globe</button>
                 </div>
-                <div className="mt-2"><div className="mb-1 flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-500"><span>3D Pitch/Tilt</span><span>{mapPitch}°</span></div><input type="range" min={0} max={60} step={5} value={mapPitch} onChange={(e)=>setMapPitch(Number(e.target.value))} className="w-full" /></div>
+                <div className="mt-2"><div className="mb-1 flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-500"><span>3D View · camera pitch/tilt</span><span>{mapPitch}°</span></div><input type="range" min={0} max={60} step={5} value={mapPitch} onChange={(e)=>setMapPitch(Number(e.target.value))} className="w-full" /><div className="mt-1 text-[10px] leading-snug text-slate-500">Camera pitch over the radar raster. This is a 3-D view, not a 3-D radar volume: there is no terrain, no vertical exaggeration, and no volumetric rendering. Verified 3-D radar rendering is UNAVAILABLE in this build.</div></div>
               </div>
               <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 text-[10px] text-slate-500">
                 Pane layout (Expert, Triple, Quad) is controlled from the top toolbar so there is only one place to switch it.

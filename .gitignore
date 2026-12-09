@@ -31,3 +31,7 @@ Thumbs.db
 
 # MesoAI append-only learning data (runtime, never committed)
 data/mesoai/
+
+# Python bytecode cache from the GLM fetch script
+__pycache__/
+*.pyc

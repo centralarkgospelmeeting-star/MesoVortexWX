@@ -162,6 +162,10 @@ export interface RadarMapProps {
   alertOutlineThickness?: number;
   emergencyEffects?: boolean;
   onCrossSectionComplete?: (pointA: [number, number], pointB: [number, number]) => void;
+  /** Phase 18E: live cursor position while a cross-section line is being drawn. */
+  onCrossSectionPreview?: (point: [number, number] | null, startPoint?: [number, number] | null) => void;
+  /** Phase 18E: makes this pane the one the control bar addresses. */
+  onPaneActivate?: () => void;
   onToolMeasurementsChange?: (items: MapToolMeasurement[]) => void;
   onToolDrawingsChange?: (items: MapToolDrawing[]) => void;
   /** Controlled user drawings. When provided, the parent owns persistence. */
@@ -219,6 +223,11 @@ const ROTATION_MARKER_RING_FILL_ID = 'mv-rotation-detection-ring-fill';
 const ROTATION_MARKER_TRACK_SOURCE_ID = 'mv-rotation-detection-track-source';
 const ROTATION_MARKER_TRACK_LAYER_ID = 'mv-rotation-detection-track-line';
 const ROTATION_MARKER_LABEL_ID = 'mv-rotation-detection-label';
+const XSEC_LINE_SOURCE_ID = 'mv-xsec-line-source';
+const XSEC_LINE_LAYER_ID = 'mv-xsec-line';
+const XSEC_MARKER_SOURCE_ID = 'mv-xsec-marker-source';
+const XSEC_MARKER_LAYER_ID = 'mv-xsec-marker';
+const XSEC_LABEL_LAYER_ID = 'mv-xsec-label';
 const RASTER_SOURCE_IDS = [RADAR_SOURCE_ID, RADAR_PREVIOUS_SOURCE_ID, SATELLITE_SOURCE_ID, SATELLITE_OVERLAY_SOURCE_ID];
 const FASTSCAN_REVEAL_MS = 6000;
 // Phase 18D: the radar layer never drops below this fraction during a scan
@@ -269,6 +278,8 @@ const HURRICANE_CURRENT_HALO_ID = 'mv-hurricane-current-halo';
 const HURRICANE_CURRENT_CIRCLE_ID = 'mv-hurricane-current-circle';
 const HURRICANE_CURRENT_LABEL_ID = 'mv-hurricane-current-label';
 const GLM_SOURCE_ID = 'mv-glm-source';
+const GLM_DENSITY_SOURCE_ID = 'mv-glm-density-source';
+const GLM_DENSITY_LAYER_ID = 'mv-glm-density';
 const GLM_LAYER_ID = 'mv-glm-layer';
 const GLM_GLOW_ID = 'mv-glm-glow';
 const MODEL_SOURCE_ID = 'mv-model-source';
@@ -454,6 +465,8 @@ export function RadarMap({
   alertOutlineThickness = 2,
   emergencyEffects = true,
   onCrossSectionComplete,
+  onCrossSectionPreview,
+  onPaneActivate,
   onToolMeasurementsChange,
   onToolDrawingsChange,
   toolDrawings: controlledToolDrawings,
@@ -475,6 +488,9 @@ export function RadarMap({
   const toolDraftRef = useRef<LngLat[]>([]);
   const crossSectionStartRef = useRef<LngLat | null>(null);
   const onCrossSectionCompleteRef = useRef(onCrossSectionComplete);
+  const onCrossSectionPreviewRef = useRef(onCrossSectionPreview);
+  const onPaneActivateRef = useRef(onPaneActivate);
+  const crossSectionCursorRef = useRef<LngLat | null>(null);
   const toolModeRef = useRef<MapToolMode>(toolMode);
   const toolRevRef = useRef<number>(toolRevision);
   const onToolMeasurementsChangeRef = useRef(onToolMeasurementsChange);
@@ -519,11 +535,82 @@ export function RadarMap({
   const [liveOnly, setLiveOnly] = useState(false);
   const [hurricaneStatus, setHurricaneStatus] = useState<{ state: 'idle' | 'loading' | 'ready' | 'unavailable'; count: number; message?: string }>({ state: 'idle', count: 0 });
   const hurricaneHandlersBoundRef = useRef(false);
-  const [glmStatus, setGlmStatus] = useState<{ state: 'idle'|'loading'|'ready'|'unavailable'; count: number; message?: string }>({ state: 'idle', count: 0 });
+  const [glmStatus, setGlmStatus] = useState<{ state: 'idle'|'loading'|'ready'|'unavailable'; count: number; message?: string; densityCells?: number }>({ state: 'idle', count: 0 });
   const [modelStatus, setModelStatus] = useState<{ state: 'idle'|'ready'|'unavailable'; message?: string; source?: string; runTime?: string; forecastHour?: number | string; updateFrequency?: string; availability?: string }>({ state: 'idle' });
   const [tileErrorDismissed, setTileErrorDismissed] = useState(false);
   const [liveOnlyDismissed, setLiveOnlyDismissed] = useState(false);
   const [flashDismissed, setFlashDismissed] = useState(false);
+  /**
+   * Phase 18E XSEC A/B markers.
+   *
+   * A cross section is a two-click command with no other feedback, so the map
+   * now shows the A marker, the A→B line, and the A/B labels while the line is
+   * being drawn. Everything drawn here comes from the operator's own clicks and
+   * the live cursor; nothing is synthesized.
+   */
+  const updateCrossSectionOverlay = useCallback((map: MapLibreMap) => {
+    const a = crossSectionStartRef.current;
+    const b = crossSectionCursorRef.current;
+    const points: Array<{ id: string; label: string; position: [number, number] }> = [];
+    if (a) points.push({ id: 'a', label: 'A', position: [a[0], a[1]] });
+    if (a && b) points.push({ id: 'b', label: 'B', position: [b[0], b[1]] });
+    const line = a && b
+      ? { type: 'FeatureCollection' as const, features: [{ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: [[a[0], a[1]], [b[0], b[1]]] } }] }
+      : { type: 'FeatureCollection' as const, features: [] };
+
+    const existingLine = map.getSource(XSEC_LINE_SOURCE_ID) as any;
+    if (existingLine?.setData) existingLine.setData(line);
+    else if (!existingLine) map.addSource(XSEC_LINE_SOURCE_ID, { type: 'geojson', data: line });
+
+    const markers = { type: 'FeatureCollection' as const, features: points.map((p) => ({ type: 'Feature' as const, properties: { label: p.label }, geometry: { type: 'Point' as const, coordinates: p.position } })) };
+    const existingMarkers = map.getSource(XSEC_MARKER_SOURCE_ID) as any;
+    if (existingMarkers?.setData) existingMarkers.setData(markers);
+    else if (!existingMarkers) map.addSource(XSEC_MARKER_SOURCE_ID, { type: 'geojson', data: markers });
+
+    if (!map.getLayer(XSEC_LINE_LAYER_ID)) {
+      map.addLayer({
+        id: XSEC_LINE_LAYER_ID,
+        type: 'line',
+        source: XSEC_LINE_SOURCE_ID,
+        paint: { 'line-color': '#38bdf8', 'line-width': 2.4, 'line-dasharray': [5, 3] },
+      });
+    }
+    if (!map.getLayer(XSEC_MARKER_LAYER_ID)) {
+      map.addLayer({
+        id: XSEC_MARKER_LAYER_ID,
+        type: 'circle',
+        source: XSEC_MARKER_SOURCE_ID,
+        paint: {
+          'circle-radius': 7,
+          'circle-color': '#0ea5e9',
+          'circle-stroke-color': '#f8fafc',
+          'circle-stroke-width': 2,
+        },
+      });
+    }
+    if (!map.getLayer(XSEC_LABEL_LAYER_ID)) {
+      map.addLayer({
+        id: XSEC_LABEL_LAYER_ID,
+        type: 'symbol',
+        source: XSEC_MARKER_SOURCE_ID,
+        layout: {
+          'text-field': ['get', 'label'],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': 13,
+          'text-offset': [0, -1.5],
+          'text-anchor': 'bottom',
+          'text-allow-overlap': true,
+        },
+        paint: { 'text-color': '#f8fafc', 'text-halo-color': '#020617', 'text-halo-width': 1.8 },
+      });
+    }
+  }, []);
+
+  const removeCrossSectionOverlay = useCallback((map: MapLibreMap) => {
+    [XSEC_LABEL_LAYER_ID, XSEC_MARKER_LAYER_ID, XSEC_LINE_LAYER_ID].forEach((id) => { if (map.getLayer(id)) map.removeLayer(id); });
+    [XSEC_MARKER_SOURCE_ID, XSEC_LINE_SOURCE_ID].forEach((id) => { if (map.getSource(id)) map.removeSource(id); });
+  }, []);
+
   useEffect(() => { if (liveOnly) setLiveOnlyDismissed(false); }, [liveOnly]);
   useEffect(() => { if (flashEnabled) setFlashDismissed(false); }, [flashEnabled]);
   useEffect(() => { toolModeRef.current = toolMode; }, [toolMode]);
@@ -1470,6 +1557,16 @@ export function RadarMap({
         .addTo(map);
     };
     const onMove = (event: any) => {
+      if (crossSectionMode) {
+        // Phase 18E: while drawing a cross-section line, the live cursor draws
+        // the A→B preview and the page reports the transect length.
+        crossSectionCursorRef.current = [event.lngLat.lng, event.lngLat.lat];
+        if (crossSectionStartRef.current) {
+          onCrossSectionPreviewRef.current?.([event.lngLat.lng, event.lngLat.lat], [crossSectionStartRef.current[0], crossSectionStartRef.current[1]]);
+        }
+        updateCrossSectionOverlay(map);
+        return;
+      }
       if (!stationVisibleRef.current || !hitTestStationModels(stationPositionedRef.current, event.point.x, event.point.y)) {
         map.getCanvas().style.cursor = '';
       } else {
@@ -1482,7 +1579,7 @@ export function RadarMap({
       map.off('click', onClick);
       map.off('mousemove', onMove);
     };
-  }, [mapReady, crossSectionMode, inspectionMode, toolMode]);
+  }, [mapReady, crossSectionMode, inspectionMode, toolMode, updateCrossSectionOverlay]);
 
   const removeHurricaneLayers = useCallback((map: MapLibreMap) => {
     [
@@ -1653,8 +1750,8 @@ export function RadarMap({
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const removeGlm = () => {
-      [GLM_GLOW_ID, GLM_LAYER_ID].forEach(id => { if (map.getLayer(id)) map.removeLayer(id); });
-      if (map.getSource(GLM_SOURCE_ID)) map.removeSource(GLM_SOURCE_ID);
+      [GLM_GLOW_ID, GLM_LAYER_ID, GLM_DENSITY_LAYER_ID].forEach(id => { if (map.getLayer(id)) map.removeLayer(id); });
+      [GLM_SOURCE_ID, GLM_DENSITY_SOURCE_ID].forEach(id => { if (map.getSource(id)) map.removeSource(id); });
     };
     if (!showLightning) {
       removeGlm();
@@ -1677,10 +1774,56 @@ export function RadarMap({
         const src = map.getSource(GLM_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
         if (src) src.setData(fc as any);
         else map.addSource(GLM_SOURCE_ID, { type: 'geojson', data: fc as any });
+
+        // Phase 18E flash density. The points themselves say where flashes were;
+        // binning them into 0.1-degree cells is the same density descriptor the
+        // server derives, so the map now shows where lightning was concentrated
+        // instead of only showing uniform dots. No new data is fetched and no
+        // cell is filled where no flash fell.
+        const cellCounts = new Map<string, { lon: number; lat: number; count: number }>();
+        for (const feature of fc.features || []) {
+          const coords = feature?.geometry?.coordinates;
+          if (!Array.isArray(coords) || coords.length < 2) continue;
+          const lon = Number(coords[0]);
+          const lat = Number(coords[1]);
+          if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+          const key = `${Math.floor(lat / 0.1)}:${Math.floor(lon / 0.1)}`;
+          const entry = cellCounts.get(key);
+          if (entry) entry.count += 1;
+          else cellCounts.set(key, { lon: (Math.floor(lon / 0.1) + 0.5) * 0.1, lat: (Math.floor(lat / 0.1) + 0.5) * 0.1, count: 1 });
+        }
+        const densityFeatures: Array<{
+          type: 'Feature';
+          properties: { count: number };
+          geometry: { type: 'Point'; coordinates: [number, number] };
+        }> = [];
+        cellCounts.forEach((cell) => densityFeatures.push({
+          type: 'Feature' as const,
+          properties: { count: cell.count },
+          geometry: { type: 'Point' as const, coordinates: [cell.lon, cell.lat] },
+        }));
+        const density = { type: 'FeatureCollection' as const, features: densityFeatures };
+        const densitySrc = map.getSource(GLM_DENSITY_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+        if (densitySrc) densitySrc.setData(density as any);
+        else map.addSource(GLM_DENSITY_SOURCE_ID, { type: 'geojson', data: density as any });
+
         const beforeId = map.getLayer(MCD_FILL_ID) ? MCD_FILL_ID : map.getLayer(WARNINGS_FILL_ID) ? WARNINGS_FILL_ID : undefined;
+        if (!map.getLayer(GLM_DENSITY_LAYER_ID)) {
+          map.addLayer({
+            id: GLM_DENSITY_LAYER_ID,
+            type: 'circle',
+            source: GLM_DENSITY_SOURCE_ID,
+            paint: {
+              'circle-radius': ['interpolate', ['linear'], ['get', 'count'], 1, 4, 5, 9, 12, 15, 30, 26, 80, 40],
+              'circle-color': ['interpolate', ['linear'], ['get', 'count'], 1, '#fde68a', 5, '#fb923c', 12, '#ef4444', 30, '#b91c1c'],
+              'circle-opacity': 0.3,
+              'circle-blur': 0.75,
+            },
+          }, beforeId);
+        }
         if (!map.getLayer(GLM_GLOW_ID)) map.addLayer({ id: GLM_GLOW_ID, type: 'circle', source: GLM_SOURCE_ID, paint: { 'circle-radius': 5, 'circle-color': '#fde047', 'circle-opacity': 0.18, 'circle-blur': 0.6 } }, beforeId);
         if (!map.getLayer(GLM_LAYER_ID)) map.addLayer({ id: GLM_LAYER_ID, type: 'circle', source: GLM_SOURCE_ID, paint: { 'circle-radius': 2.2, 'circle-color': '#facc15', 'circle-stroke-color': '#713f12', 'circle-stroke-width': 0.4, 'circle-opacity': 0.9 } }, beforeId);
-        setGlmStatus({ state: 'ready', count: Number(data.count || fc.features?.length || 0) });
+        setGlmStatus({ state: 'ready', count: Number(data.count || fc.features?.length || 0), densityCells: density.features.length });
       } catch (e: any) {
         if (!cancelled) { removeGlm(); setGlmStatus({ state: 'unavailable', count: 0, message: String(e?.message || e) }); }
       }
@@ -2955,7 +3098,21 @@ export function RadarMap({
     if (mode !== 'Satellite') map.setPaintProperty(layerId, 'raster-resampling', resampling);
   }, [radarOpacity, smoothing, mapReady, mode]);
   useEffect(() => { onCrossSectionCompleteRef.current = onCrossSectionComplete; }, [onCrossSectionComplete]);
-  useEffect(() => { if (!crossSectionMode) crossSectionStartRef.current = null; }, [crossSectionMode]);
+  useEffect(() => { onCrossSectionPreviewRef.current = onCrossSectionPreview; }, [onCrossSectionPreview]);
+  useEffect(() => { onPaneActivateRef.current = onPaneActivate; }, [onPaneActivate]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!crossSectionMode) {
+      crossSectionStartRef.current = null;
+      crossSectionCursorRef.current = null;
+      onCrossSectionPreviewRef.current?.(null);
+      if (map && mapReady) removeCrossSectionOverlay(map);
+    } else if (map && mapReady) {
+      updateCrossSectionOverlay(map);
+    }
+  }, [crossSectionMode, mapReady, updateCrossSectionOverlay, removeCrossSectionOverlay]);
+
+
   useEffect(() => {
     alertOutlineThicknessRef.current = alertOutlineThickness;
     const map = mapRef.current;
@@ -3114,14 +3271,23 @@ export function RadarMap({
       refreshToolLayers();
     };
     const onClick = (e: any) => {
+      // Phase 18E: any plain click makes this pane the control bar's target.
+      onPaneActivateRef.current?.();
       if (crossSectionMode) {
         const point: LngLat = [e.lngLat.lng, e.lngLat.lat];
+        const map = mapRef.current;
         if (!crossSectionStartRef.current) {
           crossSectionStartRef.current = point;
+          crossSectionCursorRef.current = point;
+          onCrossSectionPreviewRef.current?.([point[0], point[1]], [point[0], point[1]]);
+          if (map) updateCrossSectionOverlay(map);
           return;
         }
         const start = crossSectionStartRef.current;
         crossSectionStartRef.current = null;
+        crossSectionCursorRef.current = null;
+        onCrossSectionPreviewRef.current?.(null);
+        if (map) updateCrossSectionOverlay(map);
         onCrossSectionCompleteRef.current?.(start, point);
         return;
       }
@@ -3295,6 +3461,24 @@ export function RadarMap({
           {fastScanStatus.available
             ? `FASTSCAN READY · VERIFIED ${fastScanStatus.scanTime?.replace('T', ' ').replace('Z', ' UTC') || 'SCAN'}`
             : 'FASTSCAN LIVE ONLY · NO VERIFIED SCAN TIME'}
+        </div>
+      )}
+      {/* Phase 18E lightning status. GLM needs a netCDF-capable interpreter that
+          this deployment does not provide, so an enabled-but-empty lightning
+          layer must say so instead of looking like "no storms". */}
+      {showLightning && !tileError && (
+        <div className={`absolute bottom-40 left-3 z-30 rounded border px-2 py-1 font-mono text-[10px] ${
+          glmStatus.state === 'ready'
+            ? 'border-amber-400/40 bg-[#0b1220]/90 text-amber-200'
+            : glmStatus.state === 'loading'
+              ? 'border-slate-500/40 bg-[#0b1220]/90 text-slate-300'
+              : 'border-amber-500/50 bg-[#0b1220]/90 text-amber-300'
+        }`} data-lightning-status={glmStatus.state}>
+          {glmStatus.state === 'ready'
+            ? `LIGHTNING · ${glmStatus.count.toLocaleString()} FLASHES · ${(glmStatus.densityCells ?? 0).toLocaleString()} DENSE CELLS · 5 MIN`
+            : glmStatus.state === 'loading'
+              ? 'LIGHTNING · READING GLM…'
+              : `LIGHTNING DATA UNAVAILABLE · ${glmStatus.message || 'GLM interpreter not available'}`}
         </div>
       )}
       {scanNotice && !tileError && (

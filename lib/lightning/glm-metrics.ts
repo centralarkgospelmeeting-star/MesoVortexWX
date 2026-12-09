@@ -35,7 +35,9 @@ function finiteNumber(value: unknown): number | null {
 }
 
 function round(value: number, digits: number): number {
-  const factor = 10 ** digits;
+  if (!Number.isFinite(value)) return 0;
+  // Avoid 10 ** 18 overflowing into Infinity for tiny measured values.
+  const factor = 10 ** Math.min(digits, 15);
   return Math.round(value * factor) / factor;
 }
 
@@ -100,8 +102,11 @@ export function deriveGlmMetrics(payload: unknown): GlmDerivedMetrics | null {
     extentLonKm: pointCount >= 2 && meanLat !== null
       ? round((maxLon - minLon) * 111.32 * Math.cos((meanLat * Math.PI) / 180), 1)
       : null,
-    meanEnergyJ: energyCount > 0 ? round(energySum / energyCount, 2) : null,
-    maxEnergyJ: energyCount > 0 ? round(maxEnergy, 2) : null,
+    // GLM flash energy is on the order of 1e-14 J per flash, so rounding to two
+    // decimals reported 0 J and told the operator nothing. Keep the measured
+    // precision instead of rounding a real value away to zero.
+    meanEnergyJ: energyCount > 0 ? round(energySum / energyCount, 18) : null,
+    maxEnergyJ: energyCount > 0 ? round(maxEnergy, 18) : null,
   };
 }
 

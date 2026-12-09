@@ -40,12 +40,16 @@ def parse_flashes(path):
         for i in range(min(len(lats), len(lons))):
             lat = float(lats[i]); lon = float(lons[i])
             if not (-90 <= lat <= 90 and -180 <= lon <= 180): continue
+            # GLM L2 flash_area is published in square metres. The property is
+            # named area_km2, so convert: a raw m2 value labelled km2 would
+            # overstate every footprint by 1e6.
+            raw_area = float(area[i]) if i < len(area) and area[i] is not None else None
             feats.append({
                 'type':'Feature',
                 'geometry':{'type':'Point','coordinates':[lon,lat]},
                 'properties':{
                     'energy_j': float(energy[i]) if i < len(energy) and energy[i] is not None else None,
-                    'area_km2': float(area[i]) if i < len(area) and area[i] is not None else None,
+                    'area_km2': (raw_area / 1e6) if raw_area is not None else None,
                     'source':'NOAA GOES-R GLM',
                 }
             })

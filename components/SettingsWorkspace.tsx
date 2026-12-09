@@ -132,7 +132,7 @@ export function SettingsWorkspace({
                   className="w-full max-w-sm rounded-xl border border-slate-800 bg-slate-900 p-2 font-bold text-white focus:border-cyan-500 focus:outline-none"
                 >
                   <option value="Radar">Radar (High-Resolution NEXRAD)</option>
-                  <option value="3D Radar">3D Radar Volumetric</option>
+                  <option value="3D Radar">3D View (camera pitch)</option>
                   <option value="Composite">Composite Reflectivity</option>
                   <option value="Satellite">Satellite (GOES-East GeoColor)</option>
                   <option value="Models">Numerical Weather Models (HRRR)</option>

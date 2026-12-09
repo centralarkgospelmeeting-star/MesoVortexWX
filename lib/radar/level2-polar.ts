@@ -12,8 +12,12 @@ import { colorFromPalette, resolvePalette, resolvePaletteForProduct, type TilePa
  */
 export type PolarMoment = 'cc' | 'min_cc' | 'zdr' | 'kdp' | 'sw' | 'gate' | 'sr_ref' | 'sr_vel' | 'phi';
 
-type Moment = { moment_data?: Array<number | null>; gate_count?: number; gate_size?: number; first_gate?: number };
-type Radial = { azimuth?: number; elevation_angle?: number; reflect?: Moment | Array<number | null>; rho?: Moment; zdr?: Moment; phi?: Moment; spectrum?: Moment; velocity?: Moment };
+export type Level2Moment = { moment_data?: Array<number | null>; gate_count?: number; gate_size?: number; first_gate?: number };
+/** One decoded Level II radial. Shared by the tile renderer and XSEC. */
+export type Level2Radial = { azimuth?: number; elevation_angle?: number; nyquist_velocity?: number; reflect?: Level2Moment | Array<number | null>; rho?: Level2Moment; zdr?: Level2Moment; phi?: Level2Moment; spectrum?: Level2Moment; velocity?: Level2Moment };
+
+type Moment = Level2Moment;
+type Radial = Level2Radial;
 type Level2Volume = {
   data: Array<Array<{ record?: Radial }> | undefined>;
   listElevations(): number[];
@@ -115,7 +119,7 @@ function bestElevation(volume: Level2Volume, degrees: number, product?: PolarMom
   return best;
 }
 
-function momentFor(radial: Radial, product: PolarMoment): Moment | undefined {
+export function momentFor(radial: Radial, product: PolarMoment): Moment | undefined {
   if (product === 'cc' || product === 'min_cc') return radial.rho;
   if (product === 'zdr') return radial.zdr;
   if (product === 'sw') return radial.spectrum;
@@ -129,7 +133,7 @@ function momentFor(radial: Radial, product: PolarMoment): Moment | undefined {
  * bare value array. Normalize to the structured form so one code path renders
  * both shapes.
  */
-function reflectMoment(radial: Radial): Moment | undefined {
+export function reflectMoment(radial: Radial): Moment | undefined {
   const reflect = radial.reflect;
   if (!reflect) return undefined;
   if (Array.isArray(reflect)) {
@@ -225,7 +229,7 @@ function phaseColor(value: number, table: TilePalette): [number, number, number,
   return [190, 0, 200, 215];
 }
 
-function unwrapPhase(data: Array<number | null>): Float64Array {
+export function unwrapPhase(data: Array<number | null>): Float64Array {
   const output = new Float64Array(data.length);
   output.fill(Number.NaN);
   let offset = 0;
@@ -249,7 +253,7 @@ function unwrapPhase(data: Array<number | null>): Float64Array {
   return output;
 }
 
-function deriveKdp(phase: Array<number | null>, gateSizeKm: number): Float32Array {
+export function deriveKdp(phase: Array<number | null>, gateSizeKm: number): Float32Array {
   const unwrapped = unwrapPhase(phase);
   const result = new Float32Array(phase.length);
   result.fill(Number.NaN);

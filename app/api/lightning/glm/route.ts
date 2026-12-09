@@ -25,7 +25,6 @@ const GLM_PYTHON_CANDIDATES: string[] = [
   process.env.GLM_PYTHON || '',
   process.env.GLM_PYTHON_BASE ? path.join(process.env.GLM_PYTHON_BASE, 'bin', 'python') : '',
   'python3',
-  '/tmp/opencode/glm-venv/bin/python',
 ].filter((value) => value.length > 0);
 
 function resolvePython(): string | null {
