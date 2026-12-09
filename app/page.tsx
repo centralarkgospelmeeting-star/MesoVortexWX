@@ -266,6 +266,8 @@ type UserPrefs = {
   radarSite: string;
   /** Phase 18A: follow the nearest radar automatically while the map moves. */
   autoRadar: boolean;
+  /** Phase 18D: reflectivity dBZ clutter floor. 0 disables the filter. */
+  clutterFloorDbz: number;
   colorTable: string;
   showRadarPills: boolean;
   showLightning: boolean;
@@ -314,6 +316,9 @@ const DEFAULT_PREFS: UserPrefs = {
   tilt: '0.5',
   radarSite: 'KLZK',
   autoRadar: false,
+  // Phase 18D: the clutter filter is off by default so nothing is hidden
+  // until the operator asks for it.
+  clutterFloorDbz: 0,
   colorTable: 'nws',
   showRadarPills: true,
   showLightning: true,
@@ -373,6 +378,9 @@ function loadUserPrefs(): UserPrefs {
       tilt: typeof p.tilt === 'string' && /^\d+(?:\.\d+)?$/.test(p.tilt) ? p.tilt : DEFAULT_PREFS.tilt,
       radarSite: typeof p.radarSite === 'string' ? p.radarSite : DEFAULT_PREFS.radarSite,
       autoRadar: typeof p.autoRadar === 'boolean' ? p.autoRadar : DEFAULT_PREFS.autoRadar,
+      clutterFloorDbz: typeof p.clutterFloorDbz === 'number' && Number.isFinite(p.clutterFloorDbz)
+        ? Math.max(0, Math.min(45, Math.round(p.clutterFloorDbz)))
+        : DEFAULT_PREFS.clutterFloorDbz,
       colorTable: typeof p.colorTable === 'string' ? p.colorTable : DEFAULT_PREFS.colorTable,
       alertsOpen: typeof p.alertsOpen === 'boolean' ? p.alertsOpen : DEFAULT_PREFS.alertsOpen,
       alertSidebarState: p.alertSidebarState === 'open' ? 'open' : 'closed',
@@ -476,6 +484,9 @@ export default function MesoVortexWorkstation() {
   }, [product]);
   const [radarSite, setRadarSite] = useState(initialPrefs.radarSite);
   const [autoRadar, setAutoRadar] = useState(initialPrefs.autoRadar);
+  const [clutterFloorDbz, setClutterFloorDbz] = useState(initialPrefs.clutterFloorDbz);
+  const clutterFloorRef = useRef(clutterFloorDbz);
+  useEffect(() => { clutterFloorRef.current = clutterFloorDbz; }, [clutterFloorDbz]);
   // Refs keep the camera-callback handler stable without re-binding the map
   // every time the site or the setting changes.
   const autoRadarRef = useRef(autoRadar);
@@ -714,6 +725,7 @@ export default function MesoVortexWorkstation() {
         tilt,
         radarSite,
         autoRadar,
+        clutterFloorDbz,
         colorTable,
         showRadarPills,
         showLightning,
@@ -744,7 +756,7 @@ export default function MesoVortexWorkstation() {
       };
       localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
     } catch {}
-  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen, tab, openPanel, broadcastMode, presenterMode, observationMode, observationSubMode, modelId, modelRun, modelForecastHour, modelField, autoRadar]);
+  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen, tab, openPanel, broadcastMode, presenterMode, observationMode, observationSubMode, modelId, modelRun, modelForecastHour, modelField, autoRadar, clutterFloorDbz]);
   const [alertSettings, setAlertSettings] = useState<AlertSettings>(DEFAULT_ALERT_SETTINGS);
 
   useEffect(() => {
@@ -1442,6 +1454,7 @@ export default function MesoVortexWorkstation() {
     outlookOpacity,
     radarOpacity,
     smoothing,
+    clutterFloorDbz,
     colorTable,
     showRangeRings,
     showRadarPills,
@@ -2343,6 +2356,8 @@ export default function MesoVortexWorkstation() {
           onChangeRadarOpacity={(value: number) => setRadarOpacity(value)}
           smoothing={smoothing}
           onToggleSmoothing={(value: boolean) => setSmoothing(value)}
+          clutterFloorDbz={clutterFloorDbz}
+          onChangeClutterFloor={(dbz: number) => setClutterFloorDbz(dbz)}
           // Phase 18C: only the Level II products this app renders itself honor
           // the selected palette; IEM raster tiles carry a baked-in palette.
           paletteApplies={['super_res_ref', 'super_res_vel', 'phi'].includes(controlProduct)}

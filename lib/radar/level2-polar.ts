@@ -312,6 +312,14 @@ export function level2RgbaTile(
   size = 256,
   /** Phase 18C: selected color table. Defaults to the NWS table. */
   palette?: TilePalette | null,
+  /**
+   * Phase 18D clutter filter: reflectivity dBZ floor for the display.
+   * 0 disables the filter. Gates below the floor are not drawn, so
+   * clear-air speckle and ground clutter do not wash out real echo.
+   * This is a display filter only: the underlying gate values are never
+   * modified, and the filter is off by default.
+   */
+  clutterFloorDbz?: number,
 ): Uint8Array {
   // Phase 18C: a selected table only applies when it was written for this
   // moment family. A reflectivity table is never applied to velocity (it would
@@ -343,6 +351,12 @@ export function level2RgbaTile(
       if (!radial) continue;
       const moment = momentFor(radial, product);
       if (!moment?.moment_data) continue;
+      // Phase 18D radar fidelity: a map pixel is larger than a 250 m gate at
+      // coarse zooms, so sampling a single nearest gate loses narrow echo. For
+      // reflectivity the strongest measured gate inside the pixel footprint is
+      // drawn instead — an existing gate value, never an interpolated one.
+      const pixelFootprintKm = (360 / Math.pow(2, z)) * 111.32 / size;
+      const gateSpan = Math.max(1, Math.round(pixelFootprintKm / gateSizeKm));
       const gate = Math.round((distanceKm - firstGateKm) / gateSizeKm);
       if (gate < 0 || gate >= moment.moment_data.length) continue;
       let values = samples.get(radial);
@@ -350,7 +364,13 @@ export function level2RgbaTile(
         values = product === 'kdp' ? deriveKdp(moment.moment_data, moment.gate_size || gateSizeKm) : Float32Array.from(moment.moment_data, (value) => value == null ? Number.NaN : value);
         samples.set(radial, values);
       }
-      const value = values[gate];
+      // Footprint max applies to reflectivity only: taking a maximum of radial
+      // velocities or phases would invent a value the radar never measured.
+      const useFootprint = product === 'sr_ref' && gateSpan > 1;
+      const gateMax = useFootprint ? Math.min(moment.moment_data.length - 1, gate + gateSpan - 1) : gate;
+      const value = useFootprint
+        ? Math.max(...Array.from({ length: gateMax - gate + 1 }, (_, offset) => values![gate + offset]).filter((entry) => Number.isFinite(entry)))
+        : values[gate];
       if (product === 'kdp') {
         const rho = radial.rho?.moment_data?.[gate];
         // Suppress noisy phase-gradient estimates where polarimetric echoes are
@@ -377,7 +397,10 @@ export function level2RgbaTile(
             : product === 'phi'
               ? phaseColor(value, table)
               : kdpColor(value);
+      // Phase 18D clutter filter: skip drawing gates below the dBZ floor.
+      const clutterFiltered = clutterFloorDbz && clutterFloorDbz > 0 && product === 'sr_ref' && !(Number.isFinite(value) && value >= clutterFloorDbz);
       const offset = (py * size + px) * 4;
+      if (clutterFiltered) continue;
       rgba[offset] = color[0]; rgba[offset + 1] = color[1]; rgba[offset + 2] = color[2]; rgba[offset + 3] = color[3];
     }
   }

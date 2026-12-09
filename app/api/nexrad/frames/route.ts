@@ -150,7 +150,9 @@ export async function GET(request: Request) {
     // IEM raster products carry a baked-in palette (see /api/radar/tile).
     const palette = (params.get('palette') || '').toLowerCase();
     const paletteParam = palette ? `&palette=${encodeURIComponent(palette)}` : '';
-    latestTileUrl = `/api/radar/level2-tile?site=${encodeURIComponent(site.id)}&product=${level2Moment}&tilt=${encodeURIComponent(tilt)}${paletteParam}&z={z}&x={x}&y={y}`;
+    const clutterRaw = Number(params.get('clutter') || 0);
+    const clutterParam = Number.isFinite(clutterRaw) && clutterRaw > 0 ? `&clutter=${Math.max(0, Math.min(45, Math.round(clutterRaw)))}` : '';
+    latestTileUrl = `/api/radar/level2-tile?site=${encodeURIComponent(site.id)}&product=${level2Moment}&tilt=${encodeURIComponent(tilt)}${paletteParam}${clutterParam}&z={z}&x={x}&y={y}`;
   } else if (cap.id === 'sw') {
     if (!cap.tiltSupport.includes(tilt)) {
       return unavailable(`DATA UNAVAILABLE - Elevation ${tilt}° is not supported for ${cap.name}.`, { productKey, capabilityId: cap.id, tilt });

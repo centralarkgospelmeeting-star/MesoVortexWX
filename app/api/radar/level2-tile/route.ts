@@ -75,10 +75,14 @@ export async function GET(request: Request) {
   // Phase 18C: the selected color table is applied server-side, so the
   // preference changes the image instead of only a stored string.
   const palette = resolvePalette(params.get('palette'));
+  // Phase 18D clutter filter: a reflectivity dBZ floor for the display. 0 or
+  // absent means no filtering, which is the default.
+  const rawFloor = Number(params.get('clutter') || 0);
+  const clutterFloorDbz = Number.isFinite(rawFloor) ? Math.max(0, Math.min(45, Math.round(rawFloor))) : 0;
 
   try {
     const frame = await fetchLevel2Frame(site.id);
-    const png = encodePng(256, level2RgbaTile(frame, product, tilt, z, x, y, 256, palette));
+    const png = encodePng(256, level2RgbaTile(frame, product, tilt, z, x, y, 256, palette, clutterFloorDbz));
     return new Response(png, {
       headers: {
         'Content-Type': 'image/png',
@@ -92,6 +96,7 @@ export async function GET(request: Request) {
         'X-MesoVortex-GATE-Method': product === 'gate' ? 'absolute adjacent-range-gate velocity difference, m/s converted to knots' : 'not-applicable',
         'X-MesoVortex-MCC-Method': product === 'min_cc' ? 'minimum valid RHOHV across available elevation cuts; 4/3-earth beam-range correction; app-derived' : 'not-applicable',
         'X-MesoVortex-Palette': palette.id,
+        'X-MesoVortex-Clutter-Floor-Dbz': String(clutterFloorDbz),
         'X-MesoVortex-Resolution-Method': product === 'sr_ref'
           ? 'raw Level II reflectivity gates; 0.5-degree azimuth, 250 m gate spacing (super-resolution feed)'
           : product === 'sr_vel'

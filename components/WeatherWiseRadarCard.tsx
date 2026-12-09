@@ -110,6 +110,9 @@ export function WeatherWiseRadarCard({
   onChangeRadarOpacity,
   /** Phase 18C: radar smoothing preference. */
   smoothing = false,
+  /** Phase 18D: reflectivity dBZ clutter floor. 0 disables the filter. */
+  clutterFloorDbz = 0,
+  onChangeClutterFloor,
   onToggleSmoothing,
   /** Phase 18C: true when this app renders the tiles and honors the palette. */
   paletteApplies = false,
@@ -460,6 +463,29 @@ export function WeatherWiseRadarCard({
                   Smoothing (linear resampling)
                 </label>
                 <div className="pl-5 text-[10px] leading-snug text-slate-500">Off keeps crisp nearest-neighbour edges; on interpolates tiles. Default off.</div>
+                {/* Phase 18D clutter filtering: a display floor for reflectivity.
+                    Off by default, so nothing is hidden unless asked for. */}
+                <div>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Clutter filter</span>
+                    <span className="text-[10px] text-slate-600">{clutterFloorDbz > 0 ? `${clutterFloorDbz} dBZ floor` : 'Off'}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {[0, 10, 15, 20, 25].map((floor) => (
+                      <button
+                        key={floor}
+                        type="button"
+                        onClick={() => onChangeClutterFloor?.(floor)}
+                        className={`rounded-full px-2 py-1 text-[11px] font-bold ${clutterFloorDbz === floor ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+                      >
+                        {floor === 0 ? 'Off' : `${floor} dBZ`}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="pl-0.5 pt-1 text-[10px] leading-snug text-slate-500">
+                    Display only: gates below the floor are not drawn for Super-Resolution Reflectivity. The measured gate values are never modified, and the filter does not apply to other moments.
+                  </div>
+                </div>
               </>
             )}
 

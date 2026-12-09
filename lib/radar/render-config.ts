@@ -6,10 +6,20 @@
  * conservative: it does not enable unverified products or fabricate data.
  *
  * Phase 4B quality note: the normal single-site N0B-family path uses 256 px
- * IEM RIDGE raster tiles with nearest-neighbor resampling and no maxzoom cap.
- * Overzoom is preserved without blur interpolation. This is a display choice
- * for already-rendered tiles; it does not claim raw super-resolution Level II
+ * IEM RIDGE raster tiles with nearest-neighbor resampling. This is a display
+ * choice for already-rendered tiles; this module
+ * does not claim raw super-resolution Level II
  * gate decoding, app-side downsampling, or a perceptually verified A/B upgrade.
+ *
+ * Phase 18D tile fade: radar tiles cross-fade in, so a new scan replaces the
+ * previous image instead of popping it. 180 ms is below the perceptual threshold
+ * for a flash while still masking a hard swap, and it is not a looping animation.
+ *
+ * Phase 18D high-zoom cap: verified live (2026-12-09) that above zoom 13 IEM and
+ * the Level II renderer both return 200-OK tiles with zero reflectivity content.
+ * An uncapped source requests and draws those blank tiles while the operator
+ * believes the radar has stopped working, so the radar source is capped and
+ * MapLibre overzooms the last tile that actually carried data.
  */
 
 export type RadarRasterResampling = 'nearest' | 'linear';
@@ -23,18 +33,21 @@ export interface RadarRasterRenderConfig {
 }
 
 export const DEFAULT_RADAR_RASTER_TILE_SIZE = 256;
-export const DEFAULT_RADAR_RASTER_FADE_DURATION = 0;
+export const DEFAULT_RADAR_RASTER_FADE_DURATION = 180;
+export const DEFAULT_RADAR_RASTER_MAXZOOM = 13;
 
 const DEFAULT_RADAR_RASTER_RENDER_CONFIG: RadarRasterRenderConfig = {
   tileSize: DEFAULT_RADAR_RASTER_TILE_SIZE,
   rasterResampling: 'nearest',
   rasterFadeDuration: DEFAULT_RADAR_RASTER_FADE_DURATION,
+  maxzoom: DEFAULT_RADAR_RASTER_MAXZOOM,
 };
 
 const SATELLITE_RASTER_RENDER_CONFIG: RadarRasterRenderConfig = {
   tileSize: DEFAULT_RADAR_RASTER_TILE_SIZE,
   rasterResampling: 'linear',
   rasterFadeDuration: DEFAULT_RADAR_RASTER_FADE_DURATION,
+  maxzoom: undefined,
 };
 
 /**

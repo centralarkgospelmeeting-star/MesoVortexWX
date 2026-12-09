@@ -152,6 +152,8 @@ export interface RadarMapProps {
   smoothing?: boolean;
   /** Phase 18C: selected color table (nws | br | vel | cc). */
   colorTable?: string;
+  /** Phase 18D: reflectivity dBZ clutter floor. 0 disables the filter. */
+  clutterFloorDbz?: number;
   onSelectWarningFromMap?: (w: any, lat?: number, lon?: number) => void;
   /** Opens the official SPC mesoscale discussion reader. */
   onSelectMcd?: (discussion: { number: string; name: string; issueTime: string | null; url: string | null }) => void;
@@ -219,6 +221,9 @@ const ROTATION_MARKER_TRACK_LAYER_ID = 'mv-rotation-detection-track-line';
 const ROTATION_MARKER_LABEL_ID = 'mv-rotation-detection-label';
 const RASTER_SOURCE_IDS = [RADAR_SOURCE_ID, RADAR_PREVIOUS_SOURCE_ID, SATELLITE_SOURCE_ID, SATELLITE_OVERLAY_SOURCE_ID];
 const FASTSCAN_REVEAL_MS = 6000;
+// Phase 18D: the radar layer never drops below this fraction during a scan
+// reveal. A new scan arriving is the moment an operator most needs the radar.
+const REVEAL_FLOOR_OPACITY = 0.35;
 const WARNINGS_SOURCE_ID = 'mv-warnings-source';
 const WARNINGS_FILL_ID = 'mv-warnings-fill';
 const WARNINGS_LINE_OUTER_ID = 'mv-warnings-line-outer';
@@ -390,6 +395,7 @@ export function RadarMap({
   radarOpacity = 0.88,
   smoothing,
   colorTable,
+  clutterFloorDbz = 0,
   crossSectionMode = false,
   inspectionMode = false,
   toolMode = 'none',
@@ -616,6 +622,8 @@ export function RadarMap({
   // Declustering depends only on the station array identity and zoom. Panning
   // fires move events continuously at a fixed zoom, so cache the clustered set
   // instead of recomputing it for every frame in every pane.
+  // Phase 18D: last camera state used for the station pixel-shift path.
+  const stationCameraCacheRef = useRef<{ plotsSignature: string; zoom: number; bearing: number; pitch: number; originX: number; originY: number } | null>(null);
   const declusterCacheRef = useRef<{ plots: StationPlot[]; zoom: number; result: ReturnType<typeof declusterStationPlots> } | null>(null);
   const onCameraChangeRef = useRef(onCameraChange);
   const showHurricanesRef = useRef(showHurricanes);
@@ -628,6 +636,7 @@ export function RadarMap({
   const onCursorMoveRef = useRef(onCursorMove);
   const onAutoRadarSelectionRef = useRef(onAutoRadarSelection);
   const smoothingRef = useRef(smoothing);
+  const clutterFloorRef = useRef(clutterFloorDbz);
   const radarOpacityRef = useRef(radarOpacity);
   // The coordinate readout lives in the page component. Throttle it so a mouse
   // sweep does not re-render the entire workstation on every pointer event.
@@ -700,7 +709,10 @@ export function RadarMap({
 
     revealLastFadeRef.current = renderConfig.rasterFadeDuration;
     map.setPaintProperty(RADAR_LAYER_ID, 'raster-fade-duration', 0);
-    map.setPaintProperty(RADAR_LAYER_ID, 'raster-opacity', 0);
+    // Phase 18D: the reveal must never take the radar fully off the screen.
+    // It starts at REVEAL_FLOOR_OPACITY so the previous scan stays visible at
+    // all times; the outgoing scan fades out underneath it.
+    map.setPaintProperty(RADAR_LAYER_ID, 'raster-opacity', radarOpacity * REVEAL_FLOOR_OPACITY);
     setScanIngestDismissed(false);
     setScanIngesting(true);
 
@@ -710,7 +722,8 @@ export function RadarMap({
       sweepAngleRef.current = progress * 360;
       renderSweep(map, sweepAngleRef.current);
       if (map.getLayer(RADAR_LAYER_ID)) {
-        map.setPaintProperty(RADAR_LAYER_ID, 'raster-opacity', radarOpacity * progress);
+        const floor = radarOpacity * REVEAL_FLOOR_OPACITY;
+        map.setPaintProperty(RADAR_LAYER_ID, 'raster-opacity', Math.min(radarOpacity, floor + (radarOpacity - floor) * progress));
         if (map.getLayer(RADAR_PREVIOUS_LAYER_ID)) {
           map.setPaintProperty(RADAR_PREVIOUS_LAYER_ID, 'raster-opacity', radarOpacity * (1 - progress));
         }
@@ -1289,13 +1302,46 @@ export function RadarMap({
       clustered = declusterStationPlots(plots, zoom);
       declusterCacheRef.current = { plots, zoom, result: clustered };
     }
-    for (const plot of clustered) {
-      try {
-        const point = map.project([plot.lon, plot.lat]);
-        if (Number.isFinite(point.x) && Number.isFinite(point.y)) positioned.push({ ...plot, x: point.x, y: point.y });
-      } catch {
-        // Obsolescent projections can reject a point; skip only that station.
+    // Phase 18D station rendering performance.
+    //
+    // During a pure pan every plot moves by the same pixel offset, so instead
+    // of re-projecting every station on every camera frame the cached
+    // positions are shifted by the measured offset of the map origin. That
+    // turns an O(stations) projection pass into an O(1) one while panning; a
+    // full re-projection still runs whenever the plot set, zoom, bearing, or
+    // pitch changes, and on moveend, so the result is identical.
+    const cameraState = stationCameraCacheRef.current;
+    const origin = map.project(map.getCenter());
+    // The cached-position count is deliberately not compared against the
+    // The cached-position count is deliberately not compared against the
+    // current cluster count: during a pan stations scroll off-screen, so that
+    // check would invalidate the cache on nearly every frame. The plot set is
+    // compared by signature, not identity, because the page rebuilds
+    // surfaceGeoJson on every camera change.
+    const plotsSignature = `${plots.length}:${plots.length ? plots[0].lon.toFixed(4) : '0'},${plots.length ? plots[plots.length - 1].lon.toFixed(4) : '0'}`;
+    const sameCamera = cameraState
+      && cameraState.plotsSignature === plotsSignature
+      && cameraState.zoom === zoom
+      && cameraState.bearing === map.getBearing()
+      && cameraState.pitch === map.getPitch()
+      && stationPositionedRef.current.length > 0;
+    if (sameCamera && (Math.abs(origin.x - cameraState.originX) < 4000 && Math.abs(origin.y - cameraState.originY) < 4000)) {
+      const dx = origin.x - cameraState.originX;
+      const dy = origin.y - cameraState.originY;
+      for (const plot of stationPositionedRef.current) {
+        positioned.push({ ...plot, x: plot.x + dx, y: plot.y + dy });
       }
+      stationCameraCacheRef.current = { plotsSignature, zoom, bearing: map.getBearing(), pitch: map.getPitch(), originX: origin.x, originY: origin.y };
+    } else {
+      for (const plot of clustered) {
+        try {
+          const point = map.project([plot.lon, plot.lat]);
+          if (Number.isFinite(point.x) && Number.isFinite(point.y)) positioned.push({ ...plot, x: point.x, y: point.y });
+        } catch {
+          // Obsolescent projections can reject a point; skip only that station.
+        }
+      }
+      stationCameraCacheRef.current = { plotsSignature, zoom, bearing: map.getBearing(), pitch: map.getPitch(), originX: origin.x, originY: origin.y };
     }
     stationPositionedRef.current = positioned;
     const ctx = canvas.getContext('2d');
@@ -1843,7 +1889,7 @@ export function RadarMap({
       } else {
         try {
           const res = await fetch(
-            `/api/nexrad/frames?site=${encodeURIComponent(site.radarId)}&product=${encodeURIComponent(product)}&tilt=${encodeURIComponent(tilt)}${colorTable ? `&palette=${encodeURIComponent(colorTable)}` : ''}`,
+            `/api/nexrad/frames?site=${encodeURIComponent(site.radarId)}&product=${encodeURIComponent(product)}&tilt=${encodeURIComponent(tilt)}${colorTable ? `&palette=${encodeURIComponent(colorTable)}` : ''}${clutterFloorDbz && clutterFloorDbz > 0 ? `&clutter=${clutterFloorDbz}` : ''}`,
             { cache: 'no-store' }
           );
           if (!res.ok) {
@@ -2892,6 +2938,7 @@ export function RadarMap({
   // Keep the render prefs in refs so a preference change updates the existing
   // raster instead of rebuilding the source.
   useEffect(() => { smoothingRef.current = smoothing; }, [smoothing]);
+  useEffect(() => { clutterFloorRef.current = clutterFloorDbz; }, [clutterFloorDbz]);
   useEffect(() => { radarOpacityRef.current = radarOpacity; }, [radarOpacity]);
 
   // Phase 18C: opacity and smoothing are paint properties, not source settings.

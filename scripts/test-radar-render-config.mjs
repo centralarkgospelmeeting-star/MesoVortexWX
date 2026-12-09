@@ -11,7 +11,10 @@ assert.match(src, /rasterResampling:\s*'linear'/, 'satellite should use linear')
 assert.match(src, /does not enable unverified products/i, 'must document no unverified enablement');
 assert.doesNotMatch(src, /availability:\s*'WORKING'/, 'render config must not alter capability availability');
 assert.match(src, /does not claim raw super-resolution Level II/i, 'render config must disclaim super-resolution decoding');
-assert.match(src, /no maxzoom cap/i, 'render config must document preserved overzoom');
+// Phase 18D: overzoom is still preserved, but it is now bounded by a verified
+// cap instead of being unbounded — see DEFAULT_RADAR_RASTER_MAXZOOM.
+assert.match(src, /DEFAULT_RADAR_RASTER_MAXZOOM = 13/, 'render config must cap radar zoom at the verified limit');
+assert.doesNotMatch(src, /no maxzoom cap/i, 'an unbounded radar maxzoom is no longer accurate');
 
 const radarMap = fs.readFileSync('components/RadarMap.tsx', 'utf8');
 // Phase 18C: the render config now also carries the smoothing preference,

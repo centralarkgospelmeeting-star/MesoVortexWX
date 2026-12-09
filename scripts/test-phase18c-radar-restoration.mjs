@@ -64,7 +64,9 @@ assert.match(frames, /cap\.archiveSupport !== 'NONE'/, 'only products with verif
  * P0-3  Color table restoration
  * ----------------------------------------------------------------------- */
 assert.match(renderConfig === '' ? '' : level2Route, /resolvePalette\(params\.get\('palette'\)\)/, 'the Level II tile route must accept a palette');
-assert.match(level2Route, /palette\)/, 'the route must pass the palette into the renderer');
+assert.match(level2Route, /level2RgbaTile\(frame, product, tilt, z, x, y, 256, palette/, 'the route must pass the palette into the renderer');
+// Phase 18D forwarded the clutter floor alongside the palette.
+assert.match(level2Route, /clutterFloorDbz\)/, 'the route must pass the clutter floor into the renderer');
 assert.match(polar, /resolvePaletteForProduct/, 'the renderer must resolve a palette per moment family');
 assert.match(frames, /paletteParam/, 'the frames route must forward the palette to Level II tile URLs');
 assert.match(polar, /A reflectivity table is never applied to velocity/, 'a mismatched table must fall back, not blank the layer');
@@ -139,7 +141,7 @@ assert.match(card, /Smoothing \(linear resampling\)/, 'smoothing must have a vis
 assert.match(card, /onToggleSmoothing/, 'smoothing must be writable');
 assert.match(page, /onChangeRadarOpacity=\{\(value: number\) => setRadarOpacity\(value\)\}/, 'the page must wire radar opacity');
 assert.match(page, /onToggleSmoothing=\{\(value: boolean\) => setSmoothing\(value\)\}/, 'the page must wire smoothing');
-assert.match(page, /radarOpacity,\n    smoothing,\n    colorTable,/, 'the page must pass the restored preferences to the map');
+assert.match(page, /smoothing,\n    clutterFloorDbz,\n    colorTable,/, 'the page must pass the restored preferences to the map');
 // Opacity must never rebuild the radar source: it is a paint property only.
 assert.match(radarMap, /map\.setPaintProperty\(layerId, 'raster-opacity', value\)/, 'opacity must be applied as a paint property');
 assert.match(radarMap, /radarOpacityRef/, 'the map must keep the opacity in a ref so the source is not rebuilt');
