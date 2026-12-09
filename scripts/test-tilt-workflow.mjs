@@ -53,9 +53,13 @@ assert.match(card, /data-frame-metadata-scope="master-timeline"/, 'frame metadat
 assert.match(card, /'MASTER TIMELINE PROVENANCE'/, 'frame tooltip must identify master-timeline provenance');
 
 // Frames API exposes the metadata the UI now displays.
-for (const field of ['playbackSupport', 'archiveSupport', 'verificationLevel', 'provider', 'station', 'network', 'tilt', 'scanTimeAvailable', 'loopAvailable: false']) {
+// Phase 18C: loopAvailable is now computed from the real published IEM scan
+// list instead of being hard-coded false. It must still fail closed: the
+// value is only true when more than one published scan exists.
+for (const field of ['playbackSupport', 'archiveSupport', 'verificationLevel', 'provider', 'station', 'network', 'tilt', 'scanTimeAvailable', 'loopAvailable']) {
   assert.match(frames, new RegExp(field.replace(':', '\\:')), `frames route must return ${field}`);
 }
+assert.match(frames, /const loopAvailable = frames\.length > 1/, 'a loop must only be advertised when more than one published scan exists');
 assert.match(frames, /if \(!cap\.tiltSupport\.includes\(tilt\)\)/, 'frames route must reject unsupported tilts');
 
 console.log('PASS: tilt workflow contract');

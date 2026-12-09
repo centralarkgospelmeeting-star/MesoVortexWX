@@ -1,4 +1,5 @@
 import { RADAR_SITES, type RadarSite } from '../radar-config';
+import { colorFromPalette, resolvePalette, resolvePaletteForProduct, type TilePalette } from './tile-palettes';
 
 /**
  * Phase 18A added `sr_ref`, `sr_vel` and `phi`.
@@ -137,7 +138,15 @@ function reflectMoment(radial: Radial): Moment | undefined {
   return reflect;
 }
 
-/** Level II reflectivity is encoded dBZ. */
+/**
+ * Level II reflectivity is encoded dBZ. Phase 18C routes BR through the shared
+ * palette table so both reflectivity tables live in one place.
+ */
+export function reflectivityPaletteColor(value: number, table: TilePalette): [number, number, number, number] {
+  if (table.id === 'br') return colorFromPalette(table, value);
+  return reflectColor(value);
+}
+
 function reflectColor(value: number): [number, number, number, number] {
   if (!Number.isFinite(value) || value < 5 || value > 80) return [0, 0, 0, 0];
   if (value < 10) return [30, 90, 200, 120];
@@ -197,9 +206,15 @@ function radialNyquist(radial: Radial, values: Float32Array): number {
   return maximum > 0 ? maximum : 1;
 }
 
-/** Raw differential phase in degrees, masked to the physically usable range. */
-function phaseColor(value: number): [number, number, number, number] {
-  if (!Number.isFinite(value) || value < 0 || value > 360) return [0, 0, 0, 0];
+/** Raw differential phase in degrees, mapped through the selected table. */
+function phaseColor(value: number, table: TilePalette): [number, number, number, number] {
+  if (!Number.isFinite(value) || value < 10) return [0, 0, 0, 0];
+  if (table.id !== 'cc') {
+    // Any non-polarimetric table is mapped onto 0-360 by a fixed, documented
+    // scale: the table's lowest stop is 0 degrees and its top stop is 360.
+    const scaled = table.stops[0].value + (value / 360) * (table.stops[table.stops.length - 1].value - table.stops[0].value);
+    return colorFromPalette(table, scaled);
+  }
   if (value < 20) return [60, 80, 230, 150];
   if (value < 60) return [0, 190, 220, 165];
   if (value < 100) return [0, 200, 90, 180];
@@ -287,7 +302,24 @@ function destination(lat: number, lon: number, targetLat: number, targetLon: num
   return { distanceKm, bearing };
 }
 
-export function level2RgbaTile(frame: PolarTileFrame, product: PolarMoment, tilt: number, z: number, x: number, y: number, size = 256): Uint8Array {
+export function level2RgbaTile(
+  frame: PolarTileFrame,
+  product: PolarMoment,
+  tilt: number,
+  z: number,
+  x: number,
+  y: number,
+  size = 256,
+  /** Phase 18C: selected color table. Defaults to the NWS table. */
+  palette?: TilePalette | null,
+): Uint8Array {
+  // Phase 18C: a selected table only applies when it was written for this
+  // moment family. A reflectivity table is never applied to velocity (it would
+  // blank the layer), and vice versa; the product's own table is used instead.
+  const table = resolvePaletteForProduct(
+    palette?.id ?? null,
+    product === 'sr_ref' ? 'reflectivity' : product === 'sr_vel' ? 'velocity' : 'polarimetric',
+  );
   if (product === 'min_cc') return volumeMinimumCcTile(frame, z, x, y, size);
   const radials = bestElevation(frame.volume, tilt, product).filter((radial) => Number.isFinite(radial.azimuth)).sort((a, b) => (a.azimuth || 0) - (b.azimuth || 0));
   const first = radials.find((radial) => momentFor(radial, product)?.moment_data?.length);
@@ -338,10 +370,13 @@ export function level2RgbaTile(frame: PolarTileFrame, product: PolarMoment, tilt
         : product === 'zdr' ? zdrColor(value)
         : product === 'sw' ? spectrumWidthColor(value)
         : product === 'gate' ? gateShearColor(gateShearKt)
-        : product === 'sr_ref' ? reflectColor(value)
-        : product === 'sr_vel' ? velocityColor(value, nyquist)
-        : product === 'phi' ? phaseColor(value)
-        : kdpColor(value);
+        : product === 'sr_ref'
+          ? (table.id === 'br' ? colorFromPalette(table, value) : reflectColor(value))
+          : product === 'sr_vel'
+            ? velocityColor(value, nyquist)
+            : product === 'phi'
+              ? phaseColor(value, table)
+              : kdpColor(value);
       const offset = (py * size + px) * 4;
       rgba[offset] = color[0]; rgba[offset + 1] = color[1]; rgba[offset + 2] = color[2]; rgba[offset + 3] = color[3];
     }

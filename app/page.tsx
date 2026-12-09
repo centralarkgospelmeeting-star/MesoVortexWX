@@ -1009,8 +1009,13 @@ export default function MesoVortexWorkstation() {
     const load = async () => {
       if (!isPageVisible()) return;
       try {
+        // Phase 18C master-timeline accuracy: the timeline must describe what
+        // the operator is actually looking at, not a fixed N0B 0.5 frame. When
+        // the selected product has no verified archive the route answers
+        // LIVE ONLY with one frame, which is the honest result.
+        const timelineProduct = isCompositeProduct(activeProduct) ? 'ref' : activeProduct;
         const res = await fetch(
-          `/api/nexrad/frames?site=${encodeURIComponent(currentSite.radarId)}&product=ref&tilt=0.5`,
+          `/api/nexrad/frames?site=${encodeURIComponent(currentSite.radarId)}&product=${encodeURIComponent(timelineProduct)}&tilt=${encodeURIComponent(tilt)}`,
           { cache: 'no-store' }
         );
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1045,7 +1050,7 @@ export default function MesoVortexWorkstation() {
     load();
     const timer = setInterval(load, 120_000);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [currentSite.radarId]);
+  }, [currentSite.radarId, activeProduct, tilt]);
 
   useEffect(() => {
     if (!isPlaying || !timelineLoopAvailable) return;
@@ -1436,6 +1441,8 @@ export default function MesoVortexWorkstation() {
     outlookProduct,
     outlookOpacity,
     radarOpacity,
+    smoothing,
+    colorTable,
     showRangeRings,
     showRadarPills,
     showLightning,
@@ -2332,6 +2339,20 @@ export default function MesoVortexWorkstation() {
           onClose={() => setBottomBarOpen(false)}
           colorTable={colorTable}
           onChangeColorTable={(tbl) => setColorTable(tbl)}
+          radarOpacity={radarOpacity}
+          onChangeRadarOpacity={(value: number) => setRadarOpacity(value)}
+          smoothing={smoothing}
+          onToggleSmoothing={(value: boolean) => setSmoothing(value)}
+          // Phase 18C: only the Level II products this app renders itself honor
+          // the selected palette; IEM raster tiles carry a baked-in palette.
+          paletteApplies={['super_res_ref', 'super_res_vel', 'phi'].includes(controlProduct)}
+          // The palette family also has to match the product, so a reflectivity
+          // table is not offered against a velocity product.
+          paletteFamily={['super_res_vel', 'vel', 'srvel'].includes(controlProduct)
+            ? 'velocity'
+            : ['phi', 'cc', 'min_cc', 'zdr', 'kdp', 'sw'].includes(controlProduct)
+              ? 'polarimetric'
+              : 'reflectivity'}
           showFastScan={showFastScan}
           onToggleFastScan={() => setShowFastScan((v) => !v)}
           showRangeRings={showRangeRings}

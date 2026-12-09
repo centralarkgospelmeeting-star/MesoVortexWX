@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { getRadarCapability } from '../lib/radar/capability-matrix';
+import { TILE_PALETTES } from '../lib/radar/tile-palettes';
 import { getSatelliteCapability } from '../lib/satellite/capability-matrix';
 import { RADAR_SITES } from '../lib/radar-config';
 import {
@@ -104,6 +105,16 @@ export function WeatherWiseRadarCard({
   frameMetadata,
   colorTable = 'nws',
   onChangeColorTable,
+  /** Phase 18C: radar opacity 0-1, applied as a paint property. */
+  radarOpacity = 0.88,
+  onChangeRadarOpacity,
+  /** Phase 18C: radar smoothing preference. */
+  smoothing = false,
+  onToggleSmoothing,
+  /** Phase 18C: true when this app renders the tiles and honors the palette. */
+  paletteApplies = false,
+  /** Phase 18C: palette family of the active product. */
+  paletteFamily = 'reflectivity',
   showFastScan = false,
   onToggleFastScan,
   showRangeRings = true,
@@ -177,11 +188,94 @@ export function WeatherWiseRadarCard({
   const siteNetwork = RADAR_SITES.find((s) => s.id === siteId || s.radarId === siteId)?.network;
   // Tilt controls come from the authoritative capability matrix. TDWR uses
   // fixed low-elevation codes and ignores the global tilt in the frames API.
-  const tiltOptions = useMemo(() => {
+  const capabilityTilts = useMemo(() => {
     if (siteNetwork === 'TDWR') return [] as string[];
     return getRadarCapability(product)?.tiltSupport ?? [] as string[];
   }, [product, siteNetwork]);
+
+  /**
+   * Phase 18C tilt availability validation.
+   *
+   * The matrix says which tilts a product supports; IEM decides which of them
+   * are actually serving today. This asks the server, which probes the real
+   * tile for each supported tilt, and splits the list into live and unavailable
+   * so the operator is never sent to a tilt that 503s. While the probe is in
+   * flight the matrix list is used, so the control never disappears.
+   */
+  const [tiltProbe, setTiltProbe] = useState<{
+    live: string[] | null;
+    unavailable: string[];
+    probeable: boolean;
+    loading: boolean;
+  }>({ live: null, unavailable: [], probeable: true, loading: false });
+
+  useEffect(() => {
+    if (!siteId || !product || capabilityTilts.length === 0) {
+      setTiltProbe({ live: null, unavailable: [], probeable: true, loading: false });
+      return;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    setTiltProbe((prev) => ({ ...prev, loading: true }));
+    (async () => {
+      try {
+        const response = await fetch(
+          `/api/radar/tilt-availability?site=${encodeURIComponent(siteId)}&product=${encodeURIComponent(product)}`,
+          { cache: 'no-store', signal: controller.signal }
+        );
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        if (cancelled) return;
+        setTiltProbe({
+          live: Array.isArray(data.liveTilts) ? data.liveTilts.map(String) : null,
+          unavailable: Array.isArray(data.unavailableTilts) ? data.unavailableTilts.map(String) : [],
+          probeable: Boolean(data.probeable),
+          loading: false,
+        });
+      } catch {
+        if (cancelled) return;
+        // A failed probe must not hide the capability list: fall back to it.
+        setTiltProbe({ live: null, unavailable: [], probeable: true, loading: false });
+      } finally {
+        clearTimeout(timer);
+      }
+    })();
+    return () => { cancelled = true; clearTimeout(timer); controller.abort(); };
+  }, [siteId, product, capabilityTilts]);
+
+  // Order the live tilts in the capability matrix's own order.
+  const tiltOptions = useMemo(() => {
+    if (siteNetwork === 'TDWR') return [] as string[];
+    if (!tiltProbe.live || !tiltProbe.probeable) return capabilityTilts;
+    const live = tiltProbe.live.filter((tilt) => capabilityTilts.includes(tilt));
+    return live.length ? live : capabilityTilts;
+  }, [capabilityTilts, tiltProbe, siteNetwork]);
+  /** Tilts that are supported on paper but not serving right now. */
+  const tiltUnavailable = useMemo(
+    () => capabilityTilts.filter((tilt) => !tiltOptions.includes(tilt)),
+    [capabilityTilts, tiltOptions]
+  );
   const tiltLabel = siteNetwork === 'TDWR' ? 'TDWR FIXED' : tiltOptions.length ? `${tilt}°` : 'NO TILT';
+  // Phase 18C: which products this app renders itself, so the palette applies.
+  const activeProductLabel = activeProduct?.label || 'product';
+  // Palette families: the Level II products this app renders itself accept the
+  // tables written for their own moment family.
+  const PALETTE_FAMILY: Record<string, string> = {
+    super_res_ref: 'reflectivity',
+    ref: 'reflectivity',
+    max_ref: 'reflectivity',
+    super_res_vel: 'velocity',
+    vel: 'velocity',
+    srvel: 'velocity',
+    phi: 'polarimetric',
+    cc: 'polarimetric',
+    min_cc: 'polarimetric',
+    zdr: 'polarimetric',
+    kdp: 'polarimetric',
+    sw: 'polarimetric',
+  };
+  const activePaletteFamily = PALETTE_FAMILY[product] ?? 'reflectivity';
 
   const frameTitle = frameMetadata
     ? [
@@ -288,6 +382,12 @@ export function WeatherWiseRadarCard({
                       {tiltOptions.map((t) => (
                         <button key={t} type="button" onClick={() => onSelectTilt(t)} className={`rounded-full px-2 py-1 text-[11px] font-bold ${tilt === t ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}>{t}°</button>
                       ))}
+                      {/* Phase 18C: supported-but-not-serving tilts stay visible,
+                          disabled, with the reason, instead of silently
+                          disappearing or failing on selection. */}
+                      {tiltUnavailable.map((t) => (
+                        <span key={`off-${t}`} title="Verified live check: IEM is not serving this tilt right now" className="rounded-full border border-slate-700 px-2 py-1 text-[11px] font-bold text-slate-600 line-through">{t}°</span>
+                      ))}
                     </div>
                   ) : (
                     <div className="text-[10px] leading-snug text-slate-500">
@@ -296,12 +396,31 @@ export function WeatherWiseRadarCard({
                         : 'This product is a national grid, derived field, or live volume inventory; it has no per-tilt raster selection.'}
                     </div>
                   )}
+                  {tiltUnavailable.length > 0 && (
+                    <div className="mt-1 text-[10px] leading-snug text-amber-300">
+                      {tiltUnavailable.length} supported tilt{tiltUnavailable.length === 1 ? '' : 's'} not serving at this site right now ({tiltUnavailable.join(', ')}°).
+                    </div>
+                  )}
                 </div>
                 <div>
                   <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Palette</div>
                   <select value={colorTable} onChange={(e) => onChangeColorTable?.(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 outline-none">
-                    <option value="nws">NWS</option><option value="br">BR</option><option value="vel">Velocity</option><option value="cc">CC</option>
+                    {TILE_PALETTES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
                   </select>
+                  {!paletteApplies && (
+                    <div className="pt-1 text-[10px] leading-snug text-amber-300">
+                      This product has only the {activePaletteFamily} palette available.
+                    </div>
+                  )}
+                  {/* Phase 18C: the palette is applied by the tile renderer for the
+                      Level II products this app renders itself. IEM raster products
+                      carry a palette baked in over terrain and cannot be re-colored
+                      without inventing dBZ values, so the reason is stated. */}
+                  <div className="pl-0.5 pt-1 text-[10px] leading-snug text-slate-500">
+                    {paletteApplies
+                      ? `Applied by the ${activeProductLabel} renderer.`
+                      : 'Not applied: this product renders upstream tiles whose palette is baked in over terrain. Use Super-Resolution Reflectivity/Velocity for selectable palettes.'}
+                  </div>
                 </div>
                 {product === 'max_ref' && onSelectMaxRefWindow && (
                   <div>
@@ -318,6 +437,29 @@ export function WeatherWiseRadarCard({
                   <div className="pl-5 text-[10px] leading-snug text-slate-500">Live national raster maximum; no track objects or mesocyclone IDs.</div>
                 </div>
                 <label className="flex items-center gap-2 text-[11px] text-slate-300"><input type="checkbox" checked={showRangeRings} onChange={onToggleRangeRings} />Range rings</label>
+                {/* Phase 18C: the radar-presentation preferences that previously
+                    existed only in persisted state are now visible and live. */}
+                <div>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Radar opacity</span>
+                    <span className="text-[10px] text-slate-600">{Math.round(radarOpacity * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={20}
+                    max={100}
+                    step={1}
+                    value={Math.round(radarOpacity * 100)}
+                    onChange={(event) => onChangeRadarOpacity?.(Number(event.target.value) / 100)}
+                    className="w-full accent-cyan-500"
+                    aria-label="Radar opacity"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-[11px] text-slate-300">
+                  <input type="checkbox" checked={Boolean(smoothing)} onChange={(event) => onToggleSmoothing?.(event.target.checked)} />
+                  Smoothing (linear resampling)
+                </label>
+                <div className="pl-5 text-[10px] leading-snug text-slate-500">Off keeps crisp nearest-neighbour edges; on interpolates tiles. Default off.</div>
               </>
             )}
 

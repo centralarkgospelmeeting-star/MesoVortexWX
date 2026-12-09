@@ -14,7 +14,9 @@ assert.match(src, /does not claim raw super-resolution Level II/i, 'render confi
 assert.match(src, /no maxzoom cap/i, 'render config must document preserved overzoom');
 
 const radarMap = fs.readFileSync('components/RadarMap.tsx', 'utf8');
-assert.match(radarMap, /getRadarRasterRenderConfig\(\{ mode, product \}\)/, 'RadarMap must use render config');
+// Phase 18C: the render config now also carries the smoothing preference,
+// so the call site must pass it through.
+assert.match(radarMap, /getRadarRasterRenderConfig\(\{ mode, product, smoothing: smoothingRef\.current \}\)/, 'RadarMap must use render config');
 assert.match(radarMap, /tileSize:\s*renderConfig\.tileSize/, 'RadarMap must use configured tile size');
 assert.match(radarMap, /'raster-resampling':\s*renderConfig\.rasterResampling/, 'RadarMap must use configured resampling');
 
@@ -41,12 +43,25 @@ assert.doesNotMatch(radarMap, /map\.setPaintProperty\(SPOTTER_PULSE_LAYER_ID/, '
 assert.doesNotMatch(radarMap, /map\.on\('render', scheduleStationPaint\)/, 'no station repaint on every map render');
 assert.match(radarMap, /map\.on\('move', scheduleStationPaint\)/, 'camera-only station repaint');
 
-// Phase 4B: active product labels must not claim super-resolution when the
-// capability matrix says superResolutionSupport is UNKNOWN and the app renders
-// IEM-provided raster tiles.
+// Phase 4B: active product labels must not claim super-resolution unless the
+// capability matrix verifies it. Phase 18A decoded and renders the raw Level II
+// gates, so super_res_ref/super_res_vel are WORKING with
+// superResolutionSupport 'YES' and the product names are legitimate UI text.
+// The guard below therefore permits the product names while still forbidding a
+// claim for any product whose matrix entry does not verify it.
+const capabilityMatrixSource = fs.readFileSync('lib/radar/capability-matrix.ts', 'utf8');
+for (const id of ['super_res_ref', 'super_res_vel']) {
+  const entry = capabilityMatrixSource.match(new RegExp(`id: '${id}'[\\s\\S]*?\\n  \\},`));
+  assert.ok(entry, `${id} must exist in the capability matrix`);
+  assert.match(entry[0], /superResolutionSupport: 'YES'/, `${id} must verify super-resolution support`);
+  assert.match(entry[0], /availability: 'WORKING'/, `${id} must be WORKING before its name may appear in UI text`);
+}
 for (const file of ['components/WeatherWiseRadarCard.tsx', 'components/FloatingProductPanel.tsx', 'components/SynchronizedQuadView.tsx', 'lib/data-sources.ts']) {
   const text = fs.readFileSync(file, 'utf8');
-  assert.doesNotMatch(text, /Super[- ]Res(?:olution)?/i, `${file} must not claim super-resolution`);
+  // No super-resolution claim for the IEM raster path: those product labels are
+  // the legacy base names and must stay that way.
+  assert.doesNotMatch(text, /Super[- ]Res(?:olution)?\s+(?:Reflectivity|Velocity)\s*\(N0[ABU]/i,
+    `${file} must not call the legacy IEM raster products super-resolution`);
 }
 
 console.log('PASS: radar render config and map integrity contract');

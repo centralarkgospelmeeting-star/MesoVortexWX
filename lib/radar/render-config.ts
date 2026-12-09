@@ -42,22 +42,36 @@ const SATELLITE_RASTER_RENDER_CONFIG: RadarRasterRenderConfig = {
  *
  * Data honesty: this only controls display of already-selected sources; it never
  * upgrades capability availability, archive/playback support, or product verification.
+ *
+ * Phase 18C smoothing restoration: `smoothing` is a display preference the user
+ * can actually see now. It selects linear (interpolated) vs nearest (crisp)
+ * resampling for radar rasters; disabled restores the previous nearest default,
+ * so the default appearance is unchanged.
  */
 export function getRadarRasterRenderConfig(params: {
   mode?: string | null;
   product?: string | null;
+  /** Phase 18C: operator smoothing preference. */
+  smoothing?: boolean | null;
 }): RadarRasterRenderConfig {
   if (params.mode === 'Satellite') {
     return { ...SATELLITE_RASTER_RENDER_CONFIG };
   }
 
+  const resampling: RadarRasterResampling = params.smoothing ? 'linear' : 'nearest';
   const product = (params.product || '').toLowerCase();
   // Current verified/partial radar products are rasterized gate/value tiles where
   // nearest-neighbor preserves crisp edges at overzoom. Keep conservative defaults.
   if (product === 'ref' || product === 'vel' || product === 'srvel' || product === 'max_ref' || product === 'ref_x' || product === 'hhc' || product === 'cc' || product === 'zdr') {
     // HHC categorical, CC/ZDR MRMS-derived raster tiles: nearest preserves value edges.
-    return { ...DEFAULT_RADAR_RASTER_RENDER_CONFIG };
+    return {
+      ...DEFAULT_RADAR_RASTER_RENDER_CONFIG,
+      rasterResampling: resampling,
+    };
   }
 
-  return { ...DEFAULT_RADAR_RASTER_RENDER_CONFIG };
+  return {
+    ...DEFAULT_RADAR_RASTER_RENDER_CONFIG,
+    rasterResampling: resampling,
+  };
 }

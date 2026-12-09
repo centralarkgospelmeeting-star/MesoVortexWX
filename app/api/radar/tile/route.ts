@@ -40,10 +40,7 @@ function unavailableResponse(
       archiveSupport: cap?.archiveSupport ?? 'UNKNOWN',
       verificationLevel: cap?.verification?.level ?? 'UNVERIFIED',
     }),
-    {
-      status: 404,
-      headers: { 'Cache-Control': 'no-store', 'Content-Type': 'application/json', 'X-MesoVortex-Data': 'unavailable' },
-    }
+    { status: 404, headers: { 'Cache-Control': 'no-store' } }
   );
 }
 
@@ -95,12 +92,19 @@ export async function GET(request: Request) {
       clearTimeout(timer);
       if (upstream.ok) {
         const buffer = await upstream.arrayBuffer();
+        // Phase 18C data-honesty note: IEM's reflectivity raster is a
+        // palette-over-terrain blend, so its colors cannot be inverted back to
+        // dBZ and re-colored without fabricating values. The tile is served
+        // exactly as IEM published it, and the caller is told so through this
+        // header. Products this app renders itself (the Level II moments)
+        // honor the selected palette at /api/radar/level2-tile.
         return new Response(buffer, {
           status: 200,
           headers: {
             'Content-Type': upstream.headers.get('Content-Type') || 'image/png',
             'Cache-Control': 'public, max-age=120',
             'X-MesoVortex-Product': normalized,
+            'X-MesoVortex-Palette': 'upstream-fixed',
           },
         });
       }

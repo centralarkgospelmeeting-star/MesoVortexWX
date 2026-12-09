@@ -1,5 +1,6 @@
 import zlib from 'node:zlib';
 import { fetchLevel2Frame, level2RgbaTile, type PolarMoment } from '../../../../lib/radar/level2-polar';
+import { resolvePalette } from '../../../../lib/radar/tile-palettes';
 import { RADAR_SITES } from '../../../../lib/radar-config';
 
 export const dynamic = 'force-dynamic';
@@ -71,9 +72,13 @@ export async function GET(request: Request) {
     return problem('Invalid XYZ tile coordinates.');
   }
 
+  // Phase 18C: the selected color table is applied server-side, so the
+  // preference changes the image instead of only a stored string.
+  const palette = resolvePalette(params.get('palette'));
+
   try {
     const frame = await fetchLevel2Frame(site.id);
-    const png = encodePng(256, level2RgbaTile(frame, product, tilt, z, x, y));
+    const png = encodePng(256, level2RgbaTile(frame, product, tilt, z, x, y, 256, palette));
     return new Response(png, {
       headers: {
         'Content-Type': 'image/png',
@@ -86,6 +91,7 @@ export async function GET(request: Request) {
         'X-MesoVortex-KDP-Method': product === 'kdp' ? '7-gate-linear-fit-of-unwrapped-PHI/2; RHO>=0.80' : 'not-applicable',
         'X-MesoVortex-GATE-Method': product === 'gate' ? 'absolute adjacent-range-gate velocity difference, m/s converted to knots' : 'not-applicable',
         'X-MesoVortex-MCC-Method': product === 'min_cc' ? 'minimum valid RHOHV across available elevation cuts; 4/3-earth beam-range correction; app-derived' : 'not-applicable',
+        'X-MesoVortex-Palette': palette.id,
         'X-MesoVortex-Resolution-Method': product === 'sr_ref'
           ? 'raw Level II reflectivity gates; 0.5-degree azimuth, 250 m gate spacing (super-resolution feed)'
           : product === 'sr_vel'

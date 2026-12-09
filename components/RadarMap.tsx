@@ -148,6 +148,10 @@ export interface RadarMapProps {
   onSelectSite?: (siteId: string) => void;
   /** Phase 18A: auto radar selection. Receives the viewport center on moveend. */
   onAutoRadarSelection?: (lat: number, lon: number) => void;
+  /** Phase 18C: operator radar smoothing preference (linear vs nearest resampling). */
+  smoothing?: boolean;
+  /** Phase 18C: selected color table (nws | br | vel | cc). */
+  colorTable?: string;
   onSelectWarningFromMap?: (w: any, lat?: number, lon?: number) => void;
   /** Opens the official SPC mesoscale discussion reader. */
   onSelectMcd?: (discussion: { number: string; name: string; issueTime: string | null; url: string | null }) => void;
@@ -384,6 +388,8 @@ export function RadarMap({
   maxRefWindow = 10,
   basemap = 'satellite-streets',
   radarOpacity = 0.88,
+  smoothing,
+  colorTable,
   crossSectionMode = false,
   inspectionMode = false,
   toolMode = 'none',
@@ -621,6 +627,8 @@ export function RadarMap({
   const onMapContextClickRef = useRef(onMapContextClick);
   const onCursorMoveRef = useRef(onCursorMove);
   const onAutoRadarSelectionRef = useRef(onAutoRadarSelection);
+  const smoothingRef = useRef(smoothing);
+  const radarOpacityRef = useRef(radarOpacity);
   // The coordinate readout lives in the page component. Throttle it so a mouse
   // sweep does not re-render the entire workstation on every pointer event.
   const cursorThrottleRef = useRef(0);
@@ -669,7 +677,7 @@ export function RadarMap({
   const startReveal = useCallback((map: MapLibreMap, previousTileUrl: string) => {
     stopReveal(map);
     if (!previousTileUrl || !map.getLayer(RADAR_LAYER_ID)) return false;
-    const renderConfig = getRadarRasterRenderConfig({ mode, product });
+    const renderConfig = getRadarRasterRenderConfig({ mode, product, smoothing: smoothingRef.current });
     if (map.getLayer(RADAR_PREVIOUS_LAYER_ID)) map.removeLayer(RADAR_PREVIOUS_LAYER_ID);
     if (map.getSource(RADAR_PREVIOUS_SOURCE_ID)) map.removeSource(RADAR_PREVIOUS_SOURCE_ID);
     map.addSource(RADAR_PREVIOUS_SOURCE_ID, {
@@ -1835,7 +1843,7 @@ export function RadarMap({
       } else {
         try {
           const res = await fetch(
-            `/api/nexrad/frames?site=${encodeURIComponent(site.radarId)}&product=${encodeURIComponent(product)}&tilt=${encodeURIComponent(tilt)}`,
+            `/api/nexrad/frames?site=${encodeURIComponent(site.radarId)}&product=${encodeURIComponent(product)}&tilt=${encodeURIComponent(tilt)}${colorTable ? `&palette=${encodeURIComponent(colorTable)}` : ''}`,
             { cache: 'no-store' }
           );
           if (!res.ok) {
@@ -1923,7 +1931,7 @@ export function RadarMap({
       const existingSource = map.getSource(rasterSourceId) as any;
       const beforeId = map.getLayer(WARNINGS_FILL_ID) ? WARNINGS_FILL_ID : undefined;
 
-      const renderConfig = getRadarRasterRenderConfig({ mode, product });
+      const renderConfig = getRadarRasterRenderConfig({ mode, product, smoothing: smoothingRef.current });
       const usesWmsBbox = tileUrl.includes('{bbox-epsg-3857}');
       const rasterPaint: any = {
         'raster-opacity': radarOpacity,
@@ -2880,6 +2888,25 @@ export function RadarMap({
   useEffect(() => { onMapContextClickRef.current = onMapContextClick; }, [onMapContextClick]);
   useEffect(() => { onCursorMoveRef.current = onCursorMove; }, [onCursorMove]);
   useEffect(() => { onAutoRadarSelectionRef.current = onAutoRadarSelection; }, [onAutoRadarSelection]);
+
+  // Keep the render prefs in refs so a preference change updates the existing
+  // raster instead of rebuilding the source.
+  useEffect(() => { smoothingRef.current = smoothing; }, [smoothing]);
+  useEffect(() => { radarOpacityRef.current = radarOpacity; }, [radarOpacity]);
+
+  // Phase 18C: opacity and smoothing are paint properties, not source settings.
+  // Applying them here keeps the existing tiles and avoids the re-download that
+  // re-running updateRadar would cause.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const layerId = mode === 'Satellite' ? SATELLITE_LAYER_ID : RADAR_LAYER_ID;
+    if (!map.getLayer(layerId)) return;
+    const value = Math.max(0, Math.min(1, Number(radarOpacity) || 0));
+    map.setPaintProperty(layerId, 'raster-opacity', value);
+    const resampling = smoothing ? 'linear' : 'nearest';
+    if (mode !== 'Satellite') map.setPaintProperty(layerId, 'raster-resampling', resampling);
+  }, [radarOpacity, smoothing, mapReady, mode]);
   useEffect(() => { onCrossSectionCompleteRef.current = onCrossSectionComplete; }, [onCrossSectionComplete]);
   useEffect(() => { if (!crossSectionMode) crossSectionStartRef.current = null; }, [crossSectionMode]);
   useEffect(() => {

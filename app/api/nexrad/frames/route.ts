@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
 import { RADAR_SITES } from '../../../../lib/radar-config';
 import { canonicalRadarProductId, getRadarCapability } from '../../../../lib/radar/capability-matrix';
-import { fetchLatestIemScan } from '../../../../lib/radar/iem-scan-time';
+import { fetchIemScanList, fetchLatestIemScan } from '../../../../lib/radar/iem-scan-time';
 
 export const dynamic = 'force-dynamic';
 
 const IEM_TILE = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
+/** Phase 18C: cap the verified loop at 12 published scans (one hour at 5 min). */
+const MAX_LOOP_FRAMES = 12;
 
 function unavailable(reason: string, extra: Record<string, unknown> = {}) {
   const capId = typeof extra.capabilityId === 'string' ? extra.capabilityId : undefined;
@@ -27,6 +29,7 @@ function unavailable(reason: string, extra: Record<string, unknown> = {}) {
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
+  const params = searchParams;
   const siteId = (searchParams.get('site') ?? 'KLZK').toUpperCase();
   const productKey = (searchParams.get('product') ?? 'ref').toLowerCase();
   const tilt = searchParams.get('tilt') ?? '0.5';
@@ -142,7 +145,12 @@ export async function GET(request: Request) {
     const level2Moment = cap.id === 'super_res_ref' ? 'sr_ref'
       : cap.id === 'super_res_vel' ? 'sr_vel'
         : 'phi';
-    latestTileUrl = `/api/radar/level2-tile?site=${encodeURIComponent(site.id)}&product=${level2Moment}&tilt=${encodeURIComponent(tilt)}&z={z}&x={x}&y={y}`;
+    // Phase 18C: the selected color table is applied when this app renders
+    // the tiles itself. Only the Level II moments are self-rendered; the
+    // IEM raster products carry a baked-in palette (see /api/radar/tile).
+    const palette = (params.get('palette') || '').toLowerCase();
+    const paletteParam = palette ? `&palette=${encodeURIComponent(palette)}` : '';
+    latestTileUrl = `/api/radar/level2-tile?site=${encodeURIComponent(site.id)}&product=${level2Moment}&tilt=${encodeURIComponent(tilt)}${paletteParam}&z={z}&x={x}&y={y}`;
   } else if (cap.id === 'sw') {
     if (!cap.tiltSupport.includes(tilt)) {
       return unavailable(`DATA UNAVAILABLE - Elevation ${tilt}° is not supported for ${cap.name}.`, { productKey, capabilityId: cap.id, tilt });
@@ -208,6 +216,7 @@ export async function GET(request: Request) {
   let scanTime: string | null = null;
   let scanTimeSource: string | null = null;
   let tileStamp: string | null = null;
+  let frames: Array<{ time: string; label: string; tileUrl: string; ageMinutes: number }> = [];
   if (iemScanTarget) {
     const scan = await fetchLatestIemScan({ radar: iemScanTarget.radar, product: iemScanTarget.product });
     if (scan) {
@@ -218,22 +227,56 @@ export async function GET(request: Request) {
       // only and cannot prove that a new scan actually arrived.
       latestTileUrl = latestTileUrl.replace(`-${iemScanTarget.product}-0/`, `-${iemScanTarget.product}-${tileStamp}/`);
     }
+
+    // Phase 18C playback restoration: build the loop from the real published
+    // scan index. Every frame below is a scan IEM actually published; no
+    // timestamps are interpolated and no frame is fabricated. Products whose
+    // capability matrix records no verified archive stay at one live frame.
+    const wantsLoop = (params.get('loop') ?? '1') !== '0';
+    if (wantsLoop && cap.archiveSupport !== 'NONE') {
+      const scanList = await fetchIemScanList({ radar: iemScanTarget.radar, product: iemScanTarget.product });
+      const recent = scanList.slice(-MAX_LOOP_FRAMES);
+      if (recent.length > 1) {
+        const latest = recent[recent.length - 1];
+        frames = recent.map((entry, index) => {
+          const ageMinutes = Math.max(0, Math.round((Date.parse(latest.scanTime) - Date.parse(entry.scanTime)) / 60000));
+          return {
+            time: entry.scanTime,
+            label: index === recent.length - 1 ? 'LIVE' : `${ageMinutes}m`,
+            tileUrl: `${IEM_TILE}/ridge::${sector}-${iemScanTarget.product}-${entry.tileStamp}/{z}/{x}/{y}.png`,
+            ageMinutes,
+          };
+        });
+      }
+    }
   }
 
-  const frames = [
-    {
-      time: scanTime || '',
-      label: scanTime ? `VERIFIED SCAN ${scanTime.replace('T', ' ').replace('Z', ' UTC')}` : 'LIVE ONLY',
-      tileUrl: latestTileUrl,
-      ageMinutes: 0,
-    },
-  ];
+  if (!frames.length) {
+    frames = [
+      {
+        time: scanTime || '',
+        label: scanTime ? `VERIFIED SCAN ${scanTime.replace('T', ' ').replace('Z', ' UTC')}` : 'LIVE ONLY',
+        tileUrl: latestTileUrl,
+        ageMinutes: 0,
+      },
+    ];
+  }
+
+  // A loop is only advertised when IEM published more than one real scan.
+  const loopAvailable = frames.length > 1;
 
   const notes: string[] = [
     scanTime
       ? `SCAN SYNCHRONIZED - FastScan reveal is tied to IEM volume scan ${scanTime} for ${cap.name} (${productCode}).`
       : `LIVE ONLY - No verified scan-time index is available for ${cap.name} (${productCode}); FastScan reveal is disabled and no historical frames are fabricated.`,
   ];
+  if (loopAvailable) {
+    notes.push(`ARCHIVE LOOP VERIFIED - ${frames.length} published IEM volume scans for ${cap.name} (${productCode}).`);
+  } else if (cap.archiveSupport !== 'NONE') {
+    notes.push(`ARCHIVE LOOP UNAVAILABLE - IEM published only one scan for ${cap.name} (${productCode}) in the verification window, so no loop is claimed.`);
+  } else {
+    notes.push(`LIVE ONLY - No verified archive for ${cap.name} (${productCode}); no loop is claimed.`);
+  }
   if (cap.availability === 'PARTIAL') {
     notes.push(`PARTIAL - ${cap.name} is available with limited verification.`);
   }
@@ -255,7 +298,7 @@ export async function GET(request: Request) {
       productKey,
       capabilityId: cap.id,
       tilt,
-      loopAvailable: false,
+      loopAvailable,
       notes: notes.length ? notes : undefined,
       scanTime,
       scanTimeSource,
