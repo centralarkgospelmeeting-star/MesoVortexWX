@@ -80,13 +80,15 @@ function Swatch({ color }: { color: string }) {
 }
 
 function Toggle({
-  label, checked, onChange, hint,
+  label, checked, onChange, hint, ...rest
 }: {
   label: string; checked: boolean; onChange: (value: boolean) => void; hint?: string;
+  /** Observability hook for the source-level contract tests. */
+  'data-auto-radar'?: string;
 }) {
   return (
     <label className="flex items-start gap-2 text-[11px] text-slate-300" title={hint}>
-      <input type="checkbox" className="mt-0.5 shrink-0" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <input type="checkbox" className="mt-0.5 shrink-0" {...rest} checked={checked} onChange={(event) => onChange(event.target.checked)} />
       <span>
         <span className="font-bold">{label}</span>
         {hint && <span className="block text-[10px] leading-snug text-slate-500">{hint}</span>}
@@ -191,6 +193,8 @@ export function RadarWorkspace({
             />
             <Toggle
               label="Auto radar selection"
+              data-testid="radar-workspace-auto-radar"
+              data-auto-radar="true"
               checked={autoRadar}
               onChange={onAutoRadar}
               hint="Follow the radar nearest the map center while you pan."

@@ -45,7 +45,12 @@ for (const id of ['radar', 'satellite', 'forecast', 'broadcast']) {
   assert.ok(profiles.includes(`${id}:`), `workspace ${id} must exist`);
 }
 assert.match(profiles, /DEFAULT_WORKSPACE_PANELS/, 'workspace panel defaults');
-assert.match(page, /workspacePanels\[overlayMode\]\.hsi/, 'HSI panel visibility follows workspace');
+// Phase 21C: HSI, MesoAI and the Toolbox are user-invoked surfaces again, so the
+// overlay profile no longer gates their mount (that gate silently disabled the
+// drawer buttons in radar, satellite and broadcast modes). The profile still
+// gates map layers and is still configurable in Settings.
+assert.doesNotMatch(page, /open=\{mesoaiOpen && workspacePanels\[overlayMode\]\.mesoai\}/, 'an explicitly opened panel must not be gated off by the workspace profile');
+assert.match(page, /workspacePanels\[/, 'workspace panel preferences remain configurable');
 assert.match(page, /data-menu-broadcast="true"/, 'broadcast workspace is selectable');
 assert.match(page, /broadcastMode/, 'broadcast workspace state');
 

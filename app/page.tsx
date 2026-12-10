@@ -226,17 +226,40 @@ const DEFAULT_MESONET_NETWORK = 'ISUSM';
 const DEFAULT_AWOS_NETWORK = 'IA_ASOS';
 const PANE_MODES: PaneMode[] = ['Radar', 'Satellite', 'Composite', 'Models', 'Lightning', 'Outlooks'];
 
-/** Menu grouped by task instead of one flat 13-item list. */
+/**
+ * Phase 21C — the menu answers "where do I go for X?" in one look.
+ *
+ * Audited entries (docs/phase21c-hamburger-menu-audit.md):
+ *   REMOVED "View status"      — an 8-line stub of values already shown in the
+ *                               header, the pane badges and the Radar Workspace.
+ *   MERGED  "METAR observations" + "ASOS stations" into one entry — they render
+ *                               the same panel from the same feed family with a
+ *                               segmented toggle, so two entries were two doors
+ *                               into one room.
+ *   MOVED   "GLM lightning"     — removed here; the Lightning Workspace owns GLM
+ *                               and is reached from the button directly below.
+ *   REMOVED "Advanced / Tools / Analysis" as a group name — XSEC is a tool, and
+ *                               tools now live with the other explicit tools.
+ */
 const MENU_GROUPS: Array<{ label: string; items: Array<{ id: string; label: string }> }> = [
   {
-    label: 'Workspaces',
+    label: 'Weather',
     items: [
-      { id: 'Weather', label: 'View status' },
-      { id: 'Models', label: 'Model data' },
+      { id: 'Radar', label: 'Radar' },
+      { id: 'Lightning', label: 'Lightning' },
       { id: 'Satellite', label: 'Satellite data' },
+      { id: 'Models', label: 'Model data' },
       { id: 'Tropics', label: 'Tropical cyclones' },
+      { id: 'Outlooks', label: 'Outlooks & SPC' },
       { id: 'Discussions', label: 'SPC discussions' },
       { id: 'AFD', label: 'Area Forecast Discussion' },
+    ],
+  },
+  {
+    label: 'Observations',
+    items: [
+      { id: 'Surface', label: 'Surface observations' },
+      { id: 'METAR', label: 'METAR / ASOS stations' },
     ],
   },
   {
@@ -248,23 +271,11 @@ const MENU_GROUPS: Array<{ label: string; items: Array<{ id: string; label: stri
     ],
   },
   {
-    label: 'Observations',
-    items: [
-      { id: 'Surface', label: 'Surface observations' },
-      { id: 'METAR', label: 'METAR observations' },
-      { id: 'ASOS', label: 'ASOS stations' },
-      { id: 'Lightning', label: 'GLM lightning' },
-    ],
-  },
-  {
-    label: 'Advanced / Tools / Analysis',
+    label: 'Tools & settings',
     items: [
       { id: 'XSEC', label: 'XSEC cross-section' },
+      { id: 'Settings', label: 'Settings' },
     ],
-  },
-  {
-    label: 'Data & settings',
-    items: [{ id: 'Settings', label: 'Settings' }],
   },
 ];
 
@@ -301,7 +312,7 @@ const SETTINGS_SECTION_ALIASES: Record<string, string> = {
 };
 
 /** Friendly panel titles; never show a raw state key in the header. */
-const PANEL_LABELS: Record<string, string> = {  Weather: 'View status',
+const PANEL_LABELS: Record<string, string> = {
   Surface: 'Surface observations',
   METAR: 'METAR observations',
   ASOS: 'ASOS stations',
@@ -314,7 +325,6 @@ const PANEL_LABELS: Record<string, string> = {  Weather: 'View status',
   Discussions: 'SPC discussions',
   AFD: 'Area Forecast Discussion',
   Lightning: 'GLM lightning',
-  DataSources: 'Data sources',
   Settings: 'Settings',
 };
 
@@ -992,12 +1002,13 @@ export default function MesoVortexWorkstation() {
       setSelectedAlertId(null);
       setLocationContext(null);
     }
-    setMesoaiOpen(false);
+    // Phase 21C: MesoAI used to be force-closed whenever any panel or the alert
+    // rail opened, so the analysis disappeared the moment the operator looked
+    // at something else. It now stays until closed explicitly.
   }, [openPanel, alertSettings.sidebarPinned]);
 
   useEffect(() => {
     if (!alertsOpen) return;
-    setMesoaiOpen(false);
     if (!openPanel || openPanel === 'Alerts') return;
     setOpenPanel(null);
   }, [alertsOpen, openPanel]);
@@ -1704,7 +1715,10 @@ export default function MesoVortexWorkstation() {
             },
           });
         }
-        counts[query.layer] = layerFeatures.length;
+        // Phase 21C fix: the ASOS and AWOS queries both target the Aviation
+        // layer, so the second reply used to overwrite the first count. Both
+        // are accumulated and both are marked ready.
+        counts[query.layer] += layerFeatures.length;
         statuses[query.layer] = 'ready';
       });
       setSurfaceLayerStatus(statuses);
@@ -2219,13 +2233,14 @@ export default function MesoVortexWorkstation() {
       <div data-top-nav="true" className="pointer-events-none relative z-40 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#0b0f14] px-4 py-2 isolate">
         <div className="pointer-events-auto flex min-w-0 flex-wrap items-center gap-2">
           <button
+            data-broadcast-chrome="true"
             onClick={() => setMenuOpen((v) => !v)}
             className="flex h-10 w-10 items-center justify-center rounded-full bg-[#181c22] text-amber-300 shadow-lg hover:bg-slate-700 transition font-black text-lg border border-slate-700 cursor-pointer"
             title="Menu & Layer Selector"
           >
             ☰
           </button>
-          <div className="flex items-center rounded-full border border-slate-700 bg-[#181c22] p-0.5 shadow-lg">
+          <div data-broadcast-chrome="true" className="flex items-center rounded-full border border-slate-700 bg-[#181c22] p-0.5 shadow-lg">
             <button
               type="button"
               onClick={() => handleSelectBasemap('custom-weather')}
@@ -2241,7 +2256,7 @@ export default function MesoVortexWorkstation() {
           </div>
         </div>
 
-        <div className="pointer-events-auto flex min-w-0 flex-col items-center">
+        <div data-broadcast-chrome="true" className="pointer-events-auto flex min-w-0 flex-col items-center">
           <div className="flex items-center gap-2 rounded-full bg-[#181c22] px-3 py-1.5 shadow-lg border border-slate-700">
             <div
               onClick={() => setMenuOpen((v) => !v)}
@@ -2261,6 +2276,7 @@ export default function MesoVortexWorkstation() {
 
             <button
               type="button"
+              data-broadcast-chrome="true"
               onClick={() => { setSearchOpen((v) => !v); setSearchResults([]); }}
               className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-600 bg-[#111827] text-slate-300 hover:bg-slate-700 hover:text-white transition"
               title="Search cities, ZIP, airports, radar sites, lat/lon, counties, states"
@@ -2586,7 +2602,7 @@ export default function MesoVortexWorkstation() {
             <div className="mt-0.5 text-[10px] font-semibold normal-case tracking-normal text-red-200">Seek shelter immediately. Emergency mode active. {alertSettings.emergencyEffects ? 'Special visualization on.' : ''} {alertSettings.emergencyReminders ? 'Special audio reminders on.' : ''}</div>
           </div>
         )}
-        {!quadMode && !expertMode && workspacePanels[overlayMode].hsi && (
+        {!quadMode && !expertMode && (
           <HsiPanel
             open={hsiOpen}
             onClose={() => setHsiOpen(false)}
@@ -2757,7 +2773,7 @@ export default function MesoVortexWorkstation() {
           </RadarWorkspace>
         )}
         <MesoAIPanel
-          open={mesoaiOpen && workspacePanels[overlayMode].mesoai}
+          open={mesoaiOpen}
           onClose={() => setMesoaiOpen(false)}
           site={{ id: currentSite.id, name: currentSite.name, lat: currentSite.lat, lon: currentSite.lon }}
           productKey={activeProduct}
@@ -3124,7 +3140,7 @@ export default function MesoVortexWorkstation() {
         />
       )}
 
-      {toolboxOpen && workspacePanels[overlayMode].toolbox && (
+      {toolboxOpen && (
         <div className={`absolute bottom-16 right-3 ${PANEL_Z.rail} w-[min(20rem,calc(100vw-1.5rem))]`}>
           <ToolboxPanel
             toolMode={toolMode}
@@ -3344,15 +3360,6 @@ export default function MesoVortexWorkstation() {
             <button type="button" onClick={() => setOpenPanel(null)} className="rounded-md px-2 py-0.5 text-slate-400 hover:bg-slate-800 hover:text-white" aria-label="Close panel">✕</button>
           </div>
 
-          {openPanel === 'Weather' && (
-            <div className="space-y-2 text-[11px] text-slate-300">
-              <div><span className="text-slate-500">Active view:</span> {activePaneLabel}</div>
-              <div><span className="text-slate-500">Basemap:</span> {basemapStatus}</div>
-              <div><span className="text-slate-500">Radar site:</span> {currentSite?.id || radarSite}</div>
-              <div className="text-slate-500">Map is primary. Open other panels only when needed.</div>
-            </div>
-          )}
-
           {openPanel === 'Surface' && (
             <SurfaceLayersPanel
               layers={surfaceLayers}
@@ -3376,13 +3383,20 @@ export default function MesoVortexWorkstation() {
             />
           )}
 
-          {(openPanel === 'METAR' || openPanel === 'ASOS') && (
+          {openPanel === 'METAR' && (
             <div className="space-y-3">
-              <label className="flex items-center gap-2 text-[11px] font-bold cursor-pointer">
+              <label className="flex items-center gap-2 text-[11px] font-bold cursor-pointer" title={surfaceSource === 'asos' ? 'ASOS/AWOS stations are plotted by the Aviation layer' : 'METAR stations'}>
                 <input
                   type="checkbox"
-                  checked={showMetars}
-                  onChange={(e) => { setShowMetars(e.target.checked); setSurfaceLayers((prev) => ({ ...prev, metar: e.target.checked })); }}
+                  checked={surfaceSource === 'asos' ? surfaceLayers.aviation : surfaceLayers.metar}
+                  onChange={(e) => {
+                    // Phase 21C fix: with ASOS selected the checkbox used to write
+                    // the METAR layer, so it controlled a layer the panel was not
+                    // showing. It now writes the layer this view actually plots.
+                    const layer = surfaceSource === 'asos' ? 'aviation' : 'metar';
+                    if (layer === 'metar') setShowMetars(e.target.checked);
+                    toggleSurfaceLayer(layer, e.target.checked);
+                  }}
                 />
                 Show stations on map
               </label>
@@ -3532,36 +3546,6 @@ export default function MesoVortexWorkstation() {
             </div>
           )}
 
-          {openPanel === 'DataSources' && (
-            <div className="space-y-3 text-[11px] text-slate-300">
-              <div className="text-slate-400">Evidence-based source registry. Status reflects MesoVortexWX implementation/verification, not upstream existence.</div>
-              <div className="flex flex-wrap gap-1">
-                {(['ALL','IMPLEMENTED','PARTIAL','NOT_IMPLEMENTED'] as const).map((s) => (
-                  <button key={s} type="button" onClick={() => setDataSourceFilter(s)} className={`rounded-full px-2 py-1 text-[10px] font-bold ${dataSourceFilter===s ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}`}>
-                    {s === 'ALL' ? 'All' : DATA_SOURCE_STATUS_LABEL[s]}
-                  </button>
-                ))}
-              </div>
-              <div className="space-y-2 max-h-[55vh] overflow-auto pr-1">
-                {DATA_SOURCES.filter((d) => dataSourceFilter === 'ALL' || d.status === dataSourceFilter).map((d) => (
-                  <div key={d.id} className="rounded-lg border border-slate-800 bg-[#111827] p-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="font-bold text-slate-100">{d.data}</div>
-                        <div className="text-[10px] text-slate-400">{d.source}{d.attribution ? ` · ${d.attribution}` : ''}</div>
-                      </div>
-                      <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-black uppercase ${d.status==='IMPLEMENTED' ? 'bg-emerald-500/20 text-emerald-300' : d.status==='PARTIAL' ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-700 text-slate-300'}`}>
-                        {DATA_SOURCE_STATUS_LABEL[d.status]}
-                      </span>
-                    </div>
-                    <div className="mt-1 text-[10px] text-slate-500">{d.category}{d.url ? <> · <a href={d.url} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline">source</a></> : null}</div>
-                    {d.notes && <div className="mt-1 text-[10px] text-slate-400">{d.notes}</div>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           {openPanel === 'Settings' && (
             <div className="space-y-3 text-[11px] text-slate-300 max-h-[70vh] overflow-auto pr-1">
               <div data-settings-nav="true" className="sticky top-0 z-10 -mx-1 space-y-1 border-b border-slate-800 bg-[#111827]/95 px-1 pb-2 pt-1 backdrop-blur">
@@ -3601,43 +3585,28 @@ export default function MesoVortexWorkstation() {
 
 <div id="settings-section-severe" className="scroll-mt-12 rounded-lg border border-sky-700/60 bg-sky-950/20 p-2 space-y-2" data-settings-section="severe">
                 <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">Severe Weather</div>
-                <div className="text-[10px] leading-snug text-slate-400">
-                  Everything a severe-weather warning workflow touches, in the order it is used: pick the products, then the overlays, then how the radar reads.
-                </div>
+                {/* Phase 21C: this section used to carry a second copy of the radar
+                    overlay switches (lightning, range rings, storm tracks,
+                    spotters, tower pills, auto radar) plus opacity, smoothing,
+                    clutter filter and tile fade — all of which the Radar
+                    Workspace owns. They are gone from here; these buttons open
+                    the owning surface at the section that holds the control. */}
                 <div className="flex flex-wrap gap-1">
-                  <button type="button" onClick={() => { setRadarWorkspaceOpen(true); }} className="rounded-full border border-sky-600 bg-sky-900/40 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-800/60">Open Radar Workspace</button>
-                  <button type="button" onClick={() => { setLightningWorkspaceOpen(true); }} className="rounded-full border border-amber-500/60 bg-amber-900/30 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-800/50">Open Lightning Workspace</button>
-                  <button type="button" onClick={() => { setToolboxOpen(true); }} className="rounded-full border border-slate-600 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-700">Open Storm Analysis</button>
+                  <button type="button" onClick={() => { setRadarWorkspaceSection('site'); setRadarWorkspaceOpen(true); }} className="rounded-full border border-sky-600 bg-sky-900/40 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-800/60">Radar site & auto radar</button>
+                  <button type="button" onClick={() => { setRadarWorkspaceSection('products'); setRadarWorkspaceOpen(true); }} className="rounded-full border border-sky-600 bg-sky-900/40 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-800/60">Radar products & tilts</button>
+                  <button type="button" onClick={() => { setRadarWorkspaceSection('overlays'); setRadarWorkspaceOpen(true); }} className="rounded-full border border-sky-600 bg-sky-900/40 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-800/60">Radar overlays</button>
+                  <button type="button" onClick={() => { setRadarWorkspaceSection('display'); setRadarWorkspaceOpen(true); }} className="rounded-full border border-sky-600 bg-sky-900/40 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-800/60">How the radar reads</button>
+                  <button type="button" onClick={() => { setLightningWorkspaceOpen(true); }} className="rounded-full border border-amber-500/60 bg-amber-900/30 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-800/50">Lightning</button>
+                  <button type="button" onClick={() => { setToolboxOpen(true); }} className="rounded-full border border-slate-600 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-700">Storm analysis</button>
                 </div>
-                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showLightning} onChange={(e)=>setShowLightning(e.target.checked)} />Lightning (GLM flashes + density)</label>
-                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showRangeRings} onChange={(e)=>setShowRangeRings(e.target.checked)} />Range rings</label>
-                <label className="flex items-center gap-2 font-bold cursor-pointer" title="Storm-relative motion tracks on the radar"><input type="checkbox" checked={showStormTracks} onChange={(e)=>setShowStormTracks(e.target.checked)} />Storm tracks</label>
-                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showSpotters} onChange={(e)=>setShowSpotters(e.target.checked)} />Spotters</label>
-                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showRadarPills} onChange={(e)=>setShowRadarPills(e.target.checked)} />Secondary Towers / Radar Pills</label>
-                <label className="flex items-center gap-2 font-bold cursor-pointer" title="Automatically select the radar nearest the map center while you pan">
-                  <input type="checkbox" checked={autoRadar} onChange={(e)=>setAutoRadar(e.target.checked)} data-settings-auto-radar="true" />Auto radar selection
+                <label className="flex items-center gap-2 font-bold cursor-pointer" title="Alert policy lives in Alert Settings; this only shows the warning polygons">
+                  <input type="checkbox" checked={mapWarnings} onChange={(e)=>setShowWarnings(e.target.checked)} />Warning polygons on the map
                 </label>
-                <div className="border-t border-slate-800 pt-2">
-                  <div className="mb-1 text-[10px] font-black uppercase tracking-wider text-slate-400">How the radar reads</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="flex items-center gap-2 text-[11px] font-bold cursor-pointer"><input type="checkbox" checked={smoothing} onChange={(e)=>setSmoothing(e.target.checked)} />Smoothing</label>
-                    <label className="flex items-center gap-2 text-[11px] font-bold cursor-pointer"><input type="checkbox" checked={radarFade} onChange={(e)=>setRadarFade(e.target.checked)} />Tile fade</label>
-                  </div>
-                  <div className="mt-2">
-                    <div className="mb-1 flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-400"><span>Clutter filter floor</span><span className="font-mono">{clutterFloorDbz === 0 ? 'OFF' : `${clutterFloorDbz} dBZ`}</span></div>
-                    <div className="flex gap-1">
-                      {[0, 10, 15, 20, 25].map((dbz) => (
-                        <button key={dbz} type="button" onClick={() => setClutterFloorDbz(dbz)} className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${clutterFloorDbz === dbz ? 'border-sky-500 bg-sky-900/50 text-sky-200' : 'border-slate-700 text-slate-400 hover:bg-slate-800'}`}>{dbz === 0 ? 'Off' : `${dbz} dBZ`}</button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="mt-2">
-                    <div className="mb-1 flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-400"><span>Radar opacity</span><span className="font-mono">{Math.round(radarOpacity * 100)}%</span></div>
-                    <input type="range" min={0.2} max={1} step={0.02} value={radarOpacity} onChange={(e)=>setRadarOpacity(Number(e.target.value))} className="w-full" aria-label="Radar opacity" />
-                  </div>
-                </div>
+                <button type="button" onClick={()=>setAlertSettingsOpen(true)} className="w-full rounded-lg bg-slate-800 px-3 py-2 text-left text-[11px] font-bold text-slate-200 hover:bg-slate-700">
+                  Alert Settings (per-event-type visibility, voice, colours) →
+                </button>
                 <div className="text-[10px] leading-snug text-slate-500">
-                  Warnings, watches and mesoscale discussions are toggled per event type in Alert Settings, because their visibility is tied to the alert filter.
+                  Radar display controls live in the Radar Workspace; they were duplicated here and this section only linked now.
                 </div>
               </div>
 

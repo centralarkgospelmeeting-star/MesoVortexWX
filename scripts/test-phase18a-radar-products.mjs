@@ -22,6 +22,7 @@ const load = (path) => fs.readFileSync(path, 'utf8');
 const matrix = load('lib/radar/capability-matrix.ts');
 const catalog = load('lib/radar/product-catalog.ts');
 const page = load('app/page.tsx');
+const workspace = load('components/RadarWorkspace.tsx');
 const framesRoute = load('app/api/nexrad/frames/route.ts');
 const level2Route = load('app/api/radar/level2-tile/route.ts');
 const mrmsRoute = load('app/api/radar/mrms-tile/route.ts');
@@ -163,8 +164,12 @@ assert.match(page, /if \(!autoRadarRef\.current\) return;/, 'auto selection must
 assert.match(page, /const nearest = nearestRadarSite\(lat, lon\);/, 'auto selection must use the nearest-radar helper');
 assert.match(page, /if \(!nearest \|\| nearest\.site\.id === radarSiteRef\.current\) return;/, 'auto selection must not churn the site when it is unchanged');
 assert.match(radarMap, /onAutoRadarSelectionRef\.current\?\.\(center\.lat, center\.lng\)/, 'the map must offer the viewport center on moveend');
-assert.match(page, /data-settings-auto-radar="true"/, 'settings must expose the Auto radar selection toggle');
-assert.match(page, /nearestAutoSite/, 'settings must show which site auto selection would pick');
+// Phase 18A made this setting visible; Phase 21C moved it to its owner, the
+// Radar Workspace Site section. The contract is unchanged: the toggle must be
+// reachable from a persistent surface and observable in the source.
+assert.match(workspace, /data-auto-radar="true"/, 'the Radar Workspace Site section must expose the Auto radar selection toggle');
+assert.match(page, /setRadarWorkspaceSection\('site'\)/, 'Settings must link to the surface that owns the toggle');
+assert.match(page, /nearestAutoSite/, 'auto selection must show which site it would pick');
 
 /* Pure-function check of the nearest-site helper. lib/radar-utils.ts imports
    RADAR_SITES, which a data-URL module cannot resolve, so the import is

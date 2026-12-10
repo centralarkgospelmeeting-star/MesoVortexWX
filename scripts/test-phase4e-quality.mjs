@@ -9,7 +9,8 @@ const surfacePanel = fs.readFileSync('components/surface/SurfaceLayersPanel.tsx'
 
 // Menu is grouped by task, not one flat list of raw state keys.
 assert.match(page, /const MENU_GROUPS/, 'menu must be grouped by task');
-for (const group of ['Workspaces', 'Alerts & reports', 'Observations', 'Data & settings']) {
+// Phase 21C regrouped the menu: 'Workspaces'/'Data & settings' became 'Weather'/'Tools & settings'.
+for (const group of ['Weather', 'Observations', 'Alerts & reports', 'Tools & settings']) {
   assert.ok(page.includes(group), `menu group missing: ${group}`);
 }
 assert.match(page, /MENU_GROUPS\.map/, 'menu renders from the grouped definition');

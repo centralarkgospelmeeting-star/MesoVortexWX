@@ -232,6 +232,12 @@ html, body {
 .broadcast-mode .text-sm { font-size: 1rem !important; }
 /* Cleaner graphics: reduce decorative clutter, keep map readable. */
 .broadcast-mode .hsi-radar-backdrop { box-shadow: none; }
+/* Phase 21C: broadcast mode was font-size CSS only, so the workstation looked
+   identical on air. Operator chrome (menu, basemap picker, brand lockup, search,
+   mode tabs, pane pickers) now leaves the screen; the map, the alert rail and
+   the broadcast toolbar stay. */
+.broadcast-mode [data-broadcast-chrome] { display: none !important; }
+.broadcast-mode footer { display: none !important; }
 /* Presenter mode: hide chrome/footer/panels for streaming. */
 .presenter-mode footer { display: none !important; }
 .presenter-mode [data-alert-location-monitor] { display: none !important; }

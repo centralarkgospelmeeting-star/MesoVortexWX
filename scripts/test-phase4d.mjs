@@ -49,7 +49,8 @@ assert.match(radarMap, /'light'/, 'light basemap type available');
 assert.match(basemap, /buildLightMapStyle/, 'light basemap style implemented');
 assert.match(page, /\['custom-weather', 'Dark'\], \['light', 'Light'\]/, 'simple map option selector; duplicate Satellite removed');
 assert.match(page, /data-top-nav="true" className="pointer-events-none relative z-40 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-\[#0b0f14\] px-4 py-2 isolate"/, 'solid dark header hides map imagery');
-assert.match(page, /label: 'Advanced \/ Tools \/ Analysis',\s*items: \[\s*\{ id: 'XSEC', label: 'XSEC cross-section' \},\s*\],/, 'XSEC lives in Advanced Tools Analysis');
+// Phase 21C merged the 'Advanced / Tools / Analysis' group into 'Tools & settings'.
+assert.match(page, /label: 'Tools & settings',\s*items: \[\s*\{ id: 'XSEC'/, 'XSEC lives in a Tools group');
 assert.doesNotMatch(page, /className=\{`rounded-full border px-3 py-2 text-\[10px\] font-black tracking-wide transition \$\{crossSectionMode \? 'border-amber-400 bg-amber-500 text-slate-950' : 'border-sky-700 bg-sky-950\/70 text-sky-200 hover:bg-sky-900'\}`\}/, 'XSEC no longer consumes top-level navigation');
 
 // 9. Calm UI: no decorative animations in active workflow surfaces.

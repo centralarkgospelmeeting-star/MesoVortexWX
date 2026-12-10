@@ -110,7 +110,21 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
     ctx.fillStyle = '#071426';
     ctx.fillRect(0, 0, w, h);
     const usable = levels.filter((l) => l.pressureMb !== null && l.tempC !== null);
-    if (!usable.length) return;
+    if (!usable.length) {
+      // Phase 21C: an empty canvas with no caption reads as a broken chart. Say
+      // which quantity is missing so the operator knows it is the data, not the
+      // drawing.
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('NO SOUNDING PROFILE', w / 2, h / 2 - 10);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '12px sans-serif';
+      ctx.fillText('temperature/pressure levels unavailable', w / 2, h / 2 + 10);
+      ctx.fillText('for this location', w / 2, h / 2 + 28);
+      ctx.textAlign = 'left';
+      return;
+    }
     const minP = 200;
     const maxP = 1000;
     const x = (temp: number) => 30 + ((temp + 40) / 90) * (w - 50);
@@ -176,7 +190,19 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
     ctx.fillRect(0, 0, w, h);
     const winds = levels.filter((l) => l.heightM !== null && l.windDirDeg !== null && l.windSpdKt !== null)
       .sort((a, b) => (a.heightM as number) - (b.heightM as number));
-    if (!winds.length) return;
+    if (!winds.length) {
+      // Phase 21C: same honest-empty treatment as the Skew-T.
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('NO WIND PROFILE', w / 2, h / 2 - 10);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '12px sans-serif';
+      ctx.fillText('wind direction/speed levels unavailable', w / 2, h / 2 + 10);
+      ctx.fillText('for this location', w / 2, h / 2 + 28);
+      ctx.textAlign = 'left';
+      return;
+    }
     const maxKt = Math.max(30, ...winds.map((l) => l.windSpdKt as number));
     const cx = w / 2;
     const cy = h / 2;
