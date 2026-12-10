@@ -150,6 +150,8 @@ export interface RadarMapProps {
   onAutoRadarSelection?: (lat: number, lon: number) => void;
   /** Phase 18C: operator radar smoothing preference (linear vs nearest resampling). */
   smoothing?: boolean;
+  /** Phase 21: operator tile-fade preference. */
+  radarFade?: boolean;
   /** Phase 18C: selected color table (nws | br | vel | cc). */
   colorTable?: string;
   /** Phase 18D: reflectivity dBZ clutter floor. 0 disables the filter. */
@@ -405,6 +407,7 @@ export function RadarMap({
   basemap = 'satellite-streets',
   radarOpacity = 0.88,
   smoothing,
+  radarFade,
   colorTable,
   clutterFloorDbz = 0,
   crossSectionMode = false,
@@ -723,6 +726,7 @@ export function RadarMap({
   const onCursorMoveRef = useRef(onCursorMove);
   const onAutoRadarSelectionRef = useRef(onAutoRadarSelection);
   const smoothingRef = useRef(smoothing);
+  const radarFadeRef = useRef(radarFade);
   const clutterFloorRef = useRef(clutterFloorDbz);
   const radarOpacityRef = useRef(radarOpacity);
   // The coordinate readout lives in the page component. Throttle it so a mouse
@@ -773,7 +777,7 @@ export function RadarMap({
   const startReveal = useCallback((map: MapLibreMap, previousTileUrl: string) => {
     stopReveal(map);
     if (!previousTileUrl || !map.getLayer(RADAR_LAYER_ID)) return false;
-    const renderConfig = getRadarRasterRenderConfig({ mode, product, smoothing: smoothingRef.current });
+    const renderConfig = getRadarRasterRenderConfig({ mode, product, smoothing: smoothingRef.current, radarFade: radarFadeRef.current });
     if (map.getLayer(RADAR_PREVIOUS_LAYER_ID)) map.removeLayer(RADAR_PREVIOUS_LAYER_ID);
     if (map.getSource(RADAR_PREVIOUS_SOURCE_ID)) map.removeSource(RADAR_PREVIOUS_SOURCE_ID);
     map.addSource(RADAR_PREVIOUS_SOURCE_ID, {
@@ -1753,7 +1757,10 @@ export function RadarMap({
       [GLM_GLOW_ID, GLM_LAYER_ID, GLM_DENSITY_LAYER_ID].forEach(id => { if (map.getLayer(id)) map.removeLayer(id); });
       [GLM_SOURCE_ID, GLM_DENSITY_SOURCE_ID].forEach(id => { if (map.getSource(id)) map.removeSource(id); });
     };
-    if (!showLightning) {
+    // Phase 21: a Lightning pane always shows GLM; other panes follow the
+    // operator's global lightning preference. Per-instance, so panes stay
+    // independent.
+    if (!showLightning && mode !== 'Lightning') {
       removeGlm();
       setGlmStatus({ state: 'idle', count: 0 });
       return;
@@ -1831,7 +1838,7 @@ export function RadarMap({
     load();
     const timer = setInterval(load, 120000);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [mapReady, showLightning]);
+  }, [mapReady, showLightning, mode]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1971,7 +1978,10 @@ export function RadarMap({
             return;
           }
         }
-      } else if (mode === 'Models' || mode === 'Outlooks') {
+      } else if (mode === 'Models' || mode === 'Outlooks' || mode === 'Lightning') {
+        // Phase 21: a Lightning pane is a data pane. No radar raster is loaded,
+        // so a Lightning pane never requests radar frames and can never inherit
+        // a sibling pane's radar product.
         if (map.getLayer(rasterLayerId)) map.removeLayer(rasterLayerId);
         if (map.getSource(rasterSourceId)) map.removeSource(rasterSourceId);
         setLiveOnly(false);
@@ -2120,7 +2130,7 @@ export function RadarMap({
       const existingSource = map.getSource(rasterSourceId) as any;
       const beforeId = map.getLayer(WARNINGS_FILL_ID) ? WARNINGS_FILL_ID : undefined;
 
-      const renderConfig = getRadarRasterRenderConfig({ mode, product, smoothing: smoothingRef.current });
+      const renderConfig = getRadarRasterRenderConfig({ mode, product, smoothing: smoothingRef.current, radarFade: radarFadeRef.current });
       const usesWmsBbox = tileUrl.includes('{bbox-epsg-3857}');
       const rasterPaint: any = {
         'raster-opacity': radarOpacity,
@@ -3081,6 +3091,7 @@ export function RadarMap({
   // Keep the render prefs in refs so a preference change updates the existing
   // raster instead of rebuilding the source.
   useEffect(() => { smoothingRef.current = smoothing; }, [smoothing]);
+  useEffect(() => { radarFadeRef.current = radarFade; }, [radarFade]);
   useEffect(() => { clutterFloorRef.current = clutterFloorDbz; }, [clutterFloorDbz]);
   useEffect(() => { radarOpacityRef.current = radarOpacity; }, [radarOpacity]);
 
@@ -3466,7 +3477,7 @@ export function RadarMap({
       {/* Phase 18E lightning status. GLM needs a netCDF-capable interpreter that
           this deployment does not provide, so an enabled-but-empty lightning
           layer must say so instead of looking like "no storms". */}
-      {showLightning && !tileError && (
+      {(showLightning || mode === 'Lightning') && !tileError && (
         <div className={`absolute bottom-40 left-3 z-30 rounded border px-2 py-1 font-mono text-[10px] ${
           glmStatus.state === 'ready'
             ? 'border-amber-400/40 bg-[#0b1220]/90 text-amber-200'

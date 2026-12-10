@@ -92,10 +92,12 @@ assert.match(page, /tilt=\{paneTilt\}/, 'each pane renders its own tilt');
 assert.match(page, /modelId=\{paneModelId\}/, 'each pane renders its own model');
 assert.match(page, /radarOpacity=\{paneOpacity\}/, 'each pane renders its own opacity');
 // Mode changes must not write another pane.
-assert.match(page, /updateExpertPane\('left', \{ mode \}\)/, 'the left pane writes its own mode');
-assert.match(page, /updateExpertPane\('right', \{ mode \}\)/, 'the right pane writes its own mode');
-assert.match(page, /updateExpertPane\('third', \{ mode \}\)/, 'the third pane writes its own mode');
-assert.ok(page.includes("updateExpertPane('left', { product: nextProduct })"), 'product changes are pane-scoped');
+// Phase 21: the panes are generated from EXPERT_PANE_IDS, so a pane's write
+// targets the pane id it was rendered with — which is stronger than the old
+// per-id literals, because the 4th pane is covered by the same code path.
+assert.match(page, /updateExpertPane\(paneId, \{ mode \}\)/, 'a pane writes its own mode');
+assert.match(page, /updateExpertPane\(paneId, \{ product: nextProduct \}\)/, 'product changes are pane-scoped');
+assert.match(page, /setActiveExpertPane\(paneId\)/, 'addressing a pane follows the pane, not the layout');
 // The control bar addresses one pane.
 assert.match(page, /const controlSiteId = expertMode \? activePane!\.radarSite : radarSite;/, 'the control bar reads the active pane site');
 assert.match(page, /if \(expertMode\) \{\s*\n\s*\/\/ Phase 18E: product changes apply to the addressed pane only\./, 'product changes go to the addressed pane');
@@ -167,12 +169,13 @@ assert.match(featureCaps, /VOLUMETRIC rendering is NOT implemented/, 'the capabi
 assert.match(page, /leftPane/, 'a left pane exists');
 assert.match(page, /rightPane/, 'a right pane exists');
 // Radar + Satellite comparison: panes carry their own mode and satellite selection.
-assert.match(page, /expertPaneById\('left'\)\.satelliteSelection/, 'the left pane carries its own satellite selection');
-assert.match(page, /expertPaneById\('right'\)\.satelliteSelection/, 'the right pane carries its own satellite selection');
-assert.match(page, /\(nextSat\) => updateExpertPane\('left', \{ satelliteSelection: nextSat \}\)/, 'satellite changes are pane-scoped');
+// Phase 21: every pane reads its own state from the generated pane record, so
+// the same code path covers panes A-D.
+assert.match(page, /paneState\.satelliteSelection/, 'each pane carries its own satellite selection');
+assert.match(page, /\(nextSat\) => updateExpertPane\(paneId, \{ satelliteSelection: nextSat \}\)/, 'satellite changes are pane-scoped');
 // Radar + CAPE (Models) comparison: panes carry their own model layer.
-assert.match(page, /modelId: expertPaneById\('left'\)\.modelId/, 'the left pane carries its own model');
-assert.match(page, /modelField: expertPaneById\('left'\)\.modelField/, 'the left pane carries its own model field');
+assert.match(page, /modelId: paneState\.modelId/, 'each pane carries its own model');
+assert.match(page, /modelField: paneState\.modelField/, 'each pane carries its own model field');
 // XSEC is still disabled in multi-pane layouts, which must stay honest.
 assert.match(page, /crossSectionMode: crossSectionMode && !expertMode && !quadMode/,
   'XSEC stays single-pane, as documented, rather than silently failing in a split view');

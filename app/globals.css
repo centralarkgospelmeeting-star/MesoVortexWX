@@ -236,3 +236,26 @@ html, body {
 .presenter-mode footer { display: none !important; }
 .presenter-mode [data-alert-location-monitor] { display: none !important; }
 .presenter-mode [data-settings-nav] { display: none !important; }
+
+/* ---------------------------------------------------------------------------
+ * Phase 21 — unified Radar Workspace.
+ *
+ * The radar control card is normally a floating map-attached surface. Inside
+ * the unified workspace it must flow in the panel's own scroll area instead of
+ * overlapping the sections above it, so its absolute positioning is neutralized
+ * only there.
+ * ------------------------------------------------------------------------- */
+[data-radar-workspace] [data-radar-controls-card][data-embedded='true'] {
+  position: static;
+  z-index: auto;
+  inset: auto;
+}
+
+[data-radar-workspace] [data-radar-controls-card][data-embedded='true'] > div {
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}

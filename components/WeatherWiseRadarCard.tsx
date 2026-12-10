@@ -72,6 +72,8 @@ export type Props = {
   onSelectCompositeProduct?: (id: string) => void;
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
+  /** Phase 21: render inside the unified Radar Workspace (in-flow, not floating). */
+  embedded?: boolean;
   favorites?: string[];
   onToggleFavorite?: (key: string) => void;
   showStormTracks?: boolean;
@@ -138,6 +140,7 @@ export function WeatherWiseRadarCard({
   compositeProduct = 'ref',
   onSelectCompositeProduct,
   expanded: expandedProp,
+  embedded,
   onExpandedChange,
   favorites: favoritesProp,
   onToggleFavorite,
@@ -364,7 +367,11 @@ export function WeatherWiseRadarCard({
   };
 
   return (
-    <div className="pointer-events-auto absolute bottom-14 left-3 z-30 font-sans text-slate-100 select-none">
+    <div
+      data-radar-controls-card="true"
+      data-embedded={embedded ? 'true' : 'false'}
+      className="pointer-events-auto absolute bottom-14 left-3 z-30 font-sans text-slate-100 select-none"
+    >
       {expanded && (
         <div className="mb-2 w-[min(22rem,calc(100vw-1.5rem))] max-h-[min(60vh,32rem)] overflow-auto rounded-2xl border border-slate-700/80 bg-[#0b1220] shadow-2xl">
           <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2">

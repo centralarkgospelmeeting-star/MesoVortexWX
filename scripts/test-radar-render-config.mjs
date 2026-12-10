@@ -18,9 +18,16 @@ assert.doesNotMatch(src, /no maxzoom cap/i, 'an unbounded radar maxzoom is no lo
 
 const radarMap = fs.readFileSync('components/RadarMap.tsx', 'utf8');
 // Phase 18C: the render config now also carries the smoothing preference,
-// so the call site must pass it through.
-assert.match(radarMap, /getRadarRasterRenderConfig\(\{ mode, product, smoothing: smoothingRef\.current \}\)/, 'RadarMap must use render config');
+// so the call site must pass it through. Phase 21 adds the operator's tile-fade
+// preference to the same call; both are read from refs so a preference change
+// never restarts the tile pipeline.
+assert.match(
+  radarMap,
+  /getRadarRasterRenderConfig\(\{ mode, product, smoothing: smoothingRef\.current, radarFade: radarFadeRef\.current \}\)/,
+  'RadarMap must use render config with both display preferences'
+);
 assert.match(radarMap, /tileSize:\s*renderConfig\.tileSize/, 'RadarMap must use configured tile size');
+assert.match(radarMap, /'raster-fade-duration':\s*renderConfig\.rasterFadeDuration/, 'RadarMap must apply the configured fade duration');
 assert.match(radarMap, /'raster-resampling':\s*renderConfig\.rasterResampling/, 'RadarMap must use configured resampling');
 
 // Phase 4A map-integrity contracts. These are static guards for defects that

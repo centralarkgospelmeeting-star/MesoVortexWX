@@ -1,0 +1,332 @@
+'use client';
+
+/**
+ * Phase 21 — unified Radar Workspace.
+ *
+ * Radar controls were split across the radar control card, Settings sections
+ * and the sidebar. This panel puts them in one workflow-ordered surface:
+ *
+ *   Site · Products · Tilts · Playback · Overlays · Display · Color Tables
+ *
+ * Products / Tilts / Playback remain the already-verified
+ * `WeatherWiseRadarCard` — it is rendered as a child section so its tested
+ * behavior (capability-driven tilt filtering, loop fail-closed, structured
+ * palette family) is preserved rather than reimplemented.
+ *
+ * Everything here is a view over existing state. This component computes no
+ * weather values and invents no settings.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PANEL_Z } from '../lib/ui/panel-layers';
+import { parsePal, exportPal, type PalTable } from '../lib/pal';
+import { TILE_PALETTES, DEFAULT_TILE_PALETTE } from '../lib/radar/tile-palettes';
+
+/** Workstation surfaces the control bar can address. Phase 21: shared with app/page.tsx. */
+import type { PaneMode } from '../lib/ui/pane-modes';
+export type { PaneMode } from '../lib/ui/pane-modes';
+export { PANE_MODES, PANE_MODE_LABELS } from '../lib/ui/pane-modes';
+
+export type RadarWorkspaceProps = {
+  open: boolean;
+  onClose: () => void;
+  /** Section to reveal when the workspace opens (Settings deep-links). */
+  section?: string | null;
+  /** Which surface the control bar addresses (single view or the focused pane). */
+  mode: PaneMode;
+  site: { id: string; radarId: string; name: string; network: 'NEXRAD' | 'TDWR' };
+  /* Site */
+  autoRadar: boolean;
+  onAutoRadar: (value: boolean) => void;
+  /** Radar tower pills on the map. */
+  showRadarPills: boolean;
+  onShowRadarPills: (value: boolean) => void;
+  /* Overlays */
+  overlays: Record<RadarOverlayKey, boolean>;
+  onOverlay: (key: RadarOverlayKey, value: boolean) => void;
+  /* Display */
+  radarFade: boolean;
+  onRadarFade: (value: boolean) => void;
+  /* Color tables */
+  colorTable: string;
+  onColorTable: (table: string) => void;
+  /** Products this app renders itself, so the palette is honored. */
+  paletteApplies: boolean;
+  paletteFamily: string;
+  importedPal: PalTable | null;
+  importedPalStatus: string | null;
+  onImportPal: (file: File) => void;
+  /* RadAR sub-surfaces rendered as children (products, tilts, playback) */
+  children?: React.ReactNode;
+};
+
+export type RadarOverlayKey =
+  | 'warnings' | 'watches' | 'mcd' | 'lightning' | 'rangeRings' | 'counties' | 'spotters';
+
+export const RADAR_OVERLAY_LABELS: Record<RadarOverlayKey, string> = {
+  warnings: 'Warnings',
+  watches: 'Watches',
+  mcd: 'SPC MDs',
+  lightning: 'Lightning',
+  rangeRings: 'Range Rings',
+  counties: 'Counties',
+  spotters: 'Spotters',
+};
+
+const PALETTE_ORDER = ['nws', 'br', 'vel', 'cc'] as const;
+
+function Swatch({ color }: { color: string }) {
+  return <span className="inline-block h-3 w-6 rounded-sm border border-slate-700" style={{ backgroundColor: color }} />;
+}
+
+function Toggle({
+  label, checked, onChange, hint,
+}: {
+  label: string; checked: boolean; onChange: (value: boolean) => void; hint?: string;
+}) {
+  return (
+    <label className="flex items-start gap-2 text-[11px] text-slate-300" title={hint}>
+      <input type="checkbox" className="mt-0.5 shrink-0" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <span>
+        <span className="font-bold">{label}</span>
+        {hint && <span className="block text-[10px] leading-snug text-slate-500">{hint}</span>}
+      </span>
+    </label>
+  );
+}
+
+export function RadarWorkspace({
+  open,
+  onClose,
+  section = null,
+  mode,
+  site,
+  autoRadar,
+  onAutoRadar,
+  showRadarPills,
+  onShowRadarPills,
+  overlays,
+  onOverlay,
+  radarFade,
+  onRadarFade,
+  colorTable,
+  onColorTable,
+  paletteApplies,
+  paletteFamily,
+  importedPal,
+  importedPalStatus,
+  onImportPal,
+  children,
+}: RadarWorkspaceProps) {
+  const [openSection, setOpenSection] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  // Settings deep-links ("QPE products" jumps to Color Tables) reveal one
+  // section instead of leaving the operator to hunt for it.
+  useEffect(() => {
+    if (!section) return;
+    setOpenSection(section);
+    const node = document.querySelector(`[data-radar-workspace-section="${section}"]`);
+    if (node) node.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [section]);
+
+  const paletteFamilies = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const palette of TILE_PALETTES) map[palette.id] = palette.id;
+    return map;
+  }, []);
+
+  const exportText = useCallback(() => {
+    const table: PalTable = importedPal ?? {
+      name: (TILE_PALETTES.find((p) => p.id === colorTable)?.label ?? 'MesoVortexWX'),
+      colors: (TILE_PALETTES.find((p) => p.id === colorTable) ?? TILE_PALETTES.find((p) => p.id === DEFAULT_TILE_PALETTE)!)
+        .stops.map((stop) => ({ value: stop.value, r: stop.r, g: stop.g, b: stop.b, a: stop.a })),
+    };
+    return exportPal(table);
+  }, [colorTable, importedPal]);
+
+  if (!open) return null;
+
+  const sectionStyle = (id: string) =>
+    `rounded-lg border p-2.5 ${openSection === id ? 'border-sky-500 bg-sky-950/40' : 'border-slate-700 bg-slate-900/60'}`;
+
+  return (
+    <div
+      data-radar-workspace="true"
+      className={`pointer-events-auto absolute inset-y-0 right-0 ${PANEL_Z.menu} flex w-[calc(100vw-1rem)] flex-col overflow-hidden border-l border-slate-700 bg-[#0b1220] text-slate-100 shadow-2xl sm:w-[min(30rem,calc(60vw-1rem))]`}
+    >
+      {/* Header */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-3 py-2">
+        <div className="min-w-0">
+          <div className="text-[11px] font-black uppercase tracking-[0.14em] text-sky-300">Radar Workspace</div>
+          <div className="truncate text-[10px] text-slate-500">
+            One surface for site, products, tilts, playback, overlays, display and color tables.
+          </div>
+        </div>
+        <button type="button" onClick={onClose} className="rounded p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white" aria-label="Close Radar Workspace">
+          ✕
+        </button>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        {/* SITE ---------------------------------------------------------- */}
+        <section className={sectionStyle('site')} data-radar-workspace-section="site">
+          <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">Site</div>
+          <dl className="mt-2 grid grid-cols-2 gap-2">
+            <div>
+              <dt className="text-[10px] uppercase tracking-wider text-slate-500">Radar ID</dt>
+              <dd className="text-sm font-black text-slate-100">{site.radarId}</dd>
+            </div>
+            <div>
+              <dt className="text-[10px] uppercase tracking-wider text-slate-500">Radar Name</dt>
+              <dd className="truncate text-sm font-bold text-slate-100" title={site.name}>{site.name}</dd>
+            </div>
+          </dl>
+          <div className="mt-2 space-y-1.5">
+            <Toggle
+              label="Tower visibility"
+              checked={showRadarPills}
+              onChange={onShowRadarPills}
+              hint="Radar tower pills on the map."
+            />
+            <Toggle
+              label="Auto radar selection"
+              checked={autoRadar}
+              onChange={onAutoRadar}
+              hint="Follow the radar nearest the map center while you pan."
+            />
+          </div>
+        </section>
+
+        {/* OVERLAYS ------------------------------------------------------ */}
+        <section className={`mt-2 ${sectionStyle('overlays')}`} data-radar-workspace-section="overlays">
+          <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">Overlays</div>
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
+            {(Object.keys(RADAR_OVERLAY_LABELS) as RadarOverlayKey[]).map((key) => (
+              <Toggle
+                key={key}
+                label={RADAR_OVERLAY_LABELS[key]}
+                checked={Boolean(overlays[key])}
+                onChange={(value) => onOverlay(key, value)}
+              />
+            ))}
+          </div>
+          <p className="mt-2 text-[10px] leading-snug text-slate-500">
+            SPC Outlooks and ERO live in the Outlooks workspace — they are outlook products, not
+            radar-map overlays, so they are not duplicated here as misleading toggles.
+          </p>
+        </section>
+
+        {/* DISPLAY ------------------------------------------------------- */}
+        <section className={`mt-2 ${sectionStyle('display')}`} data-radar-workspace-section="display">
+          <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">Display</div>
+          <div className="mt-2 space-y-1.5">
+            <Toggle
+              label="Radar fade"
+              checked={radarFade}
+              onChange={onRadarFade}
+              hint="Cross-fade tiles when a new scan arrives. Off makes each update hard."
+            />
+          </div>
+          <p className="mt-2 text-[10px] leading-snug text-slate-500">
+            Opacity, smoothing and the clutter filter live with the products and display controls
+            below, next to the products they affect.
+          </p>
+        </section>
+
+        {/* COLOR TABLES -------------------------------------------------- */}
+        <section className={`mt-2 ${sectionStyle('color-tables')}`} data-radar-workspace-section="color-tables">
+          <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">Color Tables</div>
+          <div className="mt-2 space-y-1">
+            {PALETTE_ORDER.map((id) => {
+              const palette = TILE_PALETTES.find((p) => p.id === id);
+              if (!palette) return null;
+              const applies = paletteApplies && palette.id === colorTable && paletteFamilies[palette.id] === paletteFamily;
+              return (
+                <div key={id} className={`rounded border px-2 py-1.5 ${colorTable === id ? 'border-sky-600 bg-sky-900/30' : 'border-slate-700 bg-slate-900'}`}>
+                  <label className="flex items-center gap-2 text-[11px]">
+                    <input type="radio" name="radar-workspace-palette" checked={colorTable === id} onChange={() => onColorTable(id)} />
+                    <span className="font-bold text-slate-200">{palette.label}</span>
+                    <span className="text-[10px] text-slate-500">{palette.appliesTo}</span>
+                  </label>
+                  <div className="mt-1 flex items-center gap-1">
+                    {palette.stops.slice().reverse().map((stop, index) => (
+                      <Swatch key={`${id}-${index}`} color={`rgb(${stop.r},${stop.g},${stop.b})`} />
+                    ))}
+                  </div>
+                  {!paletteApplies && (
+                    <div className="mt-1 text-[10px] leading-snug text-amber-300">
+                      Legacy raster palette: the upstream tiles carry their own colors, so this table is not applied to the current product.
+                    </div>
+                  )}
+                  {paletteApplies && palette.id === colorTable && applies && (
+                    <div className="mt-1 text-[10px] leading-snug text-emerald-300">Applied by the Level II renderer for this product.</div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => fileRef.current?.click()}
+              className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-700">
+              Import .pal
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const blob = new Blob([exportText()], { type: 'text/plain' });
+                const url = URL.createObjectURL(blob);
+                const anchor = document.createElement('a');
+                anchor.href = url;
+                anchor.download = `mesovortexwx-${colorTable}.pal`;
+                anchor.click();
+                URL.revokeObjectURL(url);
+              }}
+              className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-700">
+              Export .pal
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".pal,.txt,text/plain"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) onImportPal(file);
+                event.target.value = '';
+              }}
+            />
+          </div>
+          {importedPalStatus && (
+            <div className="mt-1 text-[10px] leading-snug text-amber-200">{importedPalStatus}</div>
+          )}
+          {importedPal && (
+            <div className="mt-1 flex items-center gap-1">
+              {importedPal.colors.map((color, index) => (
+                <Swatch key={`imp-${index}`} color={`rgb(${color.r},${color.g},${color.b})`} />
+              ))}
+              <span className="ml-1 text-[10px] text-slate-400">{importedPal.name}</span>
+            </div>
+          )}
+        </section>
+
+        {/* PRODUCTS / TILTS / PLAYBACK (verified existing surface) ------ */}
+        <section className={`mt-2 ${sectionStyle('products')}`} data-radar-workspace-section="products">
+          <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">Products · Tilts · Playback</div>
+          <div className="mt-2">{children}</div>
+        </section>
+
+        <section className={sectionStyle('scope')} data-radar-workspace-section="scope">
+          <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Scope</div>
+          <div className="mt-1 text-[10px] leading-snug text-slate-500">
+            Addressing {mode} · {site.radarId} ({site.network}). Layer toggles are global; product,
+            tilt, opacity and model are per pane in Expert Mode.
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+export default RadarWorkspace;

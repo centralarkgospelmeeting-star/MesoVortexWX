@@ -66,6 +66,8 @@ export function getRadarRasterRenderConfig(params: {
   product?: string | null;
   /** Phase 18C: operator smoothing preference. */
   smoothing?: boolean | null;
+  /** Phase 21: operator tile-fade preference. Off is a hard tile swap. */
+  radarFade?: boolean | null;
 }): RadarRasterRenderConfig {
   if (params.mode === 'Satellite') {
     return { ...SATELLITE_RASTER_RENDER_CONFIG };
@@ -73,6 +75,7 @@ export function getRadarRasterRenderConfig(params: {
 
   const resampling: RadarRasterResampling = params.smoothing ? 'linear' : 'nearest';
   const product = (params.product || '').toLowerCase();
+  const fade = params.radarFade === false ? 0 : DEFAULT_RADAR_RASTER_FADE_DURATION;
   // Current verified/partial radar products are rasterized gate/value tiles where
   // nearest-neighbor preserves crisp edges at overzoom. Keep conservative defaults.
   if (product === 'ref' || product === 'vel' || product === 'srvel' || product === 'max_ref' || product === 'ref_x' || product === 'hhc' || product === 'cc' || product === 'zdr') {
@@ -80,11 +83,13 @@ export function getRadarRasterRenderConfig(params: {
     return {
       ...DEFAULT_RADAR_RASTER_RENDER_CONFIG,
       rasterResampling: resampling,
+      rasterFadeDuration: fade,
     };
   }
 
   return {
     ...DEFAULT_RADAR_RASTER_RENDER_CONFIG,
     rasterResampling: resampling,
+    rasterFadeDuration: fade,
   };
 }

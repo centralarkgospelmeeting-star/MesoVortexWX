@@ -141,7 +141,7 @@ assert.match(card, /Smoothing \(linear resampling\)/, 'smoothing must have a vis
 assert.match(card, /onToggleSmoothing/, 'smoothing must be writable');
 assert.match(page, /onChangeRadarOpacity=\{[\s\S]*?setRadarOpacity\(value\)[\s\S]*?\}/, 'the page must wire radar opacity');
 assert.match(page, /onToggleSmoothing=\{\(value: boolean\) => setSmoothing\(value\)\}/, 'the page must wire smoothing');
-assert.match(page, /smoothing,\n    clutterFloorDbz,\n    colorTable,/, 'the page must pass the restored preferences to the map');
+assert.match(page, /smoothing,\n    clutterFloorDbz,\n    radarFade,\n    colorTable,/, 'the page must pass the restored preferences to the map');
 // Opacity must never rebuild the radar source: it is a paint property only.
 assert.match(radarMap, /map\.setPaintProperty\(layerId, 'raster-opacity', value\)/, 'opacity must be applied as a paint property');
 assert.match(radarMap, /radarOpacityRef/, 'the map must keep the opacity in a ref so the source is not rebuilt');

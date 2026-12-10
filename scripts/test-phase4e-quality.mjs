@@ -22,7 +22,8 @@ assert.match(page, /event\.key !== 'Escape'[\s\S]{0,900}setMenuOpen\(false\)[\s\
 
 // One owner per control: pane layout lives in the toolbar, alert policy lives in Alert Settings.
 assert.doesNotMatch(page, /Enable Expert Mode|Enable Triple View|Enable Quad View/, 'settings must not duplicate pane layout controls');
-assert.match(page, /Pane layout \(Expert, Triple, Quad\) is controlled from the top toolbar/, 'settings must point to the single pane control');
+// Phase 21: expert gained a 2/3/4-pane picker, so the pointer text names it.
+assert.match(page, /Pane layout \(Expert 2\/3\/4 panes, Quad\) is controlled from the top toolbar/, 'settings must point to the single pane control');
 assert.doesNotMatch(page, /warningVoiceEnabled|warningVoicePack/, 'legacy second voice path must be removed');
 assert.match(page, /Open Alert Settings →/, 'settings must point to the canonical alert settings surface');
 

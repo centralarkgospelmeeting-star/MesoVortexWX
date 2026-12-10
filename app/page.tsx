@@ -44,6 +44,8 @@ import { ProductInfoBanner } from '../components/ProductInfoBanner';
 import { ReportDetailPopup, type ReportDetail } from '../components/reports/ReportDetailPopup';
 import { AtmosphericAnalysisPanel } from '../components/sounding/AtmosphericAnalysisPanel';
 import { HsiPanel } from '../components/hsi/HsiPanel';
+import { RadarWorkspace, type RadarOverlayKey } from '../components/RadarWorkspace';
+import { LightningWorkspace } from '../components/LightningWorkspace';
 import { HsiDashboard } from '../components/hsi/HsiDashboard';
 import {
   DEFAULT_OVERLAY_PROFILES,
@@ -75,6 +77,8 @@ import { MODEL_CATALOG, getModelById } from '../lib/model-registry';
 import { parsePal, type PalTable } from '../lib/pal';
 import { DEFAULT_ALERT_SETTINGS, loadAlertSettings, saveAlertSettings, applyAlertSettingsToAlert, type AlertSettings } from '../lib/alerts/settings';
 import { PANEL_Z } from '../lib/ui/panel-layers';
+import type { ExpertPaneId } from '../lib/ui/pane-modes';
+import { EXPERT_PANE_IDS, EXPERT_PANE_LABELS } from '../lib/ui/pane-modes';
 import { OUTLOOK_PRODUCTS, DEFAULT_OUTLOOK_PRODUCT, getOutlookProduct, normalizeOutlookDay, type OutlookProductId } from '../lib/outlooks';
 
 type RadarProduct =
@@ -150,7 +154,7 @@ function modelFieldForSelection(modelId: string, currentField: string): string {
 
 /** Outlook day label. Outlook products may expose Days 1-3, 1-5, 1-8, or none. */
 type SpcDay = string;
-type PaneMode = 'Radar' | 'Satellite' | 'Composite' | 'Models';
+type PaneMode = 'Radar' | 'Satellite' | 'Composite' | 'Models' | 'Lightning' | 'Outlooks';
 
 type FrameMetadata = {
   provider?: string;
@@ -173,8 +177,6 @@ const PREFS_STORAGE_KEY = 'mesovortex_preferences_v1';
 /** Phase 18E: expert pane layout is its own key so the pref blob stops growing. */
 const EXPERT_PANES_KEY = 'mesovortex_expert_panes_v1';
 
-export type ExpertPaneId = 'left' | 'right' | 'third';
-
 export type ExpertPaneState = {
   id: ExpertPaneId;
   mode: PaneMode;
@@ -185,13 +187,19 @@ export type ExpertPaneState = {
   modelId: string;
   modelField: string;
   radarOpacity: number;
+  /** Phase 21: an Outlooks pane picks its own outlook product and day. */
+  outlookProduct?: string;
+  spcDay?: string;
 };
 
 function loadExpertPanes(): ExpertPaneState[] {
   const fallback: ExpertPaneState[] = [
-    { id: 'left', mode: 'Radar', product: 'ref', tilt: '0.5', radarSite: 'KLZK', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp', radarOpacity: 0.88 },
-    { id: 'right', mode: 'Radar', product: 'vel', tilt: '0.5', radarSite: 'KLZK', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp', radarOpacity: 0.88 },
-    { id: 'third', mode: 'Composite', product: 'ref', tilt: '0.5', radarSite: 'KLZK', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp', radarOpacity: 0.88 },
+    // Phase 21 defaults are the four workflows an operator actually pairs:
+    // velocity + reflectivity, radar + satellite, radar + CAPE, radar + lightning.
+    { id: 'left', mode: 'Radar', product: 'ref', tilt: '0.5', radarSite: 'KLZK', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp', radarOpacity: 0.88, outlookProduct: DEFAULT_OUTLOOK_PRODUCT, spcDay: 'Day 1' },
+    { id: 'right', mode: 'Radar', product: 'vel', tilt: '0.5', radarSite: 'KLZK', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp', radarOpacity: 0.88, outlookProduct: DEFAULT_OUTLOOK_PRODUCT, spcDay: 'Day 1' },
+    { id: 'third', mode: 'Satellite', product: 'ref', tilt: '0.5', radarSite: 'KLZK', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp', radarOpacity: 0.88, outlookProduct: DEFAULT_OUTLOOK_PRODUCT, spcDay: 'Day 1' },
+    { id: 'fourth', mode: 'Lightning', product: 'ref', tilt: '0.5', radarSite: 'KLZK', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp', radarOpacity: 0.88, outlookProduct: DEFAULT_OUTLOOK_PRODUCT, spcDay: 'Day 1' },
   ];
   if (typeof window === 'undefined') return fallback;
   try {
@@ -199,7 +207,7 @@ function loadExpertPanes(): ExpertPaneState[] {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return fallback;
-    const valid = parsed.filter((pane: any) => pane && ['left','right','third'].includes(pane.id));
+    const valid = parsed.filter((pane: any) => pane && EXPERT_PANE_IDS.includes(pane.id));
     if (!valid.length) return fallback;
     return fallback.map((fallbackPane) => {
       const stored = valid.find((pane: any) => pane.id === fallbackPane.id);
@@ -216,7 +224,7 @@ const DRAWINGS_STORAGE_KEY = 'mesovortex_tool_drawings_v1';
 const FORCASTER_WORKSPACE_KEY = 'mesovortex_forecaster_workspace_v1';
 const DEFAULT_MESONET_NETWORK = 'ISUSM';
 const DEFAULT_AWOS_NETWORK = 'IA_ASOS';
-const PANE_MODES: PaneMode[] = ['Radar', 'Satellite', 'Composite', 'Models'];
+const PANE_MODES: PaneMode[] = ['Radar', 'Satellite', 'Composite', 'Models', 'Lightning', 'Outlooks'];
 
 /** Menu grouped by task instead of one flat 13-item list. */
 const MENU_GROUPS: Array<{ label: string; items: Array<{ id: string; label: string }> }> = [
@@ -260,16 +268,37 @@ const MENU_GROUPS: Array<{ label: string; items: Array<{ id: string; label: stri
   },
 ];
 
+/**
+ * Phase 21 — settings are organised by the weather workflow an operator is
+ * working, not by which subsystem happens to own the state. Every control that
+ * existed before still exists; the audit that moved them is in
+ * docs/phase21-settings-reorganization-report.md.
+ */
 const SETTINGS_SECTIONS: Array<{ id: string; label: string }> = [
-  { id: 'layers', label: 'Layers' },
-  { id: 'observations', label: 'Observations' },
-  { id: 'overlays', label: 'Overlays & panels' },
-  { id: 'units', label: 'Units' },
-  { id: 'palettes', label: 'Palettes' },
+  { id: 'severe', label: 'Severe Weather' },
+  { id: 'flooding', label: 'Flooding' },
+  { id: 'winter', label: 'Winter' },
+  { id: 'tropical', label: 'Tropical' },
+  { id: 'display', label: 'Display & Map' },
   { id: 'alerts', label: 'Alerts' },
-  { id: 'map', label: 'Map' },
-  { id: 'tools', label: 'Tools & export' },
+  { id: 'workspaces', label: 'Workspaces & Tools' },
 ];
+
+/**
+ * Phase 21: a stored section id from the old "Layers / Observations / Units /
+ * Palettes / Map / Tools" layout is remapped instead of being dropped, so an
+ * operator's remembered section still resolves.
+ */
+const SETTINGS_SECTION_ALIASES: Record<string, string> = {
+  layers: 'severe',
+  observations: 'flooding',
+  overlays: 'workspaces',
+  units: 'display',
+  palettes: 'display',
+  map: 'display',
+  tools: 'workspaces',
+  radar: 'severe',
+};
 
 /** Friendly panel titles; never show a raw state key in the header. */
 const PANEL_LABELS: Record<string, string> = {  Weather: 'View status',
@@ -307,6 +336,8 @@ type UserPrefs = {
   autoRadar: boolean;
   /** Phase 18D: reflectivity dBZ clutter floor. 0 disables the filter. */
   clutterFloorDbz: number;
+  /** Phase 21: tile cross-fade preference. */
+  radarFade: boolean;
   colorTable: string;
   showRadarPills: boolean;
   showLightning: boolean;
@@ -358,6 +389,7 @@ const DEFAULT_PREFS: UserPrefs = {
   // Phase 18D: the clutter filter is off by default so nothing is hidden
   // until the operator asks for it.
   clutterFloorDbz: 0,
+  radarFade: true,
   colorTable: 'nws',
   showRadarPills: true,
   showLightning: true,
@@ -420,6 +452,7 @@ function loadUserPrefs(): UserPrefs {
       clutterFloorDbz: typeof p.clutterFloorDbz === 'number' && Number.isFinite(p.clutterFloorDbz)
         ? Math.max(0, Math.min(45, Math.round(p.clutterFloorDbz)))
         : DEFAULT_PREFS.clutterFloorDbz,
+      radarFade: typeof p.radarFade === 'boolean' ? p.radarFade : DEFAULT_PREFS.radarFade,
       colorTable: typeof p.colorTable === 'string' ? p.colorTable : DEFAULT_PREFS.colorTable,
       alertsOpen: typeof p.alertsOpen === 'boolean' ? p.alertsOpen : DEFAULT_PREFS.alertsOpen,
       alertSidebarState: p.alertSidebarState === 'open' ? 'open' : 'closed',
@@ -498,18 +531,25 @@ export default function MesoVortexWorkstation() {
   const [outlookProduct, setOutlookProduct] = useState<OutlookProductId>(DEFAULT_OUTLOOK_PRODUCT);
   const [product, setProduct] = useState<RadarProduct>(initialPrefs.product);
   const [compositeProduct, setCompositeProduct] = useState<RadarProduct>(initialPrefs.compositeProduct);
-  const [settingsSection, setSettingsSection] = useState<string>('layers');
+  const [settingsSection, setSettingsSection] = useState<string>('severe');
   const [settingsSearch, setSettingsSearch] = useState('');
   const [settingsLastRestored, setSettingsLastRestored] = useState<string | null>(null);
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem('mesovortex_settings_section_v1');
       if (stored) {
-        setSettingsSection(stored);
+        // Phase 21: map a pre-Phase-21 section id onto its workflow home.
+        setSettingsSection(SETTINGS_SECTION_ALIASES[stored] ?? stored);
         // Phase 4H: verify last-section memory.
-        const known = SETTINGS_SECTIONS.some((s) => s.id === stored);
-        setSettingsLastRestored(known ? stored : null);
-        if (!known) window.localStorage.setItem('mesovortex_settings_section_v1', 'layers');
+        const resolved = SETTINGS_SECTION_ALIASES[stored] ?? stored;
+        const known = SETTINGS_SECTIONS.some((s) => s.id === resolved);
+        setSettingsLastRestored(known ? resolved : null);
+        if (!known) {
+          // An id this build does not know must never leave the panel scrolled
+          // to an anchor that does not exist.
+          setSettingsSection('severe');
+          window.localStorage.setItem('mesovortex_settings_section_v1', 'severe');
+        }
       }
     } catch {}
   }, []);
@@ -590,11 +630,29 @@ export default function MesoVortexWorkstation() {
   useEffect(() => {
     try { localStorage.setItem(PANEL_STATE_KEY, JSON.stringify({ openPanel, bottomBarOpen })); } catch {}
   }, [openPanel, bottomBarOpen]);
-  const [quadPanes, setQuadPanes] = useState<Array<{ mode: PaneMode; product: RadarProduct; satelliteSelection: SatelliteSelection; modelId: string; modelField: string }>>([
-    { mode: 'Radar', product: 'ref', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp' },
-    { mode: 'Radar', product: 'vel', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp' },
-    { mode: 'Radar', product: 'cc', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp' },
-    { mode: 'Satellite', product: 'ref', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp' },
+  /**
+   * Phase 21: quad panes declare the same per-pane fields as expert panes.
+   * Before this, tilt, radar site and opacity were declared-but-dead (the
+   * panes silently fell back to the workstation globals) and the model fields
+   * they carried were never wired, so changing one pane's model changed every
+   * pane's. See docs/phase18e-expert-mode-report.md.
+   */
+  const [quadPanes, setQuadPanes] = useState<Array<{
+    mode: PaneMode;
+    product: RadarProduct;
+    satelliteSelection: SatelliteSelection;
+    modelId: string;
+    modelField: string;
+    tilt: string;
+    radarSite: string;
+    radarOpacity: number;
+    outlookProduct: string;
+    spcDay: string;
+  }>>([
+    { mode: 'Radar', product: 'ref', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp', tilt: '0.5', radarSite: 'KLZK', radarOpacity: 0.88, outlookProduct: DEFAULT_OUTLOOK_PRODUCT, spcDay: 'Day 1' },
+    { mode: 'Radar', product: 'vel', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp', tilt: '0.5', radarSite: 'KLZK', radarOpacity: 0.88, outlookProduct: DEFAULT_OUTLOOK_PRODUCT, spcDay: 'Day 1' },
+    { mode: 'Radar', product: 'cc', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp', tilt: '0.5', radarSite: 'KLZK', radarOpacity: 0.88, outlookProduct: DEFAULT_OUTLOOK_PRODUCT, spcDay: 'Day 1' },
+    { mode: 'Satellite', product: 'ref', satelliteSelection: DEFAULT_SATELLITE_SELECTION, modelId: 'gdps-geml', modelField: 'temp', tilt: '0.5', radarSite: 'KLZK', radarOpacity: 0.88, outlookProduct: DEFAULT_OUTLOOK_PRODUCT, spcDay: 'Day 1' },
   ]);
   const [playbackFrames, setPlaybackFrames] = useState<Array<{ time: string; tileUrl: string; label: string }>>([]);
   const [playbackMeta, setPlaybackMeta] = useState<FrameMetadata | null>(null);
@@ -609,6 +667,12 @@ export default function MesoVortexWorkstation() {
   const [gateFilter, setGateFilter] = useState(5);
   const [radarOpacity, setRadarOpacity] = useState(initialPrefs.radarOpacity);
   const [smoothing, setSmoothing] = useState(initialPrefs.smoothing);
+  // Phase 21: unified radar workspace and the tile-fade preference it owns.
+  const [radarWorkspaceOpen, setRadarWorkspaceOpen] = useState(false);
+  const [lightningWorkspaceOpen, setLightningWorkspaceOpen] = useState(false);
+  /** Which Radar Workspace section to reveal when it is opened from Settings. */
+  const [radarWorkspaceSection, setRadarWorkspaceSection] = useState<string | null>(null);
+  const [radarFade, setRadarFade] = useState(initialPrefs.radarFade);
   const [colorTable, setColorTable] = useState(initialPrefs.colorTable);
   const [velocityUnit, setVelocityUnit] = useState<'mph' | 'knots' | 'kmh'>('mph');
   const [warningPopup, setWarningPopup] = useState(true);
@@ -617,7 +681,6 @@ export default function MesoVortexWorkstation() {
 
   const [showLightning, setShowLightning] = useState(initialPrefs.showLightning);
   const [showStormTracks, setShowStormTracks] = useState(initialPrefs.showStormTracks);
-  const [showRadarSites, setShowRadarSites] = useState(true);
   const [showRadarPills, setShowRadarPills] = useState(initialPrefs.showRadarPills);
   const [showRangeRings, setShowRangeRings] = useState(initialPrefs.showRangeRings);
   const [showCounties, setShowCounties] = useState(initialPrefs.showCounties);
@@ -683,7 +746,10 @@ export default function MesoVortexWorkstation() {
   const [toolMeasurements, setToolMeasurements] = useState<Array<{id:string;kind:'distance'|'area';label:string;value:string;points:Array<[number,number]>}>>([]);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportStatus, setExportStatus] = useState('');
-  const [tripleMode, setTripleMode] = useState(false);
+  // Phase 21: Expert is 2, 3 or 4 independent panes (labelled A–D). A pane count
+  // replaces the old boolean "Triple" flag so a 4-pane layout is a first-class
+  // layout rather than Quad with different rules.
+  const [expertPaneCount, setExpertPaneCount] = useState<2 | 3 | 4>(2);
   const [thirdPane, setThirdPane] = useState<PaneMode>('Composite');
 
   const [alertsOpen, setAlertsOpen] = useState(initialPrefs.alertsOpen);
@@ -822,10 +888,11 @@ export default function MesoVortexWorkstation() {
         modelRun,
         modelForecastHour,
         modelField,
+        radarFade,
       };
       localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
     } catch {}
-  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen, tab, openPanel, broadcastMode, presenterMode, observationMode, observationSubMode, modelId, modelRun, modelForecastHour, modelField, autoRadar, clutterFloorDbz]);
+  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen, tab, openPanel, broadcastMode, presenterMode, observationMode, observationSubMode, modelId, modelRun, modelForecastHour, modelField, autoRadar, clutterFloorDbz, radarFade]);
   // Phase 18E: persist the expert pane layout on change.
   useEffect(() => {
     try {
@@ -973,7 +1040,7 @@ export default function MesoVortexWorkstation() {
   useEffect(() => {
     setSelectedAlertId(null);
     setLocationContext(null);
-  }, [tab, expertMode, quadMode, tripleMode]);
+  }, [tab, expertMode, quadMode, expertPaneCount]);
 
   useEffect(() => {
     try { window.localStorage.setItem(FORCASTER_WORKSPACE_KEY, forecasterWorkspace ? '1' : '0'); } catch {}
@@ -1061,6 +1128,11 @@ export default function MesoVortexWorkstation() {
    */
   const activePane = expertMode ? expertPaneById(activeExpertPane) : null;
   const controlMode = quadMode ? (quadPanes[0]?.mode || 'Radar') : expertMode ? activePane!.mode : tab;
+  /* Phase 21: the workspace addresses one pane-mode surface; single-view tabs
+     that are not pane modes collapse to Radar for workspace labelling. */
+  const workspaceMode: PaneMode = controlMode === 'Satellite' || controlMode === 'Composite' || controlMode === 'Models'
+    ? controlMode
+    : 'Radar';
   const controlProduct: RadarProduct = controlMode === 'Composite' ? compositeProduct : expertMode ? activePane!.product : product;
   const controlSiteId = expertMode ? activePane!.radarSite : radarSite;
   const controlTilt = expertMode ? activePane!.tilt : tilt;
@@ -1624,6 +1696,7 @@ export default function MesoVortexWorkstation() {
     radarOpacity,
     smoothing,
     clutterFloorDbz,
+    radarFade,
     colorTable,
     showRangeRings,
     showRadarPills,
@@ -1878,6 +1951,14 @@ export default function MesoVortexWorkstation() {
       modelId?: string;
       modelField?: string;
       radarOpacity?: number;
+      /** Phase 21: per-pane outlook selection so two Outlooks panes can differ. */
+      outlookProduct?: string;
+      outlookOpacity?: number;
+      spcDay?: string;
+      onOutlookProduct?: (id: string) => void;
+      onSpcDay?: (day: string) => void;
+      /** A–D pane label shown on the pane badge. */
+      label?: string;
       /** True when this pane is the one the control bar is addressing. */
       focused?: boolean;
       onFocus?: () => void;
@@ -1891,10 +1972,14 @@ export default function MesoVortexWorkstation() {
     const paneModelId = paneLayout?.modelId ?? modelId;
     const paneModelField = paneLayout?.modelField ?? modelField;
     const paneOpacity = paneLayout?.radarOpacity ?? radarOpacity;
+    const paneOutlookProduct = paneLayout?.outlookProduct ?? outlookProduct;
+    const paneOutlookOpacity = paneLayout?.outlookOpacity ?? outlookOpacity;
+    const paneSpcDay = paneLayout?.spcDay ?? spcDay;
+    const paneLabel = paneLayout?.label ?? paneId;
     return (
-    <div className="relative h-full w-full min-h-0 min-w-0 overflow-hidden">
-      <div className="pointer-events-none absolute left-3 top-3 z-30 flex items-center gap-2">
-        <div className="rounded-lg border border-slate-700 bg-[#0b1220] px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-sky-300 shadow-xl">
+    <div className="relative h-full w-full min-h-0 min-w-0 overflow-hidden" data-pane-id={paneId} data-pane-mode={paneMode}>
+      <div className="pointer-events-none absolute left-3 top-3 z-30 flex flex-wrap items-center gap-2">
+        <div className="rounded-lg border border-slate-700 bg-[#0b1220] px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-sky-300 shadow-xl" data-pane-badge={paneLabel}>
           {paneMode}
         </div>
         {paneMode === 'Radar' && (
@@ -1912,6 +1997,16 @@ export default function MesoVortexWorkstation() {
             {(getModelById(paneModelId)?.name || paneModelId).split('(')[0].trim()} · {(getModelById(paneModelId)?.fields.find((f) => f.id === paneModelField) ?? activeModelField).label}{(getModelById(paneModelId)?.fields.find((f) => f.id === paneModelField) ?? activeModelField).status !== 'READY_NOW' ? ' · DATA UNAVAILABLE' : ''}
           </div>
         )}
+        {paneMode === 'Lightning' && (
+          <div className="rounded-lg border border-slate-700 bg-[#0b1220] px-2.5 py-1 text-[10px] font-bold text-amber-200 shadow-xl">
+            FLASH LOCATIONS · DENSITY · 5 MIN
+          </div>
+        )}
+        {paneMode === 'Outlooks' && (
+          <div className="rounded-lg border border-slate-700 bg-[#0b1220] px-2.5 py-1 text-[10px] font-bold text-amber-100 shadow-xl">
+            {getOutlookProduct(paneOutlookProduct as OutlookProductId).label} · {paneSpcDay}
+          </div>
+        )}
         {isPlaying && timelineLoopAvailable && (
           <div className="rounded-lg border border-slate-700 bg-[#0b1220] px-2.5 py-1 text-[10px] font-bold text-amber-300 shadow-xl">
             {currentPlaybackFrame?.label || 'PLAYBACK'}
@@ -1920,7 +2015,7 @@ export default function MesoVortexWorkstation() {
       </div>
 
       {onModeChange && (
-        <div className={`absolute left-2 ${compact ? 'top-9' : 'top-10'} z-20 flex items-center gap-0.5 rounded-lg border border-slate-700/70 bg-slate-950/75 p-0.5 shadow-lg`}>
+        <div className={`absolute left-2 ${compact ? 'top-9' : 'top-10'} z-20 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-0.5 rounded-lg border border-slate-700/70 bg-slate-950/75 p-0.5 shadow-lg`} data-pane-modes={paneLabel}>
           {PANE_MODES.map((modeOption) => {
             const active = modeOption === paneMode;
             return (
@@ -1939,6 +2034,34 @@ export default function MesoVortexWorkstation() {
               <option value="ref">REF</option><option value="vel">VEL</option><option value="srvel">SRV</option><option value="cc">CC</option><option value="zdr">ZDR</option><option value="kdp">KDP</option>
             </select>
           )}
+          {/* Phase 21: an Outlooks pane carries its own outlook product and day, so
+              Day 1 convective and ERO can sit in two panes without either one
+              rewriting the other. */}
+          {paneMode === 'Outlooks' && (
+            <>
+              <select
+                value={paneOutlookProduct}
+                onChange={(e) => (paneLayout?.onOutlookProduct ?? ((id: string) => setOutlookProduct(id as OutlookProductId)))(e.target.value)}
+                className="ml-0.5 rounded border border-amber-700/70 bg-slate-900 px-1 py-0.5 text-[10px] font-bold text-amber-100 outline-none"
+                aria-label={`Pane ${paneId} outlook product`}
+                data-pane-outlook-product={paneLabel}
+              >
+                {OUTLOOK_PRODUCTS.map((op) => (
+                  <option key={op.id} value={op.id}>{op.shortLabel}</option>
+                ))}
+              </select>
+              {(['Day 1', 'Day 2', 'Day 3'] as const).map((day) => (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => (paneLayout?.onSpcDay ?? ((d: string) => setSpcDay(d)))(day)}
+                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold transition ${paneSpcDay === day ? 'bg-amber-400 text-slate-950' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}
+                >
+                  {day.replace('Day ', 'D')}
+                </button>
+              ))}
+            </>
+          )}
         </div>
       )}
 
@@ -1949,6 +2072,9 @@ export default function MesoVortexWorkstation() {
         radarOpacity={paneOpacity}
         modelId={paneModelId}
         modelField={paneModelField}
+        outlookProduct={paneOutlookProduct}
+        outlookOpacity={paneOutlookOpacity}
+        spcDay={paneSpcDay}
         mode={paneMode}
         product={effectiveProduct}
         satelliteSelection={paneSatelliteSelection}
@@ -1968,23 +2094,24 @@ export default function MesoVortexWorkstation() {
     );
   };
 
+  /* Phase 21: every pane-mode question is answered from the pane list itself,
+     so a 3rd or 4th pane is never ignored. */
+  const visiblePaneModes: PaneMode[] = quadMode
+    ? quadPanes.map((p) => p.mode)
+    : expertMode
+      ? expertPanes.slice(0, expertPaneCount).map((p) => p.mode)
+      : [tab as PaneMode];
+
   const activePaneLabel = quadMode
     ? `Quad: ${quadPanes.map((p) => (p.mode === 'Radar' ? p.product.toUpperCase() : p.mode)).join(' / ')}`
     : expertMode
-      ? `${leftPane} + ${rightPane}`
+      ? expertPanes.slice(0, expertPaneCount).map((p) => `${EXPERT_PANE_LABELS[p.id]}:${p.mode}`).join(' + ')
       : tab;
 
-  const hasSatellitePane = quadMode
-    ? quadPanes.some((p) => p.mode === 'Satellite')
-    : expertMode
-      ? leftPane === 'Satellite' || rightPane === 'Satellite'
-      : tab === 'Satellite';
-
-  const hasModelsPane = quadMode
-    ? quadPanes.some((p) => p.mode === 'Models')
-    : expertMode
-      ? leftPane === 'Models' || rightPane === 'Models'
-      : tab === 'Models';
+  const hasSatellitePane = visiblePaneModes.includes('Satellite');
+  const hasModelsPane = visiblePaneModes.includes('Models');
+  const hasLightningPane = visiblePaneModes.includes('Lightning');
+  const hasOutlookPane = visiblePaneModes.includes('Outlooks');
 
   const activeSatSel = normalizeSatelliteSelection(satelliteSelection);
   const activeSatDef = getSatelliteProductDef(activeSatSel.productId);
@@ -1997,7 +2124,9 @@ export default function MesoVortexWorkstation() {
 
   const activeProductLabel = quadMode
     ? quadPanes.map(p => p.mode === 'Radar' ? p.product.toUpperCase() : p.mode).join(' / ')
-    : expertMode ? `${leftPane}+${rightPane}` : tab === 'Radar' || tab === 'Composite' ? activeProduct : tab;
+    : expertMode
+      ? expertPanes.slice(0, expertPaneCount).map(p => p.mode === 'Radar' ? p.product.toUpperCase() : p.mode).join(' + ')
+      : tab === 'Radar' || tab === 'Composite' ? activeProduct : tab;
   const bannerProduct = activeProduct;
 
   return (
@@ -2103,17 +2232,22 @@ export default function MesoVortexWorkstation() {
               >
                 Expert
               </button>
+              {expertMode && ([2, 3, 4] as const).map((count) => (
+                <button
+                  key={count}
+                  type="button"
+                  data-expert-pane-count={count}
+                  onClick={() => setExpertPaneCount(count)}
+                  className={`rounded-full px-3 py-1.5 transition cursor-pointer flex items-center gap-1 border ${
+                    expertPaneCount === count ? 'bg-indigo-600 border-indigo-500 text-white shadow-sm' : 'border-slate-700 bg-[#111827] text-slate-300 hover:bg-slate-700 hover:text-white'
+                  }`}
+                  title={`${count} independent expert panes (${EXPERT_PANE_IDS.slice(0, count).map((id) => EXPERT_PANE_LABELS[id]).join(' ')})`}
+                >
+                  {count}×
+                </button>
+              ))}
               <button
-                onClick={() => { setTripleMode((v)=>!v); setExpertMode(true); setQuadMode(false); }}
-                className={`rounded-full px-3.5 py-1.5 transition cursor-pointer flex items-center gap-1 border ${
-                  tripleMode ? 'bg-indigo-600 border-indigo-500 text-white shadow-sm' : 'border-slate-700 bg-[#111827] text-slate-300 hover:bg-slate-700 hover:text-white'
-                }`}
-                title="Three synchronized panes (Expert layout)"
-              >
-                Triple
-              </button>
-              <button
-                onClick={() => { setQuadMode((v) => !v); setExpertMode(false); setTripleMode(false); }}
+                onClick={() => { setQuadMode((v) => !v); setExpertMode(false); }}
                 className={`rounded-full px-3.5 py-1.5 transition cursor-pointer flex items-center gap-1 border ${
                   quadMode ? 'bg-violet-600 border-violet-500 text-white shadow-sm' : 'border-slate-700 bg-[#111827] text-slate-300 hover:bg-slate-700 hover:text-white'
                 }`}
@@ -2400,6 +2534,150 @@ export default function MesoVortexWorkstation() {
             customPolygon={toolDrawings.filter((d) => d.kind === 'polygon').slice(-1)[0]?.points ?? null}
           />
         )}
+        {/* Phase 21: dedicated lightning workspace (entry point: Lightning Workspace). */}
+        <LightningWorkspace
+          open={lightningWorkspaceOpen}
+          onClose={() => setLightningWorkspaceOpen(false)}
+          showLightning={showLightning}
+          onShowLightning={(value) => setShowLightning(value)}
+        />
+        {/* Phase 21: unified radar workspace (entry point: Radar Workspace). */}
+        {!quadMode && !expertMode && (
+          <RadarWorkspace
+            open={radarWorkspaceOpen}
+            onClose={() => setRadarWorkspaceOpen(false)}
+            section={radarWorkspaceSection}
+            mode={workspaceMode}
+            site={{
+              id: currentSite.id,
+              radarId: RADAR_SITES.find((s) => s.id === controlSiteId || s.radarId === controlSiteId)?.radarId ?? currentSite.radarId,
+              name: RADAR_SITES.find((s) => s.id === controlSiteId || s.radarId === controlSiteId)?.name ?? currentSite.name,
+              network: currentSite.network,
+            }}
+            autoRadar={autoRadar}
+            onAutoRadar={(value) => setAutoRadar(value)}
+            showRadarPills={showRadarPills}
+            onShowRadarPills={(value) => setShowRadarPills(value)}
+            overlays={{
+              warnings: showWarnings,
+              watches: showWatches,
+              mcd: showMCD,
+              lightning: showLightning,
+              rangeRings: showRangeRings,
+              counties: showCounties,
+              spotters: showSpotters,
+            }}
+            onOverlay={(key: RadarOverlayKey, value: boolean) => {
+              if (key === 'warnings') setShowWarnings(value);
+              if (key === 'watches') setShowWatches(value);
+              if (key === 'mcd') setShowMCD(value);
+              if (key === 'lightning') setShowLightning(value);
+              if (key === 'rangeRings') setShowRangeRings(value);
+              if (key === 'counties') setShowCounties(value);
+              if (key === 'spotters') setShowSpotters(value);
+            }}
+            radarFade={radarFade}
+            onRadarFade={(value) => setRadarFade(value)}
+            colorTable={colorTable}
+            onColorTable={(table) => setColorTable(table)}
+            paletteApplies={['super_res_ref', 'super_res_vel', 'phi'].includes(controlProduct)}
+            paletteFamily={['super_res_vel', 'vel', 'srvel'].includes(controlProduct)
+              ? 'velocity'
+              : ['phi', 'cc', 'min_cc', 'zdr', 'kdp', 'sw'].includes(controlProduct)
+                ? 'polarimetric'
+                : 'reflectivity'}
+            importedPal={importedPal}
+            importedPalStatus={importedPalStatus || null}
+            onImportPal={(file) => {
+              void (async () => {
+                try {
+                  const text = await file.text();
+                  const pal = parsePal(text, file.name.replace(/\.(pal|txt)$/i, ''));
+                  setImportedPal(pal);
+                  setImportedPalStatus(`Imported ${pal.name} (${pal.colors.length} colors). Rendering uses the existing verified palette pipeline; custom palette mapping is not yet applied to raster tiles.`);
+                } catch {
+                  setImportedPal(null);
+                  setImportedPalStatus('DATA UNAVAILABLE - could not parse palette file.');
+                }
+              })();
+            }}
+          >
+            <WeatherWiseRadarCard
+              mode={workspaceMode}
+              embedded
+              siteId={controlSiteId}
+              siteName={expertMode
+                ? (RADAR_SITES.find((s) => s.id === controlSiteId || s.radarId === controlSiteId)?.name ?? currentSite.name)
+                : currentSite.name}
+              product={controlProduct}
+              tilt={controlTilt}
+              maxRefWindow={maxRefWindow}
+              loopAvailable={timelineLoopAvailable}
+              frameMetadata={playbackMeta ?? undefined}
+              isPlaying={isPlaying}
+              expanded
+              onExpandedChange={() => undefined}
+              onSelectProduct={(p) => {
+                if (workspaceMode === 'Composite') selectCompositeProduct(p);
+                else selectRadarProduct(p);
+                setVolumeInspectorOpen(p === 'volume_scan' && workspaceMode !== 'Composite');
+              }}
+              onSelectTilt={(t) => setTilt(t)}
+              onSelectMaxRefWindow={(w) => setMaxRefWindow(w)}
+              onTogglePlay={() => setIsPlaying((p) => !p)}
+              onClose={() => setRadarWorkspaceOpen(false)}
+              colorTable={colorTable}
+              onChangeColorTable={(tbl) => setColorTable(tbl)}
+              radarOpacity={controlRadarOpacity}
+              onChangeRadarOpacity={(value: number) => setRadarOpacity(value)}
+              smoothing={smoothing}
+              onToggleSmoothing={(value: boolean) => setSmoothing(value)}
+              clutterFloorDbz={clutterFloorDbz}
+              onChangeClutterFloor={(dbz: number) => setClutterFloorDbz(dbz)}
+              paletteApplies={['super_res_ref', 'super_res_vel', 'phi'].includes(controlProduct)}
+              paletteFamily={['super_res_vel', 'vel', 'srvel'].includes(controlProduct)
+                ? 'velocity'
+                : ['phi', 'cc', 'min_cc', 'zdr', 'kdp', 'sw'].includes(controlProduct)
+                  ? 'polarimetric'
+                  : 'reflectivity'}
+              showFastScan={showFastScan}
+              onToggleFastScan={() => setShowFastScan((v) => !v)}
+              showRangeRings={showRangeRings}
+              onToggleRangeRings={() => setShowRangeRings((v) => !v)}
+              favorites={favoriteProducts}
+              onToggleFavorite={(key) => setFavoriteProducts((prev) => prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key])}
+              showStormTracks={showStormTracks}
+              onToggleStormTracks={() => setShowStormTracks((v) => !v)}
+              showRadarPills={showRadarPills}
+              onToggleRadarPills={() => setShowRadarPills((v) => !v)}
+              inspectionMode={inspectionMode}
+              onToggleInspection={() => setInspectionMode((v) => !v)}
+              satelliteBird={activeSatSel.bird}
+              satelliteProductId={activeSatSel.productId}
+              onSelectSatelliteBird={(bird) => {
+                const b = bird as SatelliteSelection['bird'];
+                const sectors = getSectorsForBird(b);
+                const next = normalizeSatelliteSelection({ ...activeSatSel, bird: b, sector: sectors.some((s) => s.id === activeSatSel.sector) ? activeSatSel.sector : sectors[0]?.id });
+                setSatelliteSelection(next);
+              }}
+              onSelectSatelliteProduct={(id) => {
+                const next = normalizeSatelliteSelection({ ...activeSatSel, productId: id as SatelliteSelection['productId'] });
+                setSatelliteSelection(next);
+              }}
+              satelliteProducts={SATELLITE_PRODUCTS.map((p) => ({ id: p.id, label: p.shortLabel, available: p.available }))}
+              modelId={modelId}
+              modelField={modelField}
+              modelOptions={MODEL_CATALOG.map((m) => ({ id: m.id, label: m.name.split('(')[0].trim(), status: m.status }))}
+              modelFieldOptions={activeModel.fields.map((f) => ({ id: f.id, label: f.label, status: f.status }))}
+              onSelectModel={(id) => { setModelId(id); setModelField(modelFieldForSelection(id, modelField)); }}
+              onSelectModelField={(id) => setModelField(id)}
+              spcDay={spcDay}
+              onSelectSpcDay={setSpcDay}
+              compositeProduct={compositeProduct}
+              onSelectCompositeProduct={selectCompositeProduct}
+            />
+          </RadarWorkspace>
+        )}
         <MesoAIPanel
           open={mesoaiOpen && workspacePanels[overlayMode].mesoai}
           onClose={() => setMesoaiOpen(false)}
@@ -2423,7 +2701,19 @@ export default function MesoVortexWorkstation() {
                     (mode) => setQuadPanes((prev) => prev.map((p, i) => (i === idx ? { ...p, mode } : p))),
                     (nextProduct) => setQuadPanes((prev) => prev.map((p, i) => (i === idx ? { ...p, product: nextProduct } : p))),
                     (nextSat) => setQuadPanes((prev) => prev.map((p, i) => (i === idx ? { ...p, satelliteSelection: nextSat } : p))),
-                    true
+                    true,
+                    {
+                      tilt: pane.tilt,
+                      radarSite: pane.radarSite,
+                      modelId: pane.modelId,
+                      modelField: pane.modelField,
+                      radarOpacity: pane.radarOpacity,
+                      outlookProduct: pane.outlookProduct,
+                      spcDay: pane.spcDay,
+                      onOutlookProduct: (id: string) => setQuadPanes((prev) => prev.map((p, i) => (i === idx ? { ...p, outlookProduct: id } : p))),
+                      onSpcDay: (day: string) => setQuadPanes((prev) => prev.map((p, i) => (i === idx ? { ...p, spcDay: day } : p))),
+                      label: `Q${idx + 1}`,
+                    }
                   )}
                 </div>
               ))}
@@ -2444,79 +2734,66 @@ export default function MesoVortexWorkstation() {
             </div>
           </>
         ) : expertMode ? (
-          <div className={`flex h-full w-full ${tripleMode ? 'flex-col lg:flex-row' : ''}`}>
-            <div className={`min-h-0 min-w-0 ${tripleMode ? 'flex-1 border-b lg:border-b-0 lg:border-r border-slate-700' : 'flex-1'} ${activeExpertPane === 'left' ? 'ring-1 ring-inset ring-sky-500/60' : ''}`}>
-              {renderPane(
-                leftPane,
-                productForMode(leftPane),
-                expertPaneById('left').satelliteSelection,
-                'left',
-                'expert-main',
-                (mode) => { setLeftPane(mode); updateExpertPane('left', { mode }); setActiveExpertPane('left'); },
-                (nextProduct) => { updateExpertPane('left', { product: nextProduct }); },
-                (nextSat) => updateExpertPane('left', { satelliteSelection: nextSat }),
-                false,
-                {
-                  tilt: expertPaneById('left').tilt,
-                  radarSite: expertPaneById('left').radarSite,
-                  modelId: expertPaneById('left').modelId,
-                  modelField: expertPaneById('left').modelField,
-                  radarOpacity: expertPaneById('left').radarOpacity,
-                  focused: activeExpertPane === 'left',
-                  onFocus: () => setActiveExpertPane('left'),
-                },
-              )}
-            </div>
-            <div className={`${tripleMode ? 'hidden lg:block w-px bg-slate-700/80' : 'w-px bg-slate-700/80 '}`} />
-            <div className={`min-h-0 min-w-0 ${tripleMode ? 'flex-1 border-b lg:border-b-0 lg:border-r border-slate-700' : 'flex-1'} ${activeExpertPane === 'right' ? 'ring-1 ring-inset ring-sky-500/60' : ''}`}>
-              {renderPane(
-                rightPane,
-                productForMode(rightPane),
-                expertPaneById('right').satelliteSelection,
-                'right',
-                'expert-main',
-                (mode) => { setRightPane(mode); updateExpertPane('right', { mode }); setActiveExpertPane('right'); },
-                (nextProduct) => { updateExpertPane('right', { product: nextProduct }); },
-                (nextSat) => updateExpertPane('right', { satelliteSelection: nextSat }),
-                false,
-                {
-                  tilt: expertPaneById('right').tilt,
-                  radarSite: expertPaneById('right').radarSite,
-                  modelId: expertPaneById('right').modelId,
-                  modelField: expertPaneById('right').modelField,
-                  radarOpacity: expertPaneById('right').radarOpacity,
-                  focused: activeExpertPane === 'right',
-                  onFocus: () => setActiveExpertPane('right'),
-                },
-              )}
-            </div>
-            {tripleMode && (
-              <>
-                <div className="hidden lg:block w-px bg-slate-700/80" />
-                <div className={`min-h-0 min-w-0 flex-1 ${activeExpertPane === 'third' ? 'ring-1 ring-inset ring-sky-500/60' : ''}`}>
+<div
+            className={`grid h-full w-full gap-px bg-slate-800 ${
+              expertPaneCount === 2
+                ? 'grid-cols-1 grid-rows-2 md:grid-cols-2 md:grid-rows-1'
+                : expertPaneCount === 3
+                  ? 'grid-cols-1 grid-rows-3 lg:grid-cols-3 lg:grid-rows-1'
+                  : 'grid-cols-1 grid-rows-4 md:grid-cols-2 md:grid-rows-2'
+            }`}
+            data-expert-pane-count={expertPaneCount}
+          >
+            {/* Phase 21: panes A–D are generated from one definition so every
+                pane gets the same independent controls (mode, product, tilt,
+                site, satellite, model, opacity, outlook) and no pane can
+                inherit another pane's selection. */}
+            {EXPERT_PANE_IDS.slice(0, expertPaneCount).map((paneId) => {
+              const paneState = expertPaneById(paneId);
+              const paneMode = paneState.mode;
+              const setPaneMode = (mode: PaneMode) => {
+                if (paneId === 'left') setLeftPane(mode);
+                if (paneId === 'right') setRightPane(mode);
+                if (paneId === 'third') setThirdPane(mode);
+                updateExpertPane(paneId, { mode });
+                setActiveExpertPane(paneId);
+              };
+              return (
+                <div
+                  key={paneId}
+                  data-expert-pane={EXPERT_PANE_LABELS[paneId]}
+                  className={`relative min-h-0 min-w-0 bg-[#0b1220] ${
+                    activeExpertPane === paneId ? 'ring-1 ring-inset ring-sky-500/60' : ''
+                  }`}
+                >
                   {renderPane(
-                    thirdPane,
-                    productForMode(thirdPane),
-                    expertPaneById('third').satelliteSelection,
-                    'third',
+                    paneMode,
+                    productForMode(paneMode),
+                    paneState.satelliteSelection,
+                    paneId,
                     'expert-main',
-                    (mode) => { setThirdPane(mode); updateExpertPane('third', { mode }); setActiveExpertPane('third'); },
-                    (nextProduct) => { updateExpertPane('third', { product: nextProduct }); },
-                    (nextSat) => updateExpertPane('third', { satelliteSelection: nextSat }),
+                    setPaneMode,
+                    (nextProduct) => updateExpertPane(paneId, { product: nextProduct }),
+                    (nextSat) => updateExpertPane(paneId, { satelliteSelection: nextSat }),
                     false,
                     {
-                      tilt: expertPaneById('third').tilt,
-                      radarSite: expertPaneById('third').radarSite,
-                      modelId: expertPaneById('third').modelId,
-                      modelField: expertPaneById('third').modelField,
-                      radarOpacity: expertPaneById('third').radarOpacity,
-                      focused: activeExpertPane === 'third',
-                      onFocus: () => setActiveExpertPane('third'),
+                      tilt: paneState.tilt,
+                      radarSite: paneState.radarSite,
+                      modelId: paneState.modelId,
+                      modelField: paneState.modelField,
+                      radarOpacity: paneState.radarOpacity,
+                      outlookProduct: paneState.outlookProduct,
+                      spcDay: paneState.spcDay,
+                      onOutlookProduct: (id: string) => updateExpertPane(paneId, { outlookProduct: id }),
+                      onSpcDay: (day: string) => updateExpertPane(paneId, { spcDay: day }),
+                      label: EXPERT_PANE_LABELS[paneId],
+                      focused: activeExpertPane === paneId,
+                      onFocus: () => setActiveExpertPane(paneId),
                     },
                   )}
                 </div>
-              </>
-            )}
+              );
+            })}
           </div>
         ) : (
           <RadarMap
@@ -2647,7 +2924,7 @@ export default function MesoVortexWorkstation() {
           showStormTracks={showStormTracks}
           onToggleStormTracks={() => setShowStormTracks((v) => !v)}
           showRadarPills={showRadarPills}
-          onToggleRadarPills={() => { setShowRadarPills((v) => !v); setShowRadarSites((v) => !v); }}
+          onToggleRadarPills={() => setShowRadarPills((v) => !v)}
           inspectionMode={inspectionMode}
           onToggleInspection={() => setInspectionMode((v) => !v)}
           satelliteBird={activeSatSel.bird}
@@ -2835,7 +3112,6 @@ export default function MesoVortexWorkstation() {
                             setToolMode('none');
                             setExpertMode(false);
                             setQuadMode(false);
-                            setTripleMode(false);
                             setMenuOpen(false);
                             return;
                           }
@@ -2897,6 +3173,24 @@ export default function MesoVortexWorkstation() {
                 {hsiDashboardOpen ? 'Hide HSI Dashboard' : 'HSI'}
               </button>
               <button
+                key="RadarWorkspace"
+                type="button"
+                data-menu-radar-workspace="true"
+                onClick={() => { setRadarWorkspaceOpen((v) => !v); setMenuOpen(false); }}
+                className="w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-sky-300 transition hover:bg-slate-800 hover:text-white"
+              >
+                {radarWorkspaceOpen ? 'Hide Radar Workspace' : 'Radar Workspace'}
+              </button>
+              <button
+                key="LightningWorkspace"
+                type="button"
+                data-menu-lightning-workspace="true"
+                onClick={() => { setLightningWorkspaceOpen((v) => !v); setMenuOpen(false); }}
+                className="w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-amber-300 transition hover:bg-slate-800 hover:text-white"
+              >
+                {lightningWorkspaceOpen ? 'Hide Lightning Workspace' : 'Lightning Workspace'}
+              </button>
+              <button
                 key="ForecasterToolbox"
                 type="button"
                 data-menu-toolbox="true"
@@ -2932,6 +3226,7 @@ export default function MesoVortexWorkstation() {
                   setForecasterWorkspace(next);
                   setExpertMode(next);
                   setQuadMode(false);
+                  setExpertPaneCount(2);
                   if (next) {
                     setLeftPane('Radar');
                     setRightPane('Satellite');
@@ -3225,81 +3520,200 @@ export default function MesoVortexWorkstation() {
                 </div>
               </div>
 
-              <div id="settings-section-layers" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-1">
-                <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Layers</div>
-                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showLightning} onChange={(e)=>setShowLightning(e.target.checked)} />Lightning</label>
-                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showRadarPills} onChange={(e)=>{ setShowRadarPills(e.target.checked); setShowRadarSites(e.target.checked); }} />Secondary Towers / Radar Pills</label>
+<div id="settings-section-severe" className="scroll-mt-12 rounded-lg border border-sky-700/60 bg-sky-950/20 p-2 space-y-2" data-settings-section="severe">
+                <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">Severe Weather</div>
+                <div className="text-[10px] leading-snug text-slate-400">
+                  Everything a severe-weather warning workflow touches, in the order it is used: pick the products, then the overlays, then how the radar reads.
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  <button type="button" onClick={() => { setRadarWorkspaceOpen(true); }} className="rounded-full border border-sky-600 bg-sky-900/40 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-800/60">Open Radar Workspace</button>
+                  <button type="button" onClick={() => { setLightningWorkspaceOpen(true); }} className="rounded-full border border-amber-500/60 bg-amber-900/30 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-800/50">Open Lightning Workspace</button>
+                  <button type="button" onClick={() => { setToolboxOpen(true); }} className="rounded-full border border-slate-600 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-700">Open Storm Analysis</button>
+                </div>
+                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showLightning} onChange={(e)=>setShowLightning(e.target.checked)} />Lightning (GLM flashes + density)</label>
                 <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showRangeRings} onChange={(e)=>setShowRangeRings(e.target.checked)} />Range rings</label>
-                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showCounties} onChange={(e)=>setShowCounties(e.target.checked)} />County boundaries</label>
+                <label className="flex items-center gap-2 font-bold cursor-pointer" title="Storm-relative motion tracks on the radar"><input type="checkbox" checked={showStormTracks} onChange={(e)=>setShowStormTracks(e.target.checked)} />Storm tracks</label>
+                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showSpotters} onChange={(e)=>setShowSpotters(e.target.checked)} />Spotters</label>
+                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showRadarPills} onChange={(e)=>setShowRadarPills(e.target.checked)} />Secondary Towers / Radar Pills</label>
                 <label className="flex items-center gap-2 font-bold cursor-pointer" title="Automatically select the radar nearest the map center while you pan">
                   <input type="checkbox" checked={autoRadar} onChange={(e)=>setAutoRadar(e.target.checked)} data-settings-auto-radar="true" />Auto radar selection
                 </label>
-                <div className="text-[10px] text-slate-500">
-                  {autoRadar
-                    ? `Auto: nearest radar to the map center${nearestAutoSite ? ` (${nearestAutoSite.name})` : ''}.`
-                    : 'Auto: off — the selected radar site stays put unless you pick a tower pill or a search result.'}
+                <div className="border-t border-slate-800 pt-2">
+                  <div className="mb-1 text-[10px] font-black uppercase tracking-wider text-slate-400">How the radar reads</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="flex items-center gap-2 text-[11px] font-bold cursor-pointer"><input type="checkbox" checked={smoothing} onChange={(e)=>setSmoothing(e.target.checked)} />Smoothing</label>
+                    <label className="flex items-center gap-2 text-[11px] font-bold cursor-pointer"><input type="checkbox" checked={radarFade} onChange={(e)=>setRadarFade(e.target.checked)} />Tile fade</label>
+                  </div>
+                  <div className="mt-2">
+                    <div className="mb-1 flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-400"><span>Clutter filter floor</span><span className="font-mono">{clutterFloorDbz === 0 ? 'OFF' : `${clutterFloorDbz} dBZ`}</span></div>
+                    <div className="flex gap-1">
+                      {[0, 10, 15, 20, 25].map((dbz) => (
+                        <button key={dbz} type="button" onClick={() => setClutterFloorDbz(dbz)} className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${clutterFloorDbz === dbz ? 'border-sky-500 bg-sky-900/50 text-sky-200' : 'border-slate-700 text-slate-400 hover:bg-slate-800'}`}>{dbz === 0 ? 'Off' : `${dbz} dBZ`}</button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="mt-2">
+                    <div className="mb-1 flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-400"><span>Radar opacity</span><span className="font-mono">{Math.round(radarOpacity * 100)}%</span></div>
+                    <input type="range" min={0.2} max={1} step={0.02} value={radarOpacity} onChange={(e)=>setRadarOpacity(Number(e.target.value))} className="w-full" aria-label="Radar opacity" />
+                  </div>
+                </div>
+                <div className="text-[10px] leading-snug text-slate-500">
+                  Warnings, watches and mesoscale discussions are toggled per event type in Alert Settings, because their visibility is tied to the alert filter.
                 </div>
               </div>
 
-              <div id="settings-section-observations" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-1">
-                <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Surface observations</div>
-                <label className="flex items-center gap-2 font-bold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={surfaceLayers.observations}
-                    onChange={(e)=>toggleSurfaceLayer('observations', e.target.checked)}
-                  />
-                  OBSERVATIONS (all supported networks)
-                </label>
-                <details>
-                  <summary className="cursor-pointer text-[10px] text-slate-400">Network-specific controls (advanced)</summary>
-                  <div className="mt-1 space-y-1">
-                    {OBSERVATION_MASTER_LAYERS.map((id) => {
-                      const layer = SURFACE_LAYERS.find((l) => l.id === id);
-                      return (
-                        <label key={id} className={`flex items-center gap-2 font-bold ${surfaceLayers.observations ? 'text-slate-500' : 'cursor-pointer'}`}>
-                          <input
-                            type="checkbox"
-                            checked={surfaceLayers.observations || surfaceLayers[id]}
-                            disabled={surfaceLayers.observations}
-                            onChange={(e)=>toggleSurfaceLayer(id, e.target.checked)}
-                          />
-                          {layer?.name ?? id.toUpperCase()}
-                        </label>
-                      );
-                    })}
-                  </div>
-                </details>
-                <div className="text-[10px] text-slate-500">When OBSERVATIONS is on, every supported network plots together; duplicate stations resolve by source priority. Vendor networks without a verified feed stay DATA UNAVAILABLE.</div>
-              </div>
-
-              <div id="settings-section-overlays" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
-                <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Overlay profiles by mode</div>
-                {OVERLAY_MODES.map((mode) => (
-                  <div key={mode.id} className="rounded border border-slate-800 p-2">
-                    <div className="mb-1 text-[10px] font-bold text-sky-300">{mode.label} mode</div>
-                    <div className="grid grid-cols-2 gap-x-2 gap-y-1">
-                      {OVERLAY_MODE_FIELDS[mode.id].map((key) => {
-                        const field = OVERLAY_FIELDS.find((item) => item.key === key);
-                        const label = field?.label ?? key;
+              <div id="settings-section-flooding" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2" data-settings-section="flooding">
+                <div className="text-[10px] font-black uppercase tracking-wider text-cyan-400">Flooding</div>
+                <div className="flex flex-wrap gap-1">
+                  <button type="button" onClick={() => { setRadarWorkspaceOpen(true); setRadarWorkspaceSection('color-tables'); }} className="rounded-full border border-cyan-600 bg-cyan-900/40 px-2.5 py-1 text-[11px] font-bold text-cyan-200 hover:bg-cyan-800/60">QPE products</button>
+                  <button type="button" onClick={() => { setToolboxOpen(true); }} className="rounded-full border border-slate-600 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-700">Basin tools</button>
+                </div>
+                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showCounties} onChange={(e)=>setShowCounties(e.target.checked)} />County boundaries</label>
+                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showRangeRings} onChange={(e)=>setShowRangeRings(e.target.checked)} />Range rings</label>
+                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showLightning} onChange={(e)=>setShowLightning(e.target.checked)} />Lightning (heavy-rain cores)</label>
+                <div className="border-t border-slate-800 pt-2">
+                  <div className="mb-1 text-[10px] font-black uppercase tracking-wider text-slate-400">Surface observations</div>
+                  <label className="flex items-center gap-2 font-bold cursor-pointer">
+                    <input type="checkbox" checked={surfaceLayers.observations} onChange={(e)=>toggleSurfaceLayer('observations', e.target.checked)} />
+                    OBSERVATIONS (all supported networks)
+                  </label>
+                  <details>
+                    <summary className="cursor-pointer text-[10px] text-slate-400">Network-specific controls (advanced)</summary>
+                    <div className="mt-1 space-y-1">
+                      {OBSERVATION_MASTER_LAYERS.map((id) => {
+                        const layer = SURFACE_LAYERS.find((l) => l.id === id);
                         return (
-                          <label key={key} title={label} className="flex min-w-0 items-center gap-1 text-[10px]">
-                            <input
-                              type="checkbox"
-                              className="shrink-0"
-                              checked={overlayProfiles[mode.id][key]}
-                              onChange={(e) => setOverlayProfiles((prev) => ({ ...prev, [mode.id]: { ...prev[mode.id], [key]: e.target.checked } }))}
-                            />
-                            <span className="truncate">{label}</span>
+                          <label key={id} className={`flex items-center gap-2 font-bold ${surfaceLayers.observations ? 'text-slate-500' : 'cursor-pointer'}`}>
+                            <input type="checkbox" checked={surfaceLayers.observations || surfaceLayers[id]} disabled={surfaceLayers.observations} onChange={(e)=>toggleSurfaceLayer(id, e.target.checked)} />
+                            {layer?.name ?? id.toUpperCase()}
                           </label>
                         );
                       })}
                     </div>
+                  </details>
+                </div>
+                <div className="border-t border-slate-800 pt-2">
+                  <div className="mb-1 flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-400"><span>Radar opacity</span><span className="font-mono">{Math.round(radarOpacity * 100)}%</span></div>
+                  <input type="range" min={0.2} max={1} step={0.02} value={radarOpacity} onChange={(e)=>setRadarOpacity(Number(e.target.value))} className="w-full" aria-label="Radar opacity" />
+                </div>
+                <div className="text-[10px] leading-snug text-slate-500">
+                  Rainfall products (1-hour, storm-total and 3-hour QPE) live in the Radar Workspace so the product and its colour table can never disagree.
+                </div>
+              </div>
+
+              <div id="settings-section-winter" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2" data-settings-section="winter">
+                <div className="text-[10px] font-black uppercase tracking-wider text-slate-300">Winter</div>
+                <div className="text-[10px] leading-snug text-slate-400">
+                  No dedicated winter dataset is verified in this build. These are the winter-relevant controls that do exist; everything else a winter workflow needs is reached through the workspaces named here.
+                </div>
+                <div>
+                  <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Velocity Units</div>
+                  <div className="mt-1 flex gap-1">
+                    {(['mph','knots','kmh'] as const).map(u => (
+                      <button key={u} type="button" onClick={()=>setVelocityUnit(u)} className={`rounded-full px-2 py-1 text-[11px] font-bold ${velocityUnit===u?'bg-cyan-600 text-white':'bg-slate-800 text-slate-200'}`}>{u==='kmh'?'km/h':u}</button>
+                    ))}
                   </div>
-                ))}
-                <div className="text-[10px] text-slate-500">Profiles only hide layers; global switches remain the outer gate.</div>
-                <div className="mt-2 border-t border-slate-800 pt-2">
-                  <div className="mb-1 text-[10px] font-black uppercase tracking-wider text-slate-400">Workspace panels</div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Surface observations</div>
+                  <label className="mt-1 flex items-center gap-2 font-bold cursor-pointer">
+                    <input type="checkbox" checked={surfaceLayers.observations} onChange={(e)=>toggleSurfaceLayer('observations', e.target.checked)} />
+                    OBSERVATIONS (all supported networks)
+                  </label>
+                  <div className="text-[10px] leading-snug text-slate-500">Temperature, dew point and pressure from every verified surface network, plotted with frozen-precip aware text labels.</div>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  <button type="button" onClick={() => { setRadarWorkspaceOpen(true); }} className="rounded-full border border-sky-600 bg-sky-900/40 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-800/60">Radar Workspace</button>
+                  <button type="button" onClick={() => { setOpenPanel('Models'); }} className="rounded-full border border-slate-600 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-700">Forecast Workspace</button>
+                </div>
+                <div className="text-[10px] leading-snug text-slate-500">
+                  Snow-mix detection is a radar product in the Radar Workspace, not a setting: choose it there so the product, its tilt and its colour table stay together.
+                </div>
+              </div>
+
+              <div id="settings-section-tropical" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2" data-settings-section="tropical">
+                <div className="text-[10px] font-black uppercase tracking-wider text-emerald-400">Tropical</div>
+                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showHurricanes} onChange={(e)=>setShowHurricanes(e.target.checked)} />Hurricane tracks & cones (NHC)</label>
+                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={showLightning} onChange={(e)=>setShowLightning(e.target.checked)} />Lightning</label>
+                <div className="flex flex-wrap gap-1">
+                  <button type="button" onClick={() => { setOpenPanel('Tropics'); }} className="rounded-full border border-emerald-600 bg-emerald-900/40 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-800/60">Open Tropical Workspace</button>
+                  <button type="button" onClick={() => { setTab('Outlooks'); setExpertMode(false); setQuadMode(false); setOutlookProduct((OUTLOOK_PRODUCTS.find((p) => p.id.includes('tropical') || p.agency === 'NHC') ?? OUTLOOK_PRODUCTS[0]).id); }} className="rounded-full border border-slate-600 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-700">NHC tropical outlook</button>
+                </div>
+                <div className="text-[10px] leading-snug text-slate-500">
+                  Tropical outlook products are outlook products: they live in the Outlooks workspace where the day and risk colours are defined, not as a map toggle that could imply a hazard with no polygon.
+                </div>
+              </div>
+
+              <div id="settings-section-display" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2" data-settings-section="display">
+                <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Display & Map</div>
+                <div>
+                  <div className="mb-1 text-[10px] font-black uppercase tracking-wider text-slate-500">Map Projection</div>
+                  <div className="grid grid-cols-2 gap-1">
+                    <button type="button" onClick={()=>handleSelectProjection('mercator')} className={`rounded-lg px-2 py-1.5 text-[11px] font-black ${projectionMode==='mercator'?'bg-slate-100 text-slate-900':'bg-slate-800 text-slate-200'}`}>Flat Map</button>
+                    <button type="button" onClick={()=>handleSelectProjection('globe')} className={`rounded-lg px-2 py-1.5 text-[11px] font-black ${projectionMode==='globe'?'bg-cyan-600 text-white':'bg-slate-800 text-slate-200'}`}>Globe</button>
+                  </div>
+                </div>
+                <div><div className="mb-1 flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-500"><span>3D View · camera pitch/tilt</span><span>{mapPitch}°</span></div><input type="range" min={0} max={60} step={5} value={mapPitch} onChange={(e)=>setMapPitch(Number(e.target.value))} className="w-full" /><div className="mt-1 text-[10px] leading-snug text-slate-500">Camera pitch over the radar raster. This is a 3-D view, not a 3-D radar volume: there is no terrain, no vertical exaggeration, and no volumetric rendering. Verified 3-D radar rendering is UNAVAILABLE in this build.</div></div>
+                <div className="border-t border-slate-800 pt-2">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Color Tables / Palettes</div>
+                  <label className="mt-1 block text-[10px] text-slate-500">Reflectivity Palette</label>
+                  <select value={colorTable} onChange={(e)=>setColorTable(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 outline-none">
+                    <option value="nws">NWS</option><option value="br">BR</option><option value="vel">Velocity</option><option value="cc">CC</option>
+                  </select>
+                  <label className="mt-2 block text-[10px] text-slate-500">Import .pal (Gibson Ridge / NOAA Weather / WX Tools compatible)</label>
+                  <input type="file" accept=".pal,.txt,text/plain" onChange={async (e)=>{
+                    const f=e.target.files?.[0]; if(!f) return;
+                    try { const txt=await f.text(); const pal=parsePal(txt, f.name.replace(/\.(pal|txt)$/i,'')); setImportedPal(pal); setImportedPalStatus(`Imported ${pal.name} (${pal.colors.length} colors). Rendering uses existing verified palette pipeline; custom palette mapping is not yet applied to raster tiles.`); }
+                    catch { setImportedPal(null); setImportedPalStatus('DATA UNAVAILABLE - could not parse palette file.'); }
+                    e.currentTarget.value='';
+                  }} className="block w-full text-[10px] text-slate-400 file:mr-2 file:rounded file:border-0 file:bg-slate-800 file:px-2 file:py-1 file:text-[10px] file:font-bold file:text-slate-200" />
+                  {importedPalStatus && <div className="text-[10px] text-slate-400">{importedPalStatus}</div>}
+                  <div className="mt-1 text-[10px] leading-snug text-slate-500">Level II products (super-resolution reflectivity, super-resolution velocity, differential phase) honour the selected table; legacy raster tiles carry their own colours and say so in the Radar Workspace.</div>
+                </div>
+                <div className="border-t border-slate-800 pt-2">
+                  <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={radarFade} onChange={(e)=>setRadarFade(e.target.checked)} />Radar tile fade</label>
+                  <div className="text-[10px] leading-snug text-slate-500">Cross-fade tiles when a new scan arrives. Off makes each update a hard swap.</div>
+                </div>
+              </div>
+
+              <div id="settings-section-alerts" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2" data-settings-section="alerts">
+                <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Alerts</div>
+                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={warningPopup} onChange={(e)=>setWarningPopup(e.target.checked)} />Show warning banners</label>
+                <button type="button" onClick={()=>setAlertSettingsOpen(true)} className="w-full rounded-lg bg-slate-800 px-3 py-2 text-left text-[11px] font-bold text-slate-200 hover:bg-slate-700">
+                  Open Alert Settings →
+                </button>
+                <div className="text-[10px] text-slate-500">Voice, sounds, colors, per-type overrides, and reminder cadence live in one place: Alert Settings.</div>
+              </div>
+
+              <div id="settings-section-workspaces" className="scroll-mt-12 space-y-2" data-settings-section="workspaces">
+                <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Overlay profiles by mode</div>
+                  {OVERLAY_MODES.map((mode) => (
+                    <div key={mode.id} className="rounded border border-slate-800 p-2">
+                      <div className="mb-1 text-[10px] font-bold text-sky-300">{mode.label} mode</div>
+                      <div className="grid grid-cols-2 gap-x-2 gap-y-1">
+                        {OVERLAY_MODE_FIELDS[mode.id].map((key) => {
+                          const field = OVERLAY_FIELDS.find((item) => item.key === key);
+                          const label = field?.label ?? key;
+                          return (
+                            <label key={key} title={label} className="flex min-w-0 items-center gap-1 text-[10px]">
+                              <input
+                                type="checkbox"
+                                className="shrink-0"
+                                checked={overlayProfiles[mode.id][key]}
+                                onChange={(e) => setOverlayProfiles((prev) => ({ ...prev, [mode.id]: { ...prev[mode.id], [key]: e.target.checked } }))}
+                              />
+                              <span className="truncate">{label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                  <div className="text-[10px] text-slate-500">Profiles only hide layers; global switches remain the outer gate.</div>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Workspace panels</div>
                   {OVERLAY_MODES.map((mode) => (
                     <div key={mode.id} className="mb-1 rounded border border-slate-800 p-1.5">
                       <div className="text-[10px] font-bold text-slate-300">{mode.label}</div>
@@ -3319,75 +3733,32 @@ export default function MesoVortexWorkstation() {
                     </div>
                   ))}
                 </div>
-              </div>
-
-              <div id="settings-section-units" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
-                <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Velocity Units</div>
-                <div className="flex gap-1">
-                  {(['mph','knots','kmh'] as const).map(u => (
-                    <button key={u} type="button" onClick={()=>setVelocityUnit(u)} className={`rounded-full px-2 py-1 text-[11px] font-bold ${velocityUnit===u?'bg-cyan-600 text-white':'bg-slate-800 text-slate-200'}`}>{u==='kmh'?'km/h':u}</button>
-                  ))}
+                <div className="rounded-lg border border-slate-800 bg-[#111827] p-2">
+                  <div className="mb-1 text-[10px] font-black uppercase tracking-wider text-slate-400">Tools & export</div>
+                  <ToolboxPanel
+                    toolMode={toolMode}
+                    onSetToolMode={setToolMode}
+                    measurements={toolMeasurements}
+                    drawings={toolDrawings}
+                    onClearMeasurements={() => { setToolMeasurements([]); setToolRevision((v)=>v+1); }}
+                    onClearDrawings={() => { setToolDrawings([]); setToolRevision((v)=>v+1); }}
+                    onUndoDrawing={() => { setToolDrawings((d)=>d.slice(0,-1)); }}
+                    onUpdateDrawing={(id, patch) => { setToolDrawings((d) => d.map((item) => item.id === id ? { ...item, ...patch } : item)); }}
+                    onDeleteDrawing={(id) => { setToolDrawings((d) => d.filter((item) => item.id !== id)); }}
+                    onExportPng={exportMapPng}
+                    onExportGif={exportMapGif}
+                    exportBusy={exportBusy}
+                    exportStatus={exportStatus}
+                    canExport={true}
+                    cursor={cursor}
+                    onCopyCoordinates={() => {
+                      if (cursor) void navigator.clipboard?.writeText(`${cursor.lat.toFixed(5)}, ${cursor.lon.toFixed(5)}`).catch(() => {});
+                    }}
+                  />
                 </div>
-              </div>
-
-              <div id="settings-section-palettes" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
-                <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Color Tables / Palettes</div>
-                <label className="block text-[10px] text-slate-500">Reflectivity Palette</label>
-                <select value={colorTable} onChange={(e)=>setColorTable(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 outline-none">
-                  <option value="nws">NWS</option><option value="br">BR</option><option value="vel">Velocity</option><option value="cc">CC</option>
-                </select>
-                <label className="block text-[10px] text-slate-500">Import .pal (Gibson Ridge / NOAA Weather / WX Tools compatible)</label>
-                <input type="file" accept=".pal,.txt,text/plain" onChange={async (e)=>{
-                  const f=e.target.files?.[0]; if(!f) return;
-                  try { const txt=await f.text(); const pal=parsePal(txt, f.name.replace(/\.(pal|txt)$/i,'')); setImportedPal(pal); setImportedPalStatus(`Imported ${pal.name} (${pal.colors.length} colors). Rendering uses existing verified palette pipeline; custom palette mapping is not yet applied to raster tiles.`); }
-                  catch { setImportedPal(null); setImportedPalStatus('DATA UNAVAILABLE - could not parse palette file.'); }
-                  e.currentTarget.value='';
-                }} className="block w-full text-[10px] text-slate-400 file:mr-2 file:rounded file:border-0 file:bg-slate-800 file:px-2 file:py-1 file:text-[10px] file:font-bold file:text-slate-200" />
-                {importedPalStatus && <div className="text-[10px] text-slate-400">{importedPalStatus}</div>}
-              </div>
-
-              <div id="settings-section-alerts" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-2">
-                <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Alerts</div>
-                <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={warningPopup} onChange={(e)=>setWarningPopup(e.target.checked)} />Show warning banners</label>
-                <button type="button" onClick={()=>setAlertSettingsOpen(true)} className="w-full rounded-lg bg-slate-800 px-3 py-2 text-left text-[11px] font-bold text-slate-200 hover:bg-slate-700">
-                  Open Alert Settings →
-                </button>
-                <div className="text-[10px] text-slate-500">Voice, sounds, colors, per-type overrides, and reminder cadence live in one place: Alert Settings.</div>
-              </div>
-
-              <div id="settings-section-map" className="scroll-mt-12 rounded-lg border border-slate-800 bg-[#111827] p-2">
-                <div className="mb-1 text-[10px] font-black uppercase tracking-wider text-slate-500">Map Projection</div>
-                <div className="grid grid-cols-2 gap-1">
-                  <button type="button" onClick={()=>handleSelectProjection('mercator')} className={`rounded-lg px-2 py-1.5 text-[11px] font-black ${projectionMode==='mercator'?'bg-slate-100 text-slate-900':'bg-slate-800 text-slate-200'}`}>Flat Map</button>
-                  <button type="button" onClick={()=>handleSelectProjection('globe')} className={`rounded-lg px-2 py-1.5 text-[11px] font-black ${projectionMode==='globe'?'bg-cyan-600 text-white':'bg-slate-800 text-slate-200'}`}>Globe</button>
+                <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 text-[10px] text-slate-500">
+                  Pane layout (Expert 2/3/4 panes, Quad) is controlled from the top toolbar so there is only one place to switch it.
                 </div>
-                <div className="mt-2"><div className="mb-1 flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-500"><span>3D View · camera pitch/tilt</span><span>{mapPitch}°</span></div><input type="range" min={0} max={60} step={5} value={mapPitch} onChange={(e)=>setMapPitch(Number(e.target.value))} className="w-full" /><div className="mt-1 text-[10px] leading-snug text-slate-500">Camera pitch over the radar raster. This is a 3-D view, not a 3-D radar volume: there is no terrain, no vertical exaggeration, and no volumetric rendering. Verified 3-D radar rendering is UNAVAILABLE in this build.</div></div>
-              </div>
-              <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 text-[10px] text-slate-500">
-                Pane layout (Expert, Triple, Quad) is controlled from the top toolbar so there is only one place to switch it.
-              </div>
-
-              <div id="settings-section-tools" className="scroll-mt-12">
-              <ToolboxPanel
-                toolMode={toolMode}
-                onSetToolMode={setToolMode}
-                measurements={toolMeasurements}
-                drawings={toolDrawings}
-                onClearMeasurements={() => { setToolMeasurements([]); setToolRevision((v)=>v+1); }}
-                onClearDrawings={() => { setToolDrawings([]); setToolRevision((v)=>v+1); }}
-                onUndoDrawing={() => { setToolDrawings((d)=>d.slice(0,-1)); }}
-                onUpdateDrawing={(id, patch) => { setToolDrawings((d) => d.map((item) => item.id === id ? { ...item, ...patch } : item)); }}
-                onDeleteDrawing={(id) => { setToolDrawings((d) => d.filter((item) => item.id !== id)); }}
-                onExportPng={exportMapPng}
-                onExportGif={exportMapGif}
-                exportBusy={exportBusy}
-                exportStatus={exportStatus}
-                canExport={true}
-                cursor={cursor}
-                onCopyCoordinates={() => {
-                  if (cursor) void navigator.clipboard?.writeText(`${cursor.lat.toFixed(5)}, ${cursor.lon.toFixed(5)}`).catch(() => {});
-                }}
-              />
               </div>
             </div>
           )}
