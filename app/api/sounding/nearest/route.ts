@@ -2,6 +2,17 @@ import { NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 
+/**
+ * Phase 24 — nearest observed sounding for a point.
+ *
+ * IEM RAOB is the observed source: no key, real balloon profiles. A single
+ * "nearest station" choice is not enough, because the closest RAOB site has not
+ * necessarily launched today — the station may be offline, delayed, or simply
+ * out of range of the point. The search therefore tries the closest stations in
+ * order and reports which one answered and how far away it is, so the operator
+ * knows how representative the profile is of their location.
+ */
+
 const RAOB_NETWORK = 'https://mesonet.agron.iastate.edu/geojson/network.py?network=RAOB';
 const RAOB_PROFILE = 'https://mesonet.agron.iastate.edu/json/raob.py';
 
@@ -15,6 +26,7 @@ function distanceKm(lat: number, lon: number, s: Station): number {
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+/** Candidate synoptic times, most recent first. */
 function candidateTimestamps(): string[] {
   const now = new Date();
   const out: string[] = [];
@@ -27,6 +39,8 @@ function candidateTimestamps(): string[] {
   }
   return out;
 }
+
+const STATION_TRY_COUNT = 6;
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -48,38 +62,48 @@ export async function GET(req: Request) {
           name: String(f?.properties?.sname || sid),
           lon: Number(coords?.[0]),
           lat: Number(coords?.[1]),
-          elevationM: Number.isFinite(Number(f?.properties?.elevation)) ? Number(f.properties.elevation) : null,
+          elevationM: Number.isFinite(Number(f?.properties?.elev)) ? Number(f.properties.elev) : null,
         };
       })
       .filter((s: Station) => s.sid && Number.isFinite(s.lat) && Number.isFinite(s.lon));
     if (!stations.length) throw new Error('No RAOB stations published');
-    const nearest = stations.reduce((best, s) => distanceKm(lat, lon, s) < distanceKm(lat, lon, best) ? s : best, stations[0]);
-    const distanceKmValue = Math.round(distanceKm(lat, lon, nearest));
 
-    for (const ts of candidateTimestamps()) {
-      const res = await fetch(`${RAOB_PROFILE}?ts=${ts}&station=${encodeURIComponent(nearest.sid)}`, {
-        cache: 'no-store',
-        signal: AbortSignal.timeout(12_000),
-        headers: { 'User-Agent': 'MesoVortexWX/2.0' },
-      });
-      if (!res.ok) continue;
-      const data = await res.json();
-      const profile = Array.isArray(data?.profiles) ? data.profiles.find((p: any) => p?.profile?.length) : null;
-      if (!profile) continue;
-      return NextResponse.json({
-        available: true,
-        source: 'IEM RAOB observed sounding',
-        station: profile.station || nearest.sid,
-        stationName: nearest.name,
-        stationElevationM: nearest.elevationM,
-        distanceKm: distanceKmValue,
-        observedAt: profile.valid || null,
-        levels: profile.profile,
-        requested: { lat, lon },
-      }, { headers: { 'Cache-Control': 'no-store' } });
+    const ranked = [...stations].sort((a, b) => distanceKm(lat, lon, a) - distanceKm(lat, lon, b)).slice(0, STATION_TRY_COUNT);
+    const tried: string[] = [];
+    for (const station of ranked) {
+      for (const ts of candidateTimestamps()) {
+        const res = await fetch(`${RAOB_PROFILE}?ts=${ts}&station=${encodeURIComponent(station.sid)}`, {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(12_000),
+          headers: { 'User-Agent': 'MesoVortexWX/2.0' },
+        });
+        if (!res.ok) continue;
+        const data = await res.json();
+        const profile = Array.isArray(data?.profiles) ? data.profiles.find((p: any) => p?.profile?.length) : null;
+        if (!profile) continue;
+        return NextResponse.json({
+          available: true,
+          source: 'IEM RAOB observed sounding',
+          station: profile.station || station.sid,
+          stationName: station.name,
+          stationElevationM: station.elevationM,
+          distanceKm: Math.round(distanceKm(lat, lon, station)),
+          observedAt: profile.valid || null,
+          levels: profile.profile,
+          requested: { lat, lon },
+        }, { headers: { 'Cache-Control': 'no-store' } });
+      }
+      tried.push(station.sid);
     }
-    return NextResponse.json({ available: false, source: 'IEM RAOB', error: 'DATA UNAVAILABLE - no recent observed profile at the nearest station', station: nearest.sid, distanceKm: distanceKmValue });
+
+    return NextResponse.json({
+      available: false,
+      source: 'IEM RAOB',
+      error: `DATA UNAVAILABLE - no recent observed profile at the ${tried.length} closest stations (${tried.join(', ')}). Balloon launches that have not published today give no profile to draw.`,
+      station: ranked[0]?.sid,
+      distanceKm: Math.round(distanceKm(lat, lon, ranked[0])),
+    }, { status: 200 });
   } catch (err: any) {
-    return NextResponse.json({ available: false, source: 'IEM RAOB', error: String(err?.message || err) });
+    return NextResponse.json({ available: false, source: 'IEM RAOB', error: String(err?.message || err) }, { status: 200 });
   }
 }

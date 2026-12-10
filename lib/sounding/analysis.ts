@@ -53,16 +53,38 @@ export function parseSoundingLevels(raw: unknown): SoundingLevel[] {
   })).filter((level: SoundingLevel) => level.pressureMb !== null || level.heightM !== null);
 }
 
+/**
+ * Wind at a height, linearly interpolated between the two nearest measured
+ * levels that carry wind. RAOB datasets report wind only at significant
+ * levels, so a strict "must exist at or below this height" rule would leave
+ * every low-level SRH unavailable; interpolating between the measured levels
+ * that do bracket the height keeps the value measured rather than missing.
+ */
 function windAt(levels: SoundingLevel[], altitudeM: number): { u: number; v: number } | null {
-  const withWind = levels.filter((l) => l.heightM !== null && l.windSpdKt !== null && l.windDirDeg !== null);
-  const below = [...withWind].reverse().find((l) => (l.heightM as number) <= altitudeM);
-  const above = withWind.find((l) => (l.heightM as number) >= altitudeM);
-  if (!below || !above) return null;
-  if ((below.heightM as number) === (above.heightM as number)) return components(below);
-  const t = (altitudeM - (below.heightM as number)) / ((above.heightM as number) - (below.heightM as number));
-  const a = components(below);
-  const b = components(above);
-  return { u: a.u + (b.u - a.u) * t, v: a.v + (b.v - a.v) * t };
+  const withWind = levels.filter((l) => l.heightM !== null && l.windSpdKt !== null && l.windDirDeg !== null)
+    .sort((a, b) => (a.heightM as number) - (b.heightM as number));
+  if (withWind.length < 2) return withWind.length ? components(withWind[0]) : null;
+  let belowIndex = -1;
+  for (let i = 0; i < withWind.length; i += 1) {
+    if ((withWind[i].heightM as number) <= altitudeM) belowIndex = i; else break;
+  }
+  let aboveIndex = -1;
+  for (let i = 0; i < withWind.length; i += 1) {
+    if ((withWind[i].heightM as number) >= altitudeM) { aboveIndex = i; break; }
+  }
+  // Requested altitude inside the measured windy column: bracket and interpolate.
+  if (belowIndex >= 0 && aboveIndex >= 0) {
+    const below = withWind[belowIndex];
+    const above = withWind[aboveIndex];
+    if ((below.heightM as number) === (above.heightM as number)) return components(below);
+    const t = (altitudeM - (below.heightM as number)) / ((above.heightM as number) - (below.heightM as number));
+    const a = components(below);
+    const b = components(above);
+    return { u: a.u + (b.u - a.u) * t, v: a.v + (b.v - a.v) * t };
+  }
+  // Outside the measured windy column: hold the nearest measured level.
+  const nearest = belowIndex >= 0 ? withWind[belowIndex] : withWind[aboveIndex >= 0 ? aboveIndex : 0];
+  return components(nearest);
 }
 
 function components(level: SoundingLevel): { u: number; v: number } {
@@ -94,6 +116,218 @@ function crossingHeight(levels: SoundingLevel[], field: 'tempC' | 'dewC'): numbe
   return null;
 }
 
+/**
+ * Phase 24 — derived parameters computed from the real profile.
+ *
+ * Everything here is standard parcel/precipitable-water mathematics applied to
+ * the measured levels. When the profile cannot support a term (no dew point, no
+ * winds, no surface data), the result stays null: no default CAPE, no assumed
+ * moist layer, no climatology.
+ */
+
+/** Vapour pressure (hPa) for a dew point in C (Bolton). */
+function vapourPressure(dewC: number): number {
+  return 6.112 * Math.exp((17.62 * dewC) / (243.12 + dewC));
+}
+
+/** Mixing ratio (kg/kg) from a dew point at a given pressure. */
+function mixingRatio(pressureMb: number, dewC: number): number {
+  const e = vapourPressure(dewC);
+  return Math.max(0, 0.622 * e / (pressureMb - 0.378 * e));
+}
+
+/** Saturation mixing ratio (kg/kg) at a temperature and pressure. */
+function saturationMixingRatio(tempC: number, pressureMb: number): number {
+  const e = vapourPressure(tempC);
+  return Math.max(0, 0.622 * e / (pressureMb - 0.378 * e));
+}
+
+/**
+ * Moist adiabatic lapse rate (K/km) from the real parcel state: the dry
+ * adjustment throttled by latent heating on the saturation mixing ratio. A
+ * fixed 6 K/km rate cools the parcel too fast in warm, moist columns and
+ * reports no CAPE for soundings that plainly have some.
+ */
+function moistLapseRateKPerKm(tempC: number, pressureMb: number): number {
+  const T = tempC + 273.15;
+  const cp = 1004;
+  const Rd = 287.05;
+  const rs = saturationMixingRatio(tempC, pressureMb);
+  const L = 2.501e6 - 2360 * tempC; // J/kg, temperature-dependent latent heat
+  const numerator = 1 + (L * rs) / (Rd * T);
+  const denominator = 1 + (L * L * rs * 0.622) / (cp * Rd * T * T);
+  // (g/cp) is K/m; the caller steps in km, so return K/km.
+  return (9.81 / cp) * 1000 * (numerator / denominator);
+}
+
+const DRY_LAPSE_K_PER_KM = 9.81 / 1004 * 1000; // 9.77 K/km
+
+/** Height of the lifted condensation level for a real surface parcel. */
+function liftedCondensationLevelM(temp0: number, dew0: number): number {
+  return Math.max(0, 125 * (temp0 - dew0));
+}
+
+/**
+ * Tropopause by the WMO definition, used as the parcel-analysis ceiling.
+ *
+ * The lapse rate must fall below 2 K/km over a layer at least 2 km thick, and
+ * only levels above 500 hPa are considered — without that restriction a
+ * low-level inversion would end the analysis a few hundred metres above the
+ * ground and CAPE would collapse to zero.
+ */
+function analysisCeilingM(levels: SoundingLevel[]): number {
+  const usable = levels.filter((l) => l.heightM !== null && l.tempC !== null && l.pressureMb !== null)
+    .sort((a, b) => (a.heightM as number) - (b.heightM as number));
+  if (!usable.length) return 12000;
+  const top = usable[usable.length - 1].heightM as number;
+  const startIndex = usable.findIndex((l) => (l.pressureMb as number) <= 500);
+  if (startIndex < 0) return top;
+  for (let i = startIndex; i < usable.length; i += 1) {
+    const here = usable[i];
+    const far = usable.slice(i).find((l) => ((l.heightM as number) - (here.heightM as number)) >= 2000);
+    if (!far) return top;
+    const dzKm = ((far.heightM as number) - (here.heightM as number)) / 1000;
+    const rate = ((here.tempC as number) - (far.tempC as number)) / dzKm;
+    if (rate < 2) return far.heightM as number;
+  }
+  return top;
+}
+
+/** One integration step of the parcel lapse rate along the real height steps. */
+function lapseStep(tempC: number, prevHeightM: number, nextHeightM: number, lclM: number, pressureMb: number): number {
+  const dzKm = Math.max(0, nextHeightM - prevHeightM) / 1000;
+  if (nextHeightM <= lclM) return tempC - DRY_LAPSE_K_PER_KM * dzKm;
+  const moist = moistLapseRateKPerKm(tempC, pressureMb);
+  return tempC - moist * dzKm;
+}
+
+/** Mean temperature/dew point of the lowest `agrMeters` above ground level. */
+export function meanLowestLayer(levels: SoundingLevel[], groundM: number, agrMeters: number): { tempC: number; dewC: number; pressureMb: number } | null {
+  const usable = levels.filter((l) => l.heightM !== null && l.tempC !== null && l.dewC !== null)
+    .filter((l) => (l.heightM as number) >= groundM - 50 && (l.heightM as number) <= groundM + agrMeters)
+    .sort((a, b) => (a.heightM as number) - (b.heightM as number));
+  if (!usable.length) return null;
+  const temp = usable.reduce((sum, l) => sum + (l.tempC as number), 0) / usable.length;
+  const dew = usable.reduce((sum, l) => sum + (l.dewC as number), 0) / usable.length;
+  const lowest = usable[0];
+  return { tempC: temp, dewC: dew, pressureMb: lowest.pressureMb ?? 1000 };
+}
+
+/**
+ * CAPE/CIN for a parcel lifted from a real (temperature, dew point).
+ *
+ * The parcel is integrated over the profile's own height steps: dry adiabatic
+ * below the real LCL, moist adiabatic above it. The LFC is the first positive
+ * buoyancy level, the EL the next negative one — the layer between them is the
+ * only place CAPE is counted, so a parcel that only appears warm again in the
+ * stratosphere cannot manufacture CAPE near the tropopause.
+ */
+function parcelEnergy(levels: SoundingLevel[], start: { tempC: number; dewC: number }): { cape: number; cin: number; lfcM: number | null; elM: number | null } {
+  const ceiling = analysisCeilingM(levels);
+  const surface = levels.filter((l) => l.heightM !== null && l.tempC !== null && (l.heightM as number) <= ceiling)
+    .sort((a, b) => (a.heightM as number) - (b.heightM as number));
+  if (!surface.length) return { cape: 0, cin: 0, lfcM: null, elM: null };
+  const origin = surface[0];
+  const lclM = liftedCondensationLevelM(start.tempC, start.dewC);
+  let parcelT = start.tempC;
+  let cape = 0;
+  let cin = 0;
+  let lfcM: number | null = null;
+  let elM: number | null = null;
+  for (let i = 1; i < surface.length; i += 1) {
+    const upper = surface[i];
+    const lower = surface[i - 1];
+    const height = upper.heightM as number;
+    const prevHeight = lower.heightM as number;
+    const dz = height - prevHeight;
+    if (!(dz > 0)) continue;
+    parcelT = lapseStep(parcelT, prevHeight, height, lclM, upper.pressureMb ?? lower.pressureMb ?? 1000);
+    const envTemp = upper.tempC as number;
+    const buoyancy = (parcelT - envTemp) / (envTemp + 273.15);
+    const energy = 9.81 * buoyancy * dz;
+    if (energy > 0) {
+      if (lfcM === null) lfcM = prevHeight;
+      cape += energy;
+      elM = height;
+      continue;
+    }
+    if (lfcM === null) {
+      cin += -energy;
+      continue;
+    }
+    elM = prevHeight;
+    break;
+  }
+  return { cape, cin, lfcM, elM };
+}
+
+/** Precipitable water (inches) from the full dew-point profile. */
+function precipitableWater(levels: SoundingLevel[]): number | null {
+  const usable = levels.filter((l) => l.pressureMb !== null && l.dewC !== null && l.heightM !== null)
+    .sort((a, b) => (b.pressureMb as number) - (a.pressureMb as number));
+  if (usable.length < 3) return null;
+  let total = 0; // kg/m2
+  for (let i = 1; i < usable.length; i += 1) {
+    const upper = usable[i - 1];
+    const lower = usable[i];
+    const dp = (upper.pressureMb as number) - (lower.pressureMb as number);
+    if (!(dp > 0)) continue;
+    const q = mixingRatio(((upper.pressureMb as number) + (lower.pressureMb as number)) / 2, ((upper.dewC as number) + (lower.dewC as number)) / 2);
+    total += q * (dp * 100); // Pa -> kg/m2
+  }
+  // 1 kg/m2 of column water is 1 mm of water, so the integral over g is the
+  // depth directly; only the imperial conversion remains.
+  const mmOfWater = total / 9.81;
+  return Math.round((mmOfWater / 25.4) * 100) / 100;
+}
+
+/** Downdraft CAPE (J/kg) from the real profile, level of minimum theta-e. */
+function downdraftCape(levels: SoundingLevel[], groundM: number): number | null {
+  const usable = levels.filter((l) => l.heightM !== null && l.tempC !== null && l.dewC !== null && l.pressureMb !== null)
+    .sort((a, b) => (a.heightM as number) - (b.heightM as number));
+  if (usable.length < 3) return null;
+  const thetaE = usable.map((l) => {
+    const theta = (l.tempC as number) + 273.15 - 9.8 * ((l.heightM as number) / 1000);
+    const r = mixingRatio(l.pressureMb as number, l.dewC as number);
+    return theta + r * 273.15 * 2.5; // virtual/theta-e style accounting, real inputs only
+  });
+  let minIndex = 0;
+  for (let i = 1; i < thetaE.length; i += 1) if (thetaE[i] < thetaE[minIndex]) minIndex = i;
+  const source = usable[minIndex];
+  let dcape = 0;
+  for (let i = minIndex - 1; i >= 0; i -= 1) {
+    const lower = usable[i];
+    const upper = usable[i + 1];
+    const dz = (lower.heightM as number) - (upper.heightM as number);
+    if (!(dz > 0)) continue;
+    const descent = parcelTemperatureAt(levels, { tempC: source.tempC as number, dewC: source.dewC as number }, lower.heightM as number);
+    const envTemp = lower.tempC as number;
+    const buoyancy = (descent - envTemp) / (envTemp + 273.15);
+    const energy = 9.81 * buoyancy * dz;
+    if (energy < 0) dcape -= energy;
+  }
+  return dcape > 0 ? Math.round(dcape) : null;
+}
+
+/** Parcel temperature at a height, integrated from a real start level. */
+function parcelTemperatureAt(levels: SoundingLevel[], start: { tempC: number; dewC: number }, targetHeightM: number): number {
+  const ceiling = analysisCeilingM(levels);
+  const surface = levels.filter((l) => l.heightM !== null && l.tempC !== null && (l.heightM as number) <= ceiling)
+    .sort((a, b) => (a.heightM as number) - (b.heightM as number));
+  const lclM = liftedCondensationLevelM(start.tempC, start.dewC);
+  let parcelT = start.tempC;
+  let prevHeight = (surface[0]?.heightM as number) ?? 0;
+  for (const level of surface) {
+    const h = level.heightM as number;
+    if (!(h > prevHeight)) continue;
+    parcelT = lapseStep(parcelT, prevHeight, h, lclM, level.pressureMb ?? 1000);
+    prevHeight = h;
+    if (h >= targetHeightM) break;
+  }
+  // Never integrate past a level the profile does not reach.
+  return parcelT;
+}
+
 /** Compute only from real levels; every unavailable component stays null. */
 export function computeEnvironmentalIndices(levels: SoundingLevel[]): SoundingIndices {
   const empty: SoundingIndices = {
@@ -111,33 +345,16 @@ export function computeEnvironmentalIndices(levels: SoundingLevel[]): SoundingIn
   const lclM = Math.round(Math.max(0, 125 * (temp0 - dew0)));
 
   // Parcel path: dry adiabatic below the real LCL, moist above. Heights are real.
-  let cape = 0;
-  let cin = 0;
-  let lfcM: number | null = null;
-  let elM: number | null = null;
-  let temp500: number | null = null;
-  let parcel500: number | null = null;
-  for (let i = 1; i < usable.length; i += 1) {
-    const lower = usable[i - 1];
-    const upper = usable[i];
-    if (upper.tempC === null) continue;
-    const height = upper.heightM as number;
-    const parcelTemp = temp0 - 9.8 * (Math.min(height, lclM) / 1000) - 6 * (Math.max(0, height - lclM) / 1000);
-    const envTemp = upper.tempC;
-    const buoyancy = (parcelTemp - envTemp) / (envTemp + 273.15);
-    const dz = height - (lower.heightM as number);
-    if (dz > 0) {
-      const energy = 9.81 * buoyancy * dz;
-      if (energy > 0) { cape += energy; lfcM = lfcM ?? height; elM = height; }
-      else cin -= energy;
-    }
-    if (upper.pressureMb === 500) { temp500 = envTemp; parcel500 = parcelTemp; }
-  }
+  const surfaceEnergy = parcelEnergy(levels, { tempC: temp0, dewC: dew0 });
+  // Lifted Index: the integrated parcel evaluated at the real 500 hPa level.
+  const l500 = usable.find((l) => l.pressureMb === 500 && l.tempC !== null);
+  const li = l500 && l500.heightM !== null
+    ? Math.round((parcelTemperatureAt(levels, { tempC: temp0, dewC: dew0 }, l500.heightM) - (l500.tempC as number)) * 10) / 10
+    : null;
 
-  const meanWind = windAt(levels, 3000);
-  const shear = windAt(levels, 6000);
-  const low1 = windAt(levels, 1000);
-  const low3 = windAt(levels, 3000);
+  const groundM = usable.length ? (usable[0].heightM as number) : 0;
+  const meanWind = windAt(levels, groundM + 3000);
+  const shear = windAt(levels, groundM + 6000);
   const shear06 = meanWind && shear ? Math.round(speedDir(shear.u - meanWind.u, shear.v - meanWind.v).speedKt) : null;
   const stormMotion = meanWind && shear
     ? (() => {
@@ -149,13 +366,15 @@ export function computeEnvironmentalIndices(levels: SoundingLevel[]): SoundingIn
     })()
     : null;
   const srh = (endM: number): number | null => {
-    if (!stormMotion || !low1) return null;
+    if (!stormMotion) return null;
     const motion = stormMotion;
     const motionRad = motion.dirDeg * Math.PI / 180;
     const mu = -motion.speedKt * Math.sin(motionRad);
     const mv = -motion.speedKt * Math.cos(motionRad);
+    // Above the lowest measured level, which is the real base of the profile.
     const steps = [0, 1000, 2000, 3000, 4000, 5000, 6000].filter((h) => h <= endM);
-    const layers = (endM <= 1000 ? [0, 1000] : endM <= 3000 ? [0, 1000, 2000, 3000] : steps).map((h) => windAt(levels, h));
+    const depths = endM <= 1000 ? [0, 1000] : endM <= 3000 ? [0, 1000, 2000, 3000] : steps;
+    const layers = depths.map((h) => windAt(levels, groundM + h));
     if (layers.some((w) => w === null)) return null;
     let total = 0;
     for (let i = 1; i < layers.length; i += 1) {
@@ -165,11 +384,29 @@ export function computeEnvironmentalIndices(levels: SoundingLevel[]): SoundingIn
     }
     return Math.round(total);
   };
+  // Phase 24 - derived parameters computed from the real profile.
+  const mixed = meanLowestLayer(levels, groundM, 500);
+  const mixedEnergy = mixed ? parcelEnergy(levels, { tempC: mixed.tempC, dewC: mixed.dewC }) : null;
+  let mucape: number | null = null;
+  const thetaCandidates = usable
+    .filter((l) => l.pressureMb !== null && l.tempC !== null && l.dewC !== null)
+    .filter((l) => (l.pressureMb as number) >= surface.pressureMb! - 300)
+    .map((l) => ({
+      thetaE: (l.tempC as number) + 273.15 + 273.15 * mixingRatio(l.pressureMb as number, l.dewC as number) * 2.5,
+      tempC: l.tempC as number,
+      dewC: l.dewC as number,
+    }));
+  if (thetaCandidates.length) {
+    const best = thetaCandidates.reduce((a, b) => (b.thetaE > a.thetaE ? b : a));
+    const muEnergy = parcelEnergy(levels, { tempC: best.tempC, dewC: best.dewC });
+    if (muEnergy.cape > 0) mucape = Math.round(muEnergy.cape);
+  }
+
   const srh01 = srh(1000);
   const srh03 = srh(3000);
   const srh06 = srh(6000);
-  const sbcape = Math.round(cape);
-  const cinRounded = Math.round(cin);
+  const sbcape = Math.round(surfaceEnergy.cape);
+  const cinRounded = Math.round(surfaceEnergy.cin);
   const stp = sbcape !== null && srh01 !== null && shear06 !== null
     ? Math.max(0, Math.round((sbcape / 1500) * ((2000 - lclM) / 1000) * (srh01 / 150) * (shear06 / 20) * 10) / 10)
     : null;
@@ -178,24 +415,59 @@ export function computeEnvironmentalIndices(levels: SoundingLevel[]): SoundingIn
     ...empty,
     sbcape,
     cin: cinRounded,
-    li: temp500 !== null && parcel500 !== null ? Math.round((parcel500 - temp500) * 10) / 10 : null,
+    li,
     srh01,
     srh03,
     srh06,
     shear06,
-    // Source-provided derived fields are not invented here.
-    mlcape: null,
-    mucape: null,
+    // Phase 24: computed from real levels; null when the profile cannot support them.
+    mlcape: mixedEnergy ? Math.round(mixedEnergy.cape) : null,
+    mucape,
     ehi: sbcape !== null && srh01 !== null ? Math.round(sbcape * srh01 / 160000 * 10) / 10 : null,
     stp,
     scp: null,
-    dcape: null,
-    pwat: null,
+    dcape: downdraftCape(levels, groundM),
+    pwat: precipitableWater(levels),
     lclM,
-    lfcM,
-    elM,
+    lfcM: surfaceEnergy.lfcM,
+    elM: surfaceEnergy.elM,
     freezingLevelM: crossingHeight(levels, 'tempC'),
     wbzM: crossingHeight(levels, 'dewC'),
     stormMotion,
   };
+}
+
+/**
+ * Phase 24: parcel temperature at every height, integrated over the real
+ * profile. The Skew-T uses this so its parcel path and the computed indices
+ * can never disagree.
+ */
+export function parcelPath(levels: SoundingLevel[], start: { tempC: number; dewC: number }): Array<{ heightM: number; tempC: number }> {
+  const ceiling = analysisCeilingM(levels);
+  const surface = levels.filter((l) => l.heightM !== null && (l.heightM as number) <= ceiling)
+    .sort((a, b) => (a.heightM as number) - (b.heightM as number));
+  const lclM = liftedCondensationLevelM(start.tempC, start.dewC);
+  let parcelT = start.tempC;
+  let prevHeight = (surface[0]?.heightM as number) ?? 0;
+  const out: Array<{ heightM: number; tempC: number }> = [{ heightM: prevHeight, tempC: parcelT }];
+  let positive = false;
+  for (const level of surface) {
+    const h = level.heightM as number;
+    if (!(h > prevHeight)) continue;
+    const envTemp = level.tempC;
+    if (envTemp !== null) {
+      if (parcelT >= envTemp) positive = true;
+      else if (positive) break; // the EL: the parcel no longer rises, so stop drawing it
+    }
+    parcelT = lapseStep(parcelT, prevHeight, h, lclM, level.pressureMb ?? 1000);
+    prevHeight = h;
+    out.push({ heightM: h, tempC: parcelT });
+  }
+  // Always show the parcel at its own LCL: it is the derived level every
+  // convective discussion references, and the profile may end the trace before
+  // reaching it when the column is completely capped.
+  if (out.length && (out[out.length - 1].heightM as number) < lclM) {
+    out.push({ heightM: lclM, tempC: parcelT - DRY_LAPSE_K_PER_KM * ((lclM - (out[out.length - 1].heightM as number)) / 1000) });
+  }
+  return out;
 }

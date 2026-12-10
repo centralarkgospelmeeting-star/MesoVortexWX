@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   computeEnvironmentalIndices,
   DATA_UNAVAILABLE,
+  meanLowestLayer,
+  parcelPath,
   parseSoundingLevels,
   type SoundingIndices,
   type SoundingLevel,
@@ -50,6 +52,23 @@ function valueText(value: number | null, key: keyof SoundingIndices): string {
   return `${value}${units}`;
 }
 
+/** Parcel temperature at a map height, interpolated from the integrated path. */
+function parcelAtHeight(path: Array<{ heightM: number; tempC: number }>, heightM: number): number | null {
+  if (!path.length) return null;
+  if (heightM <= path[0].heightM) return path[0].tempC;
+  for (let i = 1; i < path.length; i += 1) {
+    const a = path[i - 1];
+    const b = path[i];
+    if (heightM <= b.heightM) {
+      const span = b.heightM - a.heightM;
+      if (span <= 0) return b.tempC;
+      const t = (heightM - a.heightM) / span;
+      return a.tempC + (b.tempC - a.tempC) * t;
+    }
+  }
+  return path[path.length - 1].tempC;
+}
+
 /** Atmospheric Analysis: real sounding levels only, no default parameters. */
 export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType = 'observed' }: Props) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -69,16 +88,19 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
     setLoading(true);
     (async () => {
       try {
+        // Phase 24: observed comes from IEM RAOB (no key); the forecast profile
+        // comes from the public model profile route. The WeatherPower route
+        // required a server key and could never answer here.
         const url = kind === 'observed'
           ? `/api/sounding/nearest?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`
-          : `/api/sounding?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}&hours=6`;
+          : `/api/sounding/forecast?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`;
         const res = await fetch(url, { cache: 'no-store' });
         const data = await res.json();
         if (cancelled) return;
-        const available = kind === 'observed' ? data?.available !== false : res.ok && Array.isArray(data?.levels);
+        const available = data?.available !== false && Array.isArray(data?.levels);
         setLoaded({
           station: data?.station || data?.site || DATA_UNAVAILABLE,
-          source: data?.source || (kind === 'observed' ? 'IEM RAOB observed sounding' : 'Verified forecast sounding'),
+          source: data?.source || (kind === 'observed' ? 'IEM RAOB observed sounding' : 'Model forecast profile'),
           observedAt: data?.observedAt || data?.validAt || data?.time || null,
           validAt: data?.validAt || data?.valid_time || data?.observedAt || data?.time || null,
           location: data?.location || `${lat.toFixed(3)}, ${lon.toFixed(3)}`,
@@ -87,7 +109,7 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
           error: available ? null : data?.error || DATA_UNAVAILABLE,
         });
       } catch (error) {
-        if (!cancelled) setLoaded({ station: DATA_UNAVAILABLE, source: kind === 'observed' ? 'IEM RAOB' : 'DATA UNAVAILABLE', observedAt: null, validAt: null, location: `${lat.toFixed(3)}, ${lon.toFixed(3)}`, kind, levels: [], error: String(error) });
+        if (!cancelled) setLoaded({ station: DATA_UNAVAILABLE, source: kind === 'observed' ? 'IEM RAOB' : 'Model forecast profile', observedAt: null, validAt: null, location: `${lat.toFixed(3)}, ${lon.toFixed(3)}`, kind, levels: [], error: error instanceof Error ? error.message : String(error) });
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -148,20 +170,31 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
     };
     trace('tempC', '#f87171');
     trace('dewC', '#34d399');
-    // Parcel path: dry adiabatic below real LCL, moist above. Real levels only.
+    // Parcel path: integrated by the same routine that computes the indices, so
+    // the drawn path and the numbers can never disagree.
     const surface = usable.find((l) => l.tempC !== null && l.dewC !== null);
     if (surface) {
       const temp0 = surface.tempC as number; const dew0 = surface.dewC as number;
-      const lclM = Math.max(0, 125 * (temp0 - dew0));
-      ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]); ctx.beginPath();
-      let started = false;
-      for (const l of usable) {
-        const h = l.heightM ?? 0;
-        const parcel = temp0 - 9.8 * (Math.min(h, lclM) / 1000) - 6 * (Math.max(0, h - lclM) / 1000);
-        const px = x(parcel); const py = y(l.pressureMb as number);
-        if (!started) { ctx.moveTo(px, py); started = true; } else { ctx.lineTo(px, py); }
+      const drawPath = (points: Array<{ heightM: number; tempC: number }>, color: string, dashed: boolean, width: number) => {
+        ctx.strokeStyle = color; ctx.lineWidth = width;
+        if (dashed) ctx.setLineDash([5, 4]); else ctx.setLineDash([]);
+        ctx.beginPath();
+        let started = false;
+        for (const l of usable) {
+          const value = parcelAtHeight(points, l.heightM ?? 0);
+          if (value === null) continue;
+          const px = x(value); const py = y(l.pressureMb as number);
+          if (!started) { ctx.moveTo(px, py); started = true; } else { ctx.lineTo(px, py); }
+        }
+        ctx.stroke(); ctx.setLineDash([]);
+      };
+      drawPath(parcelPath(levels, { tempC: temp0, dewC: dew0 }), '#fbbf24', true, 1.5);
+      ctx.fillStyle = '#fbbf24'; ctx.fillText('parcel (surface)', x(20), 12);
+      const mlLayer = meanLowestLayer(levels, 0, 500);
+      if (mlLayer) {
+        drawPath(parcelPath(levels, { tempC: mlLayer.tempC, dewC: mlLayer.dewC }), '#fbbf24', true, 1);
+        ctx.fillStyle = '#fbbf24'; ctx.fillText('parcel (mixed layer)', x(20), 26);
       }
-      ctx.stroke(); ctx.setLineDash([]);
     }
     // Wind barbs on Skew-T (real winds; missing skipped).
     ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1;
@@ -174,7 +207,7 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
       for (let i = 0; i < barbCount; i++) { const t = 1 - i * 0.15; ctx.beginPath(); ctx.moveTo(bx + Math.sin(rad) * 8 * t, py - Math.cos(rad) * 8 * t); ctx.lineTo(bx + Math.sin(rad) * 8 * t + Math.cos(rad) * 4, py - Math.cos(rad) * 8 * t + Math.sin(rad) * 4); ctx.stroke(); }
     }
     ctx.fillStyle = '#94a3b8'; ctx.font = '10px monospace';
-    ctx.fillText('T', x(-10), 12); ctx.fillText('Td', x(-35), 12); ctx.fillText('parcel', x(20), 12);
+    ctx.fillText('T', x(-10), 12); ctx.fillText('Td', x(-35), 12);
   }, [levels, open, collapsed, size]);
 
   useEffect(() => {
@@ -221,8 +254,39 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
       if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     });
     ctx.stroke();
+    // Phase 24: shear layers as labelled points on the real wind path, so the
+    // operator reads the hodograph against the layer heights they diagnose.
+    for (const km of [1, 3, 6]) {
+      const near = winds.reduce((best, l) => Math.abs((l.heightM as number) - km * 1000) < Math.abs((best.heightM as number) - km * 1000) ? l : best, winds[0]);
+      const rad = (near.windDirDeg as number) * Math.PI / 180;
+      const u = -(near.windSpdKt as number) * Math.sin(rad);
+      const v = -(near.windSpdKt as number) * Math.cos(rad);
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath(); ctx.arc(cx + u * scale, cy - v * scale, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.font = '10px monospace';
+      ctx.fillText(`${km} km`, cx + u * scale + 6, cy - v * scale - 4);
+    }
+    // Phase 24: storm-relative vectors from the real storm motion (Bunkers
+    // right-mover approximation on the measured winds), drawn as a second trace.
+    if (indices.stormMotion) {
+      const motion = indices.stormMotion;
+      const mrad = motion.dirDeg * Math.PI / 180;
+      const mu = -motion.speedKt * Math.sin(mrad);
+      const mv = -motion.speedKt * Math.cos(mrad);
+      ctx.strokeStyle = '#f472b6'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]); ctx.beginPath();
+      winds.forEach((l, i) => {
+        const rad = (l.windDirDeg as number) * Math.PI / 180;
+        const u = -(l.windSpdKt as number) * Math.sin(rad) - mu;
+        const v = -(l.windSpdKt as number) * Math.cos(rad) - mv;
+        const px = cx + u * scale;
+        const py = cy - v * scale;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#f472b6'; ctx.font = '10px monospace'; ctx.fillText('storm-relative', 8, 26);
+    }
     ctx.fillStyle = '#94a3b8'; ctx.font = '10px monospace'; ctx.fillText('0–6 km wind path', 8, 14);
-  }, [levels, open, collapsed, size]);
+  }, [levels, open, collapsed, size, indices.stormMotion]);
 
   const exportPng = () => {
     const canvas = document.createElement('canvas');
@@ -300,7 +364,14 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
                 </div>
               ))}
             </div>
-            <div className="mt-2 text-[10px] text-slate-500">Parcel path uses real levels; source-provided MLCAPE/MUCAPE/DCAPE/PWAT are not synthesized here.</div>
+            <div className="mt-2 text-[10px] text-slate-500">
+          Parcel path uses real levels only. MLCAPE is a mixed-layer (lowest 500 m) parcel, DCAPE and PWAT are computed from the real dew-point profile; anything the profile cannot support stays DATA UNAVAILABLE rather than being defaulted.
+        </div>
+        {loaded?.kind === 'forecast' && (
+          <div className="mt-1 text-[10px] text-amber-300">
+            Model profile density: {levels.length} pressure levels. Low-level indices (SRH layers, storm motion) are interpolated between sparse model levels; the observed balloon profile is the more reliable source for them.
+          </div>
+        )}
           </div>
           <div
             data-analysis-resize="true"
