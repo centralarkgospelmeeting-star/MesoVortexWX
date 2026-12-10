@@ -9,6 +9,30 @@
 
 const IEM_RADAR_LIST_URL = 'https://mesonet.agron.iastate.edu/json/radar.py';
 
+/**
+ * Phase 21B: the scan index was re-fetched on every frames request with no
+ * caching. Measured on the production build, fresh server process:
+ *   frames?site=KGRK&product=ref   #1  11.34 s   #2  0.27 s   #3  0.25 s
+ * so the cost is upstream latency, not parsing. A 90 s TTL keeps the reply
+ * honest (a scan list is minutes old anyway) while removing the wait from the
+ * operator's path. Failures are not cached.
+ */
+const IEM_SCAN_TTL_MS = 90_000;
+const IEM_LATEST_CACHE = new Map<string, { at: number; promise: Promise<IemLatestScan | null> }>();
+const IEM_LIST_CACHE = new Map<string, { at: number; promise: Promise<IemLatestScan[] | null> }>();
+
+function cachedLatestIemScan(options: { radar: string; product: string; now?: Date }) {
+  const key = `${options.radar}|${options.product}`;
+  const hit = IEM_LATEST_CACHE.get(key);
+  if (hit && Date.now() - hit.at < IEM_SCAN_TTL_MS) return hit.promise;
+  if (hit) IEM_LATEST_CACHE.delete(key);
+  const promise = fetchLatestIemScan(options);
+  IEM_LATEST_CACHE.set(key, { at: Date.now(), promise });
+  // A null result (IEM unreachable / 404) must be retried, not remembered.
+  void promise.then((value) => { if (value === null) IEM_LATEST_CACHE.delete(key); }).catch(() => { IEM_LATEST_CACHE.delete(key); });
+  return promise;
+}
+
 export type IemLatestScan = {
   /** ISO-8601 UTC timestamp exactly as published by IEM. */
   scanTime: string;
@@ -39,6 +63,16 @@ export async function fetchIemScanList(options: {
   now?: Date;
   windowMinutes?: number;
 }): Promise<IemLatestScan[]> {
+  if (!options.now) {
+    const key = `${options.radar}|${options.product}`;
+    const hit = IEM_LIST_CACHE.get(key);
+    if (hit && Date.now() - hit.at < IEM_SCAN_TTL_MS) return hit.promise.then((value) => value ?? []);
+    if (hit) IEM_LIST_CACHE.delete(key);
+    const promise = fetchIemScanList(options).then((value) => (value.length ? value : null));
+    IEM_LIST_CACHE.set(key, { at: Date.now(), promise });
+    void promise.then((value) => { if (value === null) IEM_LIST_CACHE.delete(key); }).catch(() => { IEM_LIST_CACHE.delete(key); });
+    return promise.then((value) => value ?? []);
+  }
   const now = options.now || new Date();
   const windowMinutes = options.windowMinutes ?? 75;
   const start = isoMinute(new Date(now.getTime() - windowMinutes * 60_000));
@@ -84,6 +118,7 @@ export async function fetchLatestIemScan(options: {
   now?: Date;
   windowMinutes?: number;
 }): Promise<IemLatestScan | null> {
+  if (!options.now) return cachedLatestIemScan(options);
   const now = options.now || new Date();
   const windowMinutes = options.windowMinutes ?? 75;
   const start = isoMinute(new Date(now.getTime() - windowMinutes * 60_000));

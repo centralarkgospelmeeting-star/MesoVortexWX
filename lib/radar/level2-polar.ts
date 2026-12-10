@@ -30,9 +30,47 @@ export interface PolarTileFrame {
 }
 
 type CacheItem = { at: number; promise: Promise<PolarTileFrame> };
-const VOLUME_CACHE = new Map<string, CacheItem>();
-const VOLUME_TTL_MS = 45_000;
+
+/**
+ * Phase 21B cache audit.
+ *
+ * Measured before:
+ *   - `VOLUME_TTL_MS` was 45 s, so any tile requested after 45 s of quiet
+ *     re-paid the full download + decode: 5.98 s cold, 1.49 s warm, 5.85 s
+ *     after the TTL expired (KSHV, production build).
+ *   - The map was unbounded, so a long session grew one decoded volume per
+ *     site forever.
+ *   - The cache was module-local: Next evaluates this module once per server
+ *     chunk, which can hand two routes two different caches.
+ *   - The S3 key listing (up to 1000 keys over two days) was re-fetched on
+ *     every cold load even though a site's key list changes only when a new
+ *     scan is published.
+ *
+ * Now: one process-wide map, 5 minute TTL, bounded to the sites an operator
+ * actually uses, and the S3 listing cached separately for 2 minutes.
+ */
+const VOLUME_TTL_MS = 300_000;
+const VOLUME_CACHE_MAX = 4;
+const INDEX_TTL_MS = 120_000;
 const LEVEL2 = 'https://unidata-nexrad-level2.s3.amazonaws.com';
+
+/**
+ * One cache per server process, shared by every module instance of this file.
+ * Next may evaluate a lib module once per route chunk, which would otherwise
+ * give the frames route and the tile route separate caches (and two downloads).
+ */
+function volumeCache(): Map<string, CacheItem> {
+  const global = globalThis as Record<string, unknown>;
+  let store = global.__mesovortex_level2_volume_cache as Map<string, CacheItem> | undefined;
+  if (!store) {
+    store = new Map<string, CacheItem>();
+    global.__mesovortex_level2_volume_cache = store;
+  }
+  return store;
+}
+
+/** S3 key listing per site. A new key appears only when a new scan is published. */
+const INDEX_CACHE = new Map<string, { at: number; promise: Promise<{ key: string; time: Date }> }>();
 
 function siteFor(id: string): RadarSite | undefined {
   const key = id.toUpperCase();
@@ -44,30 +82,51 @@ function s3Keys(xml: string): string[] {
 }
 
 async function latestObject(site: RadarSite): Promise<{ key: string; time: Date }> {
-  const now = new Date();
-  for (const dayOffset of [0, 1]) {
-    const date = new Date(now.getTime() - dayOffset * 86_400_000);
-    const y = date.getUTCFullYear();
-    const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-    const d = String(date.getUTCDate()).padStart(2, '0');
-    const prefix = `${y}/${m}/${d}/${site.id}/`;
-    const url = `${LEVEL2}/?list-type=2&max-keys=1000&prefix=${encodeURIComponent(prefix)}`;
-    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(12_000) });
-    if (!res.ok) throw new Error(`Level II index returned ${res.status}`);
-    const keys = s3Keys(await res.text()).filter((key) => /_V0[0-9]$/.test(key));
-    for (const key of keys.reverse()) {
-      const match = key.match(/(\d{8})_(\d{6})_V\d+$/);
-      if (!match) continue;
-      const time = new Date(`${match[1].slice(0, 4)}-${match[1].slice(4, 6)}-${match[1].slice(6, 8)}T${match[2].slice(0, 2)}:${match[2].slice(2, 4)}:${match[2].slice(4, 6)}Z`);
-      if (now.getTime() - time.getTime() <= 20 * 60_000) return { key, time };
+  const cached = INDEX_CACHE.get(site.id);
+  if (cached && Date.now() - cached.at < INDEX_TTL_MS) return cached.promise;
+  if (cached) INDEX_CACHE.delete(site.id);
+
+  const promise = (async () => {
+    const now = new Date();
+    for (const dayOffset of [0, 1]) {
+      const date = new Date(now.getTime() - dayOffset * 86_400_000);
+      const y = date.getUTCFullYear();
+      const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(date.getUTCDate()).padStart(2, '0');
+      const prefix = `${y}/${m}/${d}/${site.id}/`;
+      const url = `${LEVEL2}/?list-type=2&max-keys=1000&prefix=${encodeURIComponent(prefix)}`;
+      const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(12_000) });
+      if (!res.ok) throw new Error(`Level II index returned ${res.status}`);
+      const keys = s3Keys(await res.text()).filter((key) => /_V0[0-9]$/.test(key));
+      for (const key of keys.reverse()) {
+        const match = key.match(/(\d{8})_(\d{6})_V\d+$/);
+        if (!match) continue;
+        const time = new Date(`${match[1].slice(0, 4)}-${match[1].slice(4, 6)}-${match[1].slice(6, 8)}T${match[2].slice(0, 2)}:${match[2].slice(2, 4)}:${match[2].slice(4, 6)}Z`);
+        if (now.getTime() - time.getTime() <= 20 * 60_000) return { key, time };
+      }
     }
+    throw new Error(`No Level II volume scan for ${site.id} has arrived in the last 20 minutes`);
+  })();
+
+  INDEX_CACHE.set(site.id, { at: Date.now(), promise });
+  try {
+    return await promise;
+  } catch (error) {
+    INDEX_CACHE.delete(site.id);
+    throw error;
   }
-  throw new Error(`No Level II volume scan for ${site.id} has arrived in the last 20 minutes`);
 }
 
 async function loadVolume(site: RadarSite): Promise<PolarTileFrame> {
-  const cached = VOLUME_CACHE.get(site.id);
-  if (cached && Date.now() - cached.at < VOLUME_TTL_MS) return cached.promise;
+  const cache = volumeCache();
+  const cached = cache.get(site.id);
+  if (cached && Date.now() - cached.at < VOLUME_TTL_MS) {
+    // Touch the entry so the eviction order is "least recently used".
+    cache.delete(site.id);
+    cache.set(site.id, cached);
+    return cached.promise;
+  }
+  if (cached) cache.delete(site.id);
 
   const promise = (async () => {
     const { key, time } = await latestObject(site);
@@ -90,13 +149,98 @@ async function loadVolume(site: RadarSite): Promise<PolarTileFrame> {
     return { volume, time: time.toISOString(), site };
   })();
 
-  VOLUME_CACHE.set(site.id, { at: Date.now(), promise });
+  cache.set(site.id, { at: Date.now(), promise });
+  // Bound the cache to the sites an operator actually uses. A decoded volume is
+  // large enough that an unbounded map is a memory leak, not a cache.
+  while (cache.size > VOLUME_CACHE_MAX) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined || oldest === site.id) break;
+    cache.delete(oldest);
+  }
   try {
     return await promise;
   } catch (error) {
-    VOLUME_CACHE.delete(site.id);
+    cache.delete(site.id);
     throw error;
   }
+}
+
+/**
+ * Phase 21B — derived tile index.
+ *
+ * `level2RgbaTile` is called once per map tile (~48 for a full viewport) and
+ * used to re-derive the same structures every time: the best-elevation sweep,
+ * its azimuth-sorted radials, a per-radial typed value array, the KDP gradient
+ * (O(gates) per radial per tile) and the per-radial Nyquist fallback. That work
+ * is per (volume, product, tilt), not per tile.
+ *
+ * Measured: a full-viewport product switch took ~2.9 s with this work repeated
+ * per tile. The index is derived once and reused, in an LRU so a handful of
+ * products can be cached at once.
+ */
+type TileIndex = {
+  radials: Radial[];
+  firstGateKm: number;
+  gateSizeKm: number;
+  /** Decoded gate values per radial (KDP gradient where the product needs it). */
+  samples: Map<Radial, Float32Array>;
+  /** Product moment per radial, so a pixel never re-resolves the moment. */
+  moments: Map<Radial, Moment>;
+  /** Per-radial Nyquist used by velocity rendering. */
+  nyquist: Map<Radial, number>;
+  kdp: boolean;
+};
+
+const TILE_INDEX_MAX = 8;
+/** Keyed by the decoded volume object, so a cached volume keeps its indexes. */
+const TILE_INDEXES = new WeakMap<Level2Volume, Map<string, TileIndex>>();
+
+function tileIndex(frame: PolarTileFrame, product: PolarMoment, tilt: number): TileIndex {
+  let perVolume = TILE_INDEXES.get(frame.volume);
+  if (!perVolume) {
+    perVolume = new Map<string, TileIndex>();
+    TILE_INDEXES.set(frame.volume, perVolume);
+  }
+  const key = `${product}|${tilt}`;
+  const hit = perVolume.get(key);
+  if (hit) {
+    perVolume.delete(key);
+    perVolume.set(key, hit);
+    return hit;
+  }
+
+  const radials = bestElevation(frame.volume, tilt, product)
+    .filter((radial) => Number.isFinite(radial.azimuth))
+    .sort((a, b) => (a.azimuth || 0) - (b.azimuth || 0));
+  const first = radials.find((radial) => momentFor(radial, product)?.moment_data?.length);
+  const firstMoment = first && momentFor(first, product);
+  if (!first || !firstMoment?.moment_data) throw new Error(`${product.toUpperCase()} is not present in the ${tilt}° Level II scan`);
+
+  const gateSizeKm = firstMoment.gate_size || 0.25;
+  const firstGateKm = firstMoment.first_gate || 2.125;
+  const kdp = product === 'kdp';
+  const samples = new Map<Radial, Float32Array>();
+  const moments = new Map<Radial, Moment>();
+  const nyquist = new Map<Radial, number>();
+  for (const radial of radials) {
+    const moment = momentFor(radial, product);
+    if (!moment?.moment_data) continue;
+    moments.set(radial, moment);
+    const values = kdp
+      ? deriveKdp(moment.moment_data, moment.gate_size || gateSizeKm)
+      : Float32Array.from(moment.moment_data, (value) => (value == null ? Number.NaN : value));
+    samples.set(radial, values);
+    nyquist.set(radial, radialNyquist(radial, values));
+  }
+
+  const index: TileIndex = { radials, firstGateKm, gateSizeKm, samples, moments, nyquist, kdp };
+  perVolume.set(key, index);
+  while (perVolume.size > TILE_INDEX_MAX) {
+    const oldest = perVolume.keys().next().value;
+    if (oldest === undefined || oldest === key) break;
+    perVolume.delete(oldest);
+  }
+  return index;
 }
 
 function bestElevation(volume: Level2Volume, degrees: number, product?: PolarMoment): Radial[] {
@@ -333,15 +477,17 @@ export function level2RgbaTile(
     product === 'sr_ref' ? 'reflectivity' : product === 'sr_vel' ? 'velocity' : 'polarimetric',
   );
   if (product === 'min_cc') return volumeMinimumCcTile(frame, z, x, y, size);
-  const radials = bestElevation(frame.volume, tilt, product).filter((radial) => Number.isFinite(radial.azimuth)).sort((a, b) => (a.azimuth || 0) - (b.azimuth || 0));
-  const first = radials.find((radial) => momentFor(radial, product)?.moment_data?.length);
-  const firstMoment = first && momentFor(first, product);
-  if (!first || !firstMoment?.moment_data) throw new Error(`${product.toUpperCase()} is not present in the ${tilt}° Level II scan`);
-  const gateSizeKm = firstMoment.gate_size || 0.25;
-  const firstGateKm = firstMoment.first_gate || 2.125;
+  // Phase 21B: the sweep, its sorted radials, the typed gate arrays, the KDP
+  // gradients and the Nyquist fallbacks are derived once per (volume, product,
+  // tilt) and reused by every tile in the viewport.
+  const index = tileIndex(frame, product, tilt);
+  const { radials, firstGateKm, gateSizeKm } = index;
+  const samples = index.samples;
+  const moments = index.moments;
+  const nyquistByRadial = index.nyquist;
+  const kdp = index.kdp;
   const extent = Math.pow(2, z);
   const rgba = new Uint8Array(size * size * 4);
-  const samples = new Map<Radial, Float32Array>();
 
   for (let py = 0; py < size; py++) {
     const tileY = y + (py + 0.5) / size;
@@ -353,7 +499,7 @@ export function level2RgbaTile(
       if (distanceKm < firstGateKm - gateSizeKm / 2 || distanceKm > 460) continue;
       const radial = nearestRadial(radials, bearing);
       if (!radial) continue;
-      const moment = momentFor(radial, product);
+      const moment = moments.get(radial);
       if (!moment?.moment_data) continue;
       // Phase 18D radar fidelity: a map pixel is larger than a 250 m gate at
       // coarse zooms, so sampling a single nearest gate loses narrow echo. For
@@ -363,11 +509,8 @@ export function level2RgbaTile(
       const gateSpan = Math.max(1, Math.round(pixelFootprintKm / gateSizeKm));
       const gate = Math.round((distanceKm - firstGateKm) / gateSizeKm);
       if (gate < 0 || gate >= moment.moment_data.length) continue;
-      let values = samples.get(radial);
-      if (!values) {
-        values = product === 'kdp' ? deriveKdp(moment.moment_data, moment.gate_size || gateSizeKm) : Float32Array.from(moment.moment_data, (value) => value == null ? Number.NaN : value);
-        samples.set(radial, values);
-      }
+      const values = samples.get(radial);
+      if (!values) continue;
       // Footprint max applies to reflectivity only: taking a maximum of radial
       // velocities or phases would invent a value the radar never measured.
       const useFootprint = product === 'sr_ref' && gateSpan > 1;
@@ -388,7 +531,7 @@ export function level2RgbaTile(
       if (product === 'phi' && (!Number.isFinite(value) || value < 10)) continue;
       const rawNyquist = (radial as { nyquist_velocity?: number }).nyquist_velocity;
       const nyquist = product === 'sr_vel'
-        ? radialNyquist(radial, values)
+        ? nyquistByRadial.get(radial) ?? Number.NaN
         : (typeof rawNyquist === 'number' && rawNyquist > 0 ? rawNyquist : Number.NaN);
       const color = product === 'cc' ? ccColor(value)
         : product === 'zdr' ? zdrColor(value)
@@ -416,16 +559,26 @@ export function level2RgbaTile(
  * Each map point samples the nearest radial/gate from every elevation cut,
  * correcting ground range to slant range with a 4/3-earth beam model.
  */
-function volumeMinimumCcTile(frame: PolarTileFrame, z: number, x: number, y: number, size: number): Uint8Array {
-  const effectiveEarthRadiusKm = 6371.0088 * 4 / 3;
+/** Phase 21B: min-CC sweeps depend only on the volume, so build them once. */
+const MIN_CC_SWEEPS = new WeakMap<Level2Volume, Array<{ radials: Radial[]; }>>();
+function minCcSweeps(frame: PolarTileFrame): Array<{ radials: Radial[] }> {
+  const hit = MIN_CC_SWEEPS.get(frame.volume);
+  if (hit) return hit;
   const sweeps = frame.volume.listElevations().map((elevation) => {
     const radials = (frame.volume.data[elevation] || [])
       .map((item) => item.record)
       .filter((radial): radial is Radial => Boolean(radial?.rho?.moment_data?.length && Number.isFinite(radial.azimuth)))
       .sort((a, b) => (a.azimuth || 0) - (b.azimuth || 0));
-    return { radials, first: radials.find((radial) => radial.rho?.moment_data?.length) };
-  }).filter((sweep) => sweep.first?.rho);
+    return { radials };
+  }).filter((sweep) => sweep.radials.length);
   if (!sweeps.length) throw new Error('CC is not present in the live Level II volume');
+  MIN_CC_SWEEPS.set(frame.volume, sweeps);
+  return sweeps;
+}
+
+function volumeMinimumCcTile(frame: PolarTileFrame, z: number, x: number, y: number, size: number): Uint8Array {
+  const effectiveEarthRadiusKm = 6371.0088 * 4 / 3;
+  const sweeps = minCcSweeps(frame);
 
   const extent = Math.pow(2, z);
   const rgba = new Uint8Array(size * size * 4);

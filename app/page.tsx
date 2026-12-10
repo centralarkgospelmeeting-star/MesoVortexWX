@@ -1391,6 +1391,19 @@ export default function MesoVortexWorkstation() {
     void fetch(url, { cache: 'no-store' }).catch(() => {});
   }, [activeProduct, tilt, colorTable]);
 
+  /**
+   * Phase 21B: warm only — no state change. Hovering a warning or a search
+   * result starts the Level II volume fetch before the operator commits, so
+   * the ~5-8 s fetch is already finished when they click.
+   */
+  const warmRadarForLocation = useCallback((lat: number, lon: number) => {
+    const nearest = nearestRadarSite(lat, lon);
+    if (!nearest) return;
+    const rangeKm = RADAR_RANGE_KM[nearest.site.network];
+    if (nearest.distanceKm > rangeKm * 2) return;
+    warmRadarSite(nearest.site.id);
+  }, [warmRadarSite]);
+
   const activateRadarForLocation = useCallback((lat: number, lon: number) => {
     if (autoRadar) return;
     const nearest = nearestRadarSite(lat, lon);
@@ -2393,7 +2406,12 @@ export default function MesoVortexWorkstation() {
                 {searchBusy && <div className="px-2 py-1 text-xs text-slate-400">Searching...</div>}
                 {!searchBusy && searchQuery.trim() && searchResults.length === 0 && <div className="px-2 py-1 text-xs text-slate-500">No results.</div>}
                 {searchResults.map((r, i) => (
-                  <button key={`${r.type}-${r.label}-${i}`} type="button" onClick={() => handleSearchSelect(r)} className="flex w-full items-center justify-between rounded-full px-3 py-1.5 text-left hover:bg-slate-800">
+                  <button key={`${r.type}-${r.label}-${i}`} type="button" onClick={() => handleSearchSelect(r)} onMouseEnter={() => {
+                    // Phase 21B: hovering a search result warms that radar so
+                    // the click arrives at data, not a fetch.
+                    if (r.siteId) warmRadarSite(r.siteId);
+                    else if (Number.isFinite(r.lat) && Number.isFinite(r.lon) && r.type === 'County/Locality') warmRadarForLocation(r.lat as number, r.lon as number);
+                  }} className="flex w-full items-center justify-between rounded-full px-3 py-1.5 text-left hover:bg-slate-800">
                     <span className="text-xs text-slate-200 truncate pr-2">{r.label}</span>
                     <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide text-sky-400">{r.type}</span>
                   </button>
@@ -2531,6 +2549,12 @@ export default function MesoVortexWorkstation() {
               onRefresh={refreshAlerts}
               onClose={() => { if (!alertSettings.sidebarPinned) setAlertsOpen(false); }}
               onSelectAlert={(a) => openAlertOnMap(a.id)}
+              onHoverAlert={(a) => {
+                // Phase 21B: start the nearest radar's volume fetch while the
+                // operator is still reading the warning.
+                const target = alertFocusTarget(a);
+                if (target) warmRadarForLocation(target.center[1], target.center[0]);
+              }}
               selectedAlertId={selectedAlertId}
               anchorTop={alertsAnchorTop}
             />
@@ -3023,6 +3047,7 @@ export default function MesoVortexWorkstation() {
             <button
               type="button"
               onClick={() => openAlertOnMap(styledBanner.id)}
+              onMouseEnter={() => { const target = alertFocusTarget(styledBanner); if (target) warmRadarForLocation(target.center[1], target.center[0]); }}
               className="min-w-0 flex-1 text-left"
             >
               <div className="flex items-center gap-2">

@@ -14,6 +14,8 @@ type Props = {
   onRefresh: () => void;
   onClose: () => void;
   onSelectAlert: (alert: WeatherAlert) => void;
+  /** Phase 21B: hover starts the radar load for this warning before the click. */
+  onHoverAlert?: (alert: WeatherAlert) => void;
   selectedAlertId?: string | null;
   /** Viewport offset in rem for the top edge, measured from the ALERTS control. */
   anchorTop?: number;
@@ -44,7 +46,7 @@ function groupedAlerts(alerts: WeatherAlert[]): AlertGroup[] {
   ].filter((g) => g.items.length > 0);
 }
 
-function renderAlert(alert: WeatherAlert, selectedAlertId: string | null, onSelectAlert: (alert: WeatherAlert) => void) {
+function renderAlert(alert: WeatherAlert, selectedAlertId: string | null, onSelectAlert: (alert: WeatherAlert) => void, onHoverAlert?: (alert: WeatherAlert) => void) {
   const selected = selectedAlertId === alert.id;
   return (
     <button
@@ -56,6 +58,8 @@ function renderAlert(alert: WeatherAlert, selectedAlertId: string | null, onSele
       data-alert-time={alert.sent || 'DATA UNAVAILABLE'}
       data-alert-source={sourceLabel(alert)}
       onClick={() => onSelectAlert(alert)}
+      onMouseEnter={() => onHoverAlert?.(alert)}
+      onFocus={() => onHoverAlert?.(alert)}
       className={`block w-full rounded-md border px-2 py-1.5 text-left transition ${selected ? 'border-sky-600 bg-sky-900/25' : 'border-slate-800 bg-[#111827] hover:border-slate-600 hover:bg-slate-900'}`}
       style={{ borderLeft: `3px solid ${alert.color}` }}
     >
@@ -93,6 +97,7 @@ export function WeatherWiseAlertsPanel({
   onRefresh,
   onClose,
   onSelectAlert,
+  onHoverAlert,
   selectedAlertId = null,
   anchorTop = 4,
 }: Props) {
@@ -128,7 +133,7 @@ export function WeatherWiseAlertsPanel({
               <span>{group.label}</span>
               <span className="rounded-full bg-slate-800 px-1.5 text-slate-300">{group.items.length}</span>
             </div>
-            {group.items.map((alert) => renderAlert(alert, selectedAlertId, onSelectAlert))}
+            {group.items.map((alert) => renderAlert(alert, selectedAlertId, onSelectAlert, onHoverAlert))}
           </section>
         ))}
 

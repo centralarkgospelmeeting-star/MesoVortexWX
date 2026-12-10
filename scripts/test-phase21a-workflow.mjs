@@ -51,7 +51,7 @@ check('stale radar is labelled instead of silently shown', () => {
   assert.match(radarMap, /LOADING \{site\.radarId\} RADAR/, 'the chip must name the radar being fetched');
   // It must only arm when the tiles actually change.
   assert.match(radarMap, /if \(!isSatelliteMode && tileUrl !== prevTileUrlRef\.current\) setRadarIngestLoading\(true\);/, 'must not flash on a cached re-render');
-  assert.match(radarMap, /if \(sourceId === activeRasterSourceIdRef\.current\) setRadarIngestLoading\(false\);/, 'must clear on real tile arrival');
+  assert.match(radarMap, /if \(sourceId !== activeRasterSourceIdRef\.current\) return;[\s\S]{0,120}?setRadarIngestLoading\(false\);/, 'must clear on real tile arrival from the active source');
 });
 
 /* ------------------------------------------------------------------------- *
@@ -77,7 +77,9 @@ check('the honest tilt probe contract is unchanged', () => {
  * Part 4 — responsiveness evidence must stay reproducible
  * ------------------------------------------------------------------------- */
 check('the cold-volume cost and its TTL are the documented cause', () => {
-  assert.match(level2, /VOLUME_TTL_MS = 45_000/, 'the 45 s TTL is the measured cause of the recurring 6 s stall');
+  // Phase 21B measured the recurring 6 s re-fetch down to a cache hit.
+  assert.match(level2, /VOLUME_TTL_MS = 300_000/, 'the TTL raises must keep the same measured cause visible in source');
+  assert.match(level2, /VOLUME_CACHE_MAX = 4/, 'the cache must stay bounded: a decoded volume is large');
   assert.match(level2, /VOLUME_CACHE/, 'the per-site cache must remain the single place to fix');
   assert.match(level2, /Level II scan download returned/, 'the download failure path must stay explicit');
 });

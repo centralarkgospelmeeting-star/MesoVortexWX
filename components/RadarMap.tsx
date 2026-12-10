@@ -485,6 +485,16 @@ export function RadarMap({
    * previous site's radar, so the map says so instead of showing stale data.
    */
   const [radarIngestLoading, setRadarIngestLoading] = useState(false);
+  /**
+   * Phase 21B: true once the new raster's first tile has actually arrived.
+   * FastScan used to run for a fixed FASTSCAN_REVEAL_MS and stop on the timer,
+   * so the sweep could finish before (or after) the scan it was announcing.
+   * Arrival now completes the reveal; the timer stays only as a ceiling.
+   */
+  const revealArrivedRef = useRef(false);
+  const revealMapRef = useRef<MapLibreMap | null>(null);
+  /** Full radar opacity, restored when the reveal completes early. */
+  const revealFloorOpacityRef = useRef<number | null>(null);
   const [scanIngestDismissed, setScanIngestDismissed] = useState(false);
   const [fastScanStatus, setFastScanStatus] = useState<{ available: boolean; scanTime: string | null; source: string | null }>({ available: false, scanTime: null, source: null });
   // One-shot, active-weather-only scan notification. It is intentionally not
@@ -676,7 +686,13 @@ export function RadarMap({
     if (target.getSource(RADAR_PREVIOUS_SOURCE_ID)) target.removeSource(RADAR_PREVIOUS_SOURCE_ID);
     const fade = revealLastFadeRef.current;
     if (fade !== null && target.getLayer(RADAR_LAYER_ID)) {
-      try { target.setPaintProperty(RADAR_LAYER_ID, 'raster-fade-duration', fade); } catch {}
+      try {
+        // Phase 21B: the reveal may complete early on tile arrival, so the new
+        // scan must be restored to full opacity rather than left at the sweep's
+        // partial value.
+        target.setPaintProperty(RADAR_LAYER_ID, 'raster-opacity', revealFloorOpacityRef.current ?? radarOpacity);
+        target.setPaintProperty(RADAR_LAYER_ID, 'raster-fade-duration', fade);
+      } catch {}
     }
     revealLastFadeRef.current = null;
   }, []);
@@ -783,6 +799,8 @@ export function RadarMap({
 
   const startReveal = useCallback((map: MapLibreMap, previousTileUrl: string) => {
     stopReveal(map);
+    revealArrivedRef.current = false;
+    revealMapRef.current = map;
     if (!previousTileUrl || !map.getLayer(RADAR_LAYER_ID)) return false;
     const renderConfig = getRadarRasterRenderConfig({ mode, product, smoothing: smoothingRef.current, radarFade: radarFadeRef.current });
     if (map.getLayer(RADAR_PREVIOUS_LAYER_ID)) map.removeLayer(RADAR_PREVIOUS_LAYER_ID);
@@ -806,6 +824,7 @@ export function RadarMap({
     }, map.getLayer(WARNINGS_FILL_ID) ? WARNINGS_FILL_ID : undefined);
 
     revealLastFadeRef.current = renderConfig.rasterFadeDuration;
+    revealFloorOpacityRef.current = radarOpacity;
     map.setPaintProperty(RADAR_LAYER_ID, 'raster-fade-duration', 0);
     // Phase 18D: the reveal must never take the radar fully off the screen.
     // It starts at REVEAL_FLOOR_OPACITY so the previous scan stays visible at
@@ -826,7 +845,7 @@ export function RadarMap({
           map.setPaintProperty(RADAR_PREVIOUS_LAYER_ID, 'raster-opacity', radarOpacity * (1 - progress));
         }
       }
-      if (progress < 1) {
+      if (progress < 1 && !revealArrivedRef.current) {
         revealFrameRef.current = requestAnimationFrame(tick);
       } else {
         revealFrameRef.current = null;
@@ -888,7 +907,11 @@ export function RadarMap({
       }
       // Only a successfully loaded tile from the active source clears the banner.
       if (e?.tile?.state !== 'loaded') return;
-      if (sourceId === activeRasterSourceIdRef.current) setRadarIngestLoading(false);
+      if (sourceId !== activeRasterSourceIdRef.current) return;
+      setRadarIngestLoading(false);
+      // Phase 21B: a tile of the new scan is on screen, so the reveal has
+      // something to reveal. Complete it now instead of on a timer.
+      if (revealFrameRef.current !== null) revealArrivedRef.current = true;
       rasterTileErrorsRef.current.delete(sourceId);
       if (sourceId !== activeRasterSourceIdRef.current) return;
       if (tileErrorTimerRef.current) {
