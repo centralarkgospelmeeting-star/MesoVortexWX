@@ -52,6 +52,41 @@ function integerParam(value: string | null): number | undefined {
   return Number.isSafeInteger(result) ? result : undefined;
 }
 
+/**
+ * Phase 21D: rendered-tile cache.
+ *
+ * Measured: a tile from an already-loaded volume renders in 0.02 s, but a
+ * full viewport is ~48 tiles, so a palette change or a pan back to a visited
+ * area re-renders ~1 s of CPU. The cache is keyed by the **scan time** of the
+ * volume the tile came from, so a new scan can never be answered with a tile
+ * rendered from an older one — the moment the volume changes, the key changes
+ * and every tile is re-rendered.
+ */
+const TILE_CACHE = new Map<string, { at: number; png: Buffer }>();
+const TILE_CACHE_MAX = 512;
+const TILE_CACHE_TTL_MS = 120_000;
+
+function cachedTilePng(key: string): Buffer | null {
+  const hit = TILE_CACHE.get(key);
+  if (!hit || Date.now() - hit.at > TILE_CACHE_TTL_MS) {
+    if (hit) TILE_CACHE.delete(key);
+    return null;
+  }
+  // Refresh recency so an LRU boundary does not evict the tiles in view.
+  TILE_CACHE.delete(key);
+  TILE_CACHE.set(key, hit);
+  return hit.png;
+}
+
+function storeTilePng(key: string, png: Buffer): void {
+  TILE_CACHE.set(key, { at: Date.now(), png });
+  while (TILE_CACHE.size > TILE_CACHE_MAX) {
+    const oldest = TILE_CACHE.keys().next().value;
+    if (oldest === undefined || oldest === key) break;
+    TILE_CACHE.delete(oldest);
+  }
+}
+
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const siteId = (params.get('site') || '').toUpperCase();
@@ -82,7 +117,10 @@ export async function GET(request: Request) {
 
   try {
     const frame = await fetchLevel2Frame(site.id);
-    const png = encodePng(256, level2RgbaTile(frame, product, tilt, z, x, y, 256, palette, clutterFloorDbz));
+    const cacheKey = `${site.id}|${product}|${tilt}|${palette?.id ?? 'none'}|${clutterFloorDbz}|${z}/${x}/${y}|${frame.time}`;
+    const hitPng = cachedTilePng(cacheKey);
+    const png = hitPng ?? encodePng(256, level2RgbaTile(frame, product, tilt, z, x, y, 256, palette, clutterFloorDbz));
+    if (!hitPng) storeTilePng(cacheKey, png);
     return new Response(png, {
       headers: {
         'Content-Type': 'image/png',

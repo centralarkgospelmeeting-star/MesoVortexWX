@@ -2183,7 +2183,15 @@ export function RadarMap({
       // setTiles only swaps tile URLs. GOES bounds/maxzoom are source options,
       // so a sector change needs a new raster source to take effect.
       const satelliteConfigChanged = isSatelliteMode && satelliteSourceConfigRef.current !== satelliteSourceConfig;
-      const needsRebuild = !existingSource || typeof existingSource.setTiles !== 'function' || (usesWmsBbox && currentScheme !== 'tms') || satelliteConfigChanged;
+      // Phase 21D: a changed tile template must rebuild the source. Measured
+      // defect: calling setTiles() with a different URL updated the template but
+      // MapLibre kept serving the already-loaded tiles, so after a site switch
+      // the radar silently kept drawing the previous site's radar (0 tile
+      // requests for the new site, pinned by the DOM check in
+      // scripts/test-phase21d-performance.mjs).
+      const existingTiles = (existingSource as any)?.tiles?.[0] ?? null;
+      const templateChanged = existingTiles !== null && existingTiles !== tileUrl;
+      const needsRebuild = !existingSource || typeof existingSource.setTiles !== 'function' || (usesWmsBbox && currentScheme !== 'tms') || satelliteConfigChanged || templateChanged;
 
       if (!needsRebuild && existingSource && typeof existingSource.setTiles === 'function') {
         // Switch raster tiles without rebuilding the map or tearing down layers.
