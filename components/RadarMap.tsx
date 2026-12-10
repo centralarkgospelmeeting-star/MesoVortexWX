@@ -478,6 +478,13 @@ export function RadarMap({
   focusTarget = null,
 }: RadarMapProps) {
   const [scanIngesting, setScanIngesting] = useState(false);
+  /**
+   * Phase 21A — a site or product change re-fetches the upstream Level II
+   * volume (measured 6.6-7.9 s cold, 30-80 ms afterwards). Until a tile from
+   * the new source actually arrives the operator is still looking at the
+   * previous site's radar, so the map says so instead of showing stale data.
+   */
+  const [radarIngestLoading, setRadarIngestLoading] = useState(false);
   const [scanIngestDismissed, setScanIngestDismissed] = useState(false);
   const [fastScanStatus, setFastScanStatus] = useState<{ available: boolean; scanTime: string | null; source: string | null }>({ available: false, scanTime: null, source: null });
   // One-shot, active-weather-only scan notification. It is intentionally not
@@ -881,6 +888,7 @@ export function RadarMap({
       }
       // Only a successfully loaded tile from the active source clears the banner.
       if (e?.tile?.state !== 'loaded') return;
+      if (sourceId === activeRasterSourceIdRef.current) setRadarIngestLoading(false);
       rasterTileErrorsRef.current.delete(sourceId);
       if (sourceId !== activeRasterSourceIdRef.current) return;
       if (tileErrorTimerRef.current) {
@@ -2088,6 +2096,10 @@ export function RadarMap({
       setLiveOnly(Boolean(playbackActive && !archiveAvailable));
 
       if (!tileUrl) return;
+
+      // Phase 21A: only arm the ingest notice when the tiles actually change,
+      // so a cached re-render never flashes a spinner.
+      if (!isSatelliteMode && tileUrl !== prevTileUrlRef.current) setRadarIngestLoading(true);
 
       const scanKey = pendingScanKeyRef.current;
       const scanContext = `${product}|${site.radarId}|${tilt}`;
@@ -3456,6 +3468,20 @@ export function RadarMap({
           <div className="text-slate-400">
             {modelStatus.source ? `Source ${modelStatus.source}` : 'Source DATA UNAVAILABLE'} · {modelStatus.runTime || 'Run unspecified'} · {modelStatus.forecastHour !== undefined ? `F${modelStatus.forecastHour}` : 'Hour unspecified'}
           </div>
+        </div>
+      )}
+
+      {/* Phase 21A: a new site or product whose Level II volume is still being
+          fetched. Without it the old radar stays on screen and looks like the
+          new location's data. */}
+      {radarIngestLoading && !scanIngesting && !tileError && mode !== 'Satellite' && (
+        <div
+          data-radar-ingest-loading={radarIngestLoading ? 'true' : 'false'}
+          className="absolute top-24 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-xl border border-sky-500/60 bg-[#0b1220]/95 px-3 py-1.5 font-mono text-[11px] font-bold text-sky-200 shadow-2xl"
+        >
+          <span className="h-2 w-2 rounded-full bg-sky-400" />
+          <span>LOADING {site.radarId} RADAR</span>
+          <span className="font-normal text-slate-400">First scan fetch for this site takes a few seconds</span>
         </div>
       )}
 

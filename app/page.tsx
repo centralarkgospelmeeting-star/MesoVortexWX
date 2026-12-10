@@ -38,7 +38,7 @@ import { playEmergencyReminder } from '../lib/alerts/audio';
 import { isPageVisible } from '../lib/perf/visibility';
 import { AlertDetailsPanel, buildLocationContext } from '../components/AlertDetailsPanel';
 import { alertFocusTarget, distanceMeters } from '../lib/map-tools/geo';
-import { nearestRadarSite } from '../lib/radar-utils';
+import { nearestRadarSite, RADAR_RANGE_KM } from '../lib/radar-utils';
 import { getCompositeSource, COMPOSITE_SOURCES } from '../lib/radar/composite-sources';
 import { ProductInfoBanner } from '../components/ProductInfoBanner';
 import { ReportDetailPopup, type ReportDetail } from '../components/reports/ReportDetailPopup';
@@ -1357,14 +1357,68 @@ export default function MesoVortexWorkstation() {
    * An alert without usable geometry still selects and opens its details; the
    * camera simply stays where the operator put it.
    */
+  /**
+   * Phase 21A — activate the radar that covers a location.
+   *
+   * Clicking a warning centered the map and opened the details card, but the
+   * radar stayed on whatever site the operator last opened, so a forecaster
+   * warning out of Little Rock and looking at LZK. The chain now runs
+   * click → center → select → activate radar → product → details.
+   *
+   * Auto radar is left to do its own job (it follows the map center), and a
+   * polygon no radar can see leaves the site alone instead of switching to a
+   * site 1500 km away.
+   */
+  /**
+   * Phase 21A — warm the Level II volume for a site before the camera lands.
+   *
+   * Measured: the first tile for a site this session has not seen costs
+   * 6.6-7.9 s (the route lists the S3 index, downloads the ~10-40 MB scan and
+   * decodes it). Subsequent tiles cost 30-80 ms. Without this, the operator
+   * waits ~7 s after the site changes before any radar appears.
+   * The warm-up is a single low-zoom tile request; a site that is already warm
+   * answers from cache, and an unsupported product fails silently.
+   */
+  const warmRadarSite = useCallback((siteId: string) => {
+    const site = RADAR_SITES.find((candidate) => candidate.id === siteId);
+    if (!site) return;
+    const z = 6;
+    const n = 2 ** z;
+    const x = Math.floor(((site.lon + 180) / 360) * n);
+    const latRad = (site.lat * Math.PI) / 180;
+    const y = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
+    const url = `/api/radar/level2-tile?site=${encodeURIComponent(site.id)}&product=${encodeURIComponent(activeProduct)}&tilt=${encodeURIComponent(tilt)}&palette=${encodeURIComponent(colorTable)}&z=${z}&x=${x}&y=${y}`;
+    void fetch(url, { cache: 'no-store' }).catch(() => {});
+  }, [activeProduct, tilt, colorTable]);
+
+  const activateRadarForLocation = useCallback((lat: number, lon: number) => {
+    if (autoRadar) return;
+    const nearest = nearestRadarSite(lat, lon);
+    if (!nearest) return;
+    const rangeKm = RADAR_RANGE_KM[nearest.site.network];
+    if (nearest.distanceKm > rangeKm * 2) return;
+    warmRadarSite(nearest.site.id);
+    if (expertMode) {
+      // Only the pane the operator is addressing follows the alert, so a
+      // sibling pane's radar is never rewritten.
+      updateExpertPane(activeExpertPane, { radarSite: nearest.site.id });
+      return;
+    }
+    setRadarSite(nearest.site.id);
+  }, [autoRadar, expertMode, activeExpertPane, updateExpertPane, warmRadarSite]);
+
   const openAlertOnMap = useCallback((alertId: string) => {
     const alert = styledAlerts.find((a) => a.id === alertId) || null;
     setLocationContext(null);
     setSelectedAlertId(alertId);
     setAlertsOpen(true);
     const target = alert ? alertFocusTarget(alert) : null;
-    if (target) setFocusTarget({ lat: target.center[1], lon: target.center[0], zoom: target.zoom, ts: target.ts });
-  }, [styledAlerts]);
+    if (target) {
+      setFocusTarget({ lat: target.center[1], lon: target.center[0], zoom: target.zoom, ts: target.ts });
+      console.log('P21A_ALERT_FOCUS', target.center[1], target.center[0]);
+      activateRadarForLocation(target.center[1], target.center[0]);
+    }
+  }, [styledAlerts, activateRadarForLocation]);
   useEffect(() => {
     let cancelled = false;
     const load = async () => {

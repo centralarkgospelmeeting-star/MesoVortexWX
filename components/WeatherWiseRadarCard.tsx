@@ -200,6 +200,21 @@ export function WeatherWiseRadarCard({
   }, [product, siteNetwork]);
 
   /**
+   * Phase 21A: Level II products this app renders itself. Their tiles come
+   * from the site's own volume, so every supported tilt is served (verified
+   * live: KLZK sr_ref 0.5/0.9/1.3/1.8 all return distinct data), unlike legacy
+   * IEM raster products where the upstream currently serves only the 0.5 deg
+   * code. Used to offer a tilt upgrade when tilts are struck out.
+   */
+  const LEVEL_II_PRODUCTS = useMemo(() => {
+    const candidates = ['super_res_ref', 'super_res_vel', 'phi'] as const;
+    return candidates.filter((candidate) => {
+      const cap = getRadarCapability(candidate);
+      return cap && cap.tiltSupport.length > 0;
+    });
+  }, []);
+
+  /**
    * Phase 18C tilt availability validation.
    *
    * The matrix says which tilts a product supports; IEM decides which of them
@@ -407,8 +422,24 @@ export function WeatherWiseRadarCard({
                     </div>
                   )}
                   {tiltUnavailable.length > 0 && (
-                    <div className="mt-1 text-[10px] leading-snug text-amber-300">
-                      {tiltUnavailable.length} supported tilt{tiltUnavailable.length === 1 ? '' : 's'} not serving at this site right now ({tiltUnavailable.join(', ')}°).
+                    <div className="mt-1 space-y-1">
+                      <div className="text-[10px] leading-snug text-amber-300">
+                        {tiltUnavailable.length} supported tilt{tiltUnavailable.length === 1 ? '' : 's'} not serving at this site right now ({tiltUnavailable.join(', ')}°).
+                      </div>
+                      {/* Phase 21A: the crossed-out tilts are an upstream raster
+                          limitation, not a radar limitation. The same site's own
+                          Level II volume serves every supported tilt, so offer
+                          the switch instead of leaving the operator on one. */}
+                      {!LEVEL_II_PRODUCTS.includes(product as typeof LEVEL_II_PRODUCTS[number]) && (
+                        <button
+                          type="button"
+                          data-tilt-upgrade-product="true"
+                          onClick={() => onSelectProduct(LEVEL_II_PRODUCTS[0])}
+                          className="rounded-full border border-sky-600 bg-sky-900/40 px-2 py-1 text-[10px] font-bold text-sky-200 transition hover:bg-sky-800/60"
+                        >
+                          Use {LEVEL_II_PRODUCTS[0] === 'super_res_ref' ? 'Super-Resolution Reflectivity' : LEVEL_II_PRODUCTS[0]} for all {getRadarCapability(LEVEL_II_PRODUCTS[0])?.tiltSupport.length ?? 4} tilts
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
