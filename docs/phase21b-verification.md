@@ -59,7 +59,13 @@ The migration plan (with the API preserved) is in
 
 ## 4. Screenshots
 
-`docs/phase21b-screenshots/` — see the scorecard for what each shows.
+`docs/phase21b-screenshots/`
+
+| File | Contents |
+|---|---|
+| `phase21b-01-before-cold-load.png` | the app during the responsiveness measurements (Phase 21A capture, same harness) |
+| `phase21b-02-loading-chip-site-switch.png` | `LOADING AEC RADAR` while a site's volume is being fetched — the honest state that replaces showing the previous site's radar |
+| `phase21b-03-tiles-arrived.png` | the same view after the tiles arrive: `RADAR SITE PAEC`, warnings drawn, details open |
 
 ## 5. Not verified here
 
