@@ -39,8 +39,8 @@ function encodePng(size: number, rgba: Uint8Array): Buffer {
   ]);
 }
 
-function problem(message: string, status = 404) {
-  return Response.json({ data: null, available: false, error: message, reason: message }, {
+function problem(message: string, status = 404, action?: string) {
+  return Response.json({ data: null, available: false, error: message, reason: message, action: action ?? null }, {
     status,
     headers: { 'Cache-Control': 'no-store', 'X-MesoVortex-Data': 'unavailable' },
   });
@@ -98,13 +98,13 @@ export async function GET(request: Request) {
   const y = integerParam(params.get('y'));
   const site = RADAR_SITES.find((item) => item.network === 'NEXRAD' && (item.id === siteId || item.radarId === siteId || item.radarId === siteId.replace(/^K/, '')));
 
-  if (!site) return problem(`Unknown NEXRAD radar site "${siteId}".`);
+  if (!site) return problem(`Unknown NEXRAD radar site "${siteId}".`, 404, 'Choose a NEXRAD site from the radar selector.');
   if (!['cc', 'min_cc', 'zdr', 'kdp', 'sw', 'gate', 'sr_ref', 'sr_vel', 'phi'].includes(product)) {
-    return problem(`Unsupported Level II radar moment "${product}".`);
+    return problem(`Unsupported Level II radar moment "${product}".`, 404, 'Choose a product this radar measures.');
   }
-  if (!Number.isFinite(tilt) || tilt < 0 || tilt > 20) return problem('Invalid elevation angle.');
+  if (!Number.isFinite(tilt) || tilt < 0 || tilt > 20) return problem('Invalid elevation angle.', 404, 'Choose a supported elevation angle.');
   if (z === undefined || x === undefined || y === undefined || z > 16 || x >= 2 ** z || y >= 2 ** z) {
-    return problem('Invalid XYZ tile coordinates.');
+    return problem('Invalid XYZ tile coordinates.', 404, 'Reload the map and try again.');
   }
 
   // Phase 18C: the selected color table is applied server-side, so the
@@ -116,15 +116,39 @@ export async function GET(request: Request) {
   const clutterFloorDbz = Number.isFinite(rawFloor) ? Math.max(0, Math.min(45, Math.round(rawFloor))) : 0;
 
   try {
+    const startedAt = Date.now();
     const frame = await fetchLevel2Frame(site.id);
+    const frameMs = Date.now() - startedAt;
     const cacheKey = `${site.id}|${product}|${tilt}|${palette?.id ?? 'none'}|${clutterFloorDbz}|${z}/${x}/${y}|${frame.time}`;
     const hitPng = cachedTilePng(cacheKey);
+    const renderStartedAt = Date.now();
     const png = hitPng ?? encodePng(256, level2RgbaTile(frame, product, tilt, z, x, y, 256, palette, clutterFloorDbz));
+    const renderMs = Date.now() - renderStartedAt;
     if (!hitPng) storeTilePng(cacheKey, png);
+    const timings = frame.timings;
+    const timingParts = [
+      `level2-fetch;dur=${frameMs}`,
+      ...(timings ? [`level2-index;dur=${timings.indexMs}`, `level2-download;dur=${timings.downloadMs}`, `level2-decode;dur=${timings.decodeMs}`] : []),
+      `tile-render;dur=${renderMs}`,
+      `total;dur=${Date.now() - startedAt}`,
+    ];
     return new Response(png, {
       headers: {
         'Content-Type': 'image/png',
         'Cache-Control': 'public, max-age=30, stale-while-revalidate=30',
+        // Phase 22: the cold-site audit is measurable from the response itself.
+        // On a cold scan the response separates the S3 key listing, the scan
+        // download, the worker decode and the tile render; on a warm scan only
+        // fetch/render remain.
+        'Server-Timing': timingParts.join(', '),
+        'X-MesoVortex-Fetch-Ms': String(frameMs),
+        'X-MesoVortex-Render-Ms': String(renderMs),
+        ...(timings ? {
+          'X-MesoVortex-Index-Ms': String(timings.indexMs),
+          'X-MesoVortex-Download-Ms': String(timings.downloadMs),
+          'X-MesoVortex-Decode-Ms': String(timings.decodeMs),
+        } : {}),
+        'X-MesoVortex-Cache': hitPng ? 'hit' : 'miss',
         'X-MesoVortex-Source': 'NOAA-NEXRAD-Level-II',
         'X-MesoVortex-Product': product.toUpperCase(),
         'X-MesoVortex-Site': site.id,
@@ -146,6 +170,10 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : 'Unknown tile error';
-    return problem(`Level II ${product.toUpperCase()} tile unavailable for ${site.id}: ${detail}`, 502);
+    return problem(
+      `Level II ${product.toUpperCase()} tile unavailable for ${site.id}: ${detail}`,
+      502,
+      'The upstream Level II feed did not return a scan for this site. Try again shortly, or choose another radar site.',
+    );
   }
 }

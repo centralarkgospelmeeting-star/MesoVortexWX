@@ -50,7 +50,24 @@ export type PackedVolume = {
   radialsPerSweep: Int32Array;
   azimuth: Float32Array;
   elevationAngle: Float32Array;
+  /**
+   * Phase 22: mean elevation angle per sweep, computed in the worker.
+   *
+   * `lib/radar/level2-polar.ts` used to materialise every radial of every sweep
+   * only to average the elevation angles and choose the nearest sweep. On a
+   * 12-sweep volume that is ~6,500 wrapper objects per product/tilt before the
+   * first tile can render. The worker already walks every radial, so it emits
+   * the mean here and the renderer materialises only the chosen sweep.
+   */
+  sweepMeanElevation: Float32Array;
+  /** Top-level Nyquist if the decoder exposes it (message type 1), in m/s. */
   nyquist: Float32Array;
+  /**
+   * Raw RAD-block Nyquist in hundredths of m/s (message type 31 stores the
+   * short unconverted). Kept separately so the velocity dealiasing in
+   * `lib/radar/storm-analysis.ts` keeps its documented /100 contract.
+   */
+  nyquistRaw: Float32Array;
   moments: Record<PackedMomentCode, PackedMoment>;
 };
 
@@ -112,6 +129,8 @@ parentPort.on('message', (message) => {
     const azimuth = new Float32Array(total);
     const elevationAngle = new Float32Array(total);
     const nyquist = new Float32Array(total);
+    const nyquistRaw = new Float32Array(total);
+    const sweepMeanElevation = new Float32Array(sweeps);
     const radialsPerSweep = new Int32Array(perSweep);
     const moments = {};
     for (const code of MOMENTS) {
@@ -132,13 +151,17 @@ parentPort.on('message', (message) => {
     for (const code of MOMENTS) offset[code] = 0;
     for (let s = 0; s < sweeps; s++) {
       let inSweep = 0;
+      let elevationSum = 0;
       for (const item of volume.data[elevations[s]] || []) {
         const record = item && item.record;
         if (!record) continue;
         azimuth[radialIndex] = Number.isFinite(record.azimuth) ? record.azimuth : Number.NaN;
         elevationAngle[radialIndex] = Number.isFinite(record.elevation_angle) ? record.elevation_angle : Number.NaN;
+        if (Number.isFinite(record.elevation_angle)) elevationSum += record.elevation_angle;
         const nyq = record.nyquist_velocity;
         nyquist[radialIndex] = typeof nyq === 'number' && Number.isFinite(nyq) && nyq > 0 ? nyq : Number.NaN;
+        const nestedNyq = record.radial && record.radial.nyquist_velocity;
+        nyquistRaw[radialIndex] = typeof nestedNyq === 'number' && Number.isFinite(nestedNyq) && nestedNyq > 0 ? nestedNyq : Number.NaN;
         for (const code of MOMENTS) {
           const moment = readMoment(record, code);
           const slot = moments[code];
@@ -158,6 +181,7 @@ parentPort.on('message', (message) => {
         radialIndex += 1;
         inSweep += 1;
       }
+      sweepMeanElevation[s] = inSweep ? elevationSum / inSweep : Number.NaN;
       for (const code of MOMENTS) moments[code].present[s] = inSweep && present[code][s];
     }
 
@@ -167,10 +191,12 @@ parentPort.on('message', (message) => {
       radialsPerSweep,
       azimuth,
       elevationAngle,
+      sweepMeanElevation,
       nyquist,
+      nyquistRaw,
       moments,
     };
-    const transfer = [azimuth.buffer, elevationAngle.buffer, nyquist.buffer, radialsPerSweep.buffer];
+    const transfer = [azimuth.buffer, elevationAngle.buffer, sweepMeanElevation.buffer, nyquist.buffer, nyquistRaw.buffer, radialsPerSweep.buffer];
     for (const code of MOMENTS) {
       const slot = moments[code];
       transfer.push(slot.values.buffer, slot.gateCount.buffer, slot.gateSize.buffer, slot.firstGate.buffer, slot.present.buffer);
@@ -187,12 +213,20 @@ type PackedRadial = {
   azimuth: number;
   elevation_angle: number;
   nyquist_velocity: number;
+  /** Nested RAD block, kept for velocity dealiasing (raw hundredths of m/s). */
+  radial?: { nyquist_velocity?: number };
   reflect?: { moment_data: ArrayLike<number | null>; gate_size: number; gate_count: number; first_gate: number };
   rho?: { moment_data: ArrayLike<number | null>; gate_size: number; gate_count: number; first_gate: number };
   zdr?: { moment_data: ArrayLike<number | null>; gate_size: number; gate_count: number; first_gate: number };
   phi?: { moment_data: ArrayLike<number | null>; gate_size: number; gate_count: number; first_gate: number };
   spectrum?: { moment_data: ArrayLike<number | null>; gate_size: number; gate_count: number; first_gate: number };
   velocity?: { moment_data: ArrayLike<number | null>; gate_size: number; gate_count: number; first_gate: number };
+};
+
+/** Per-sweep summary the renderer can read without materialising radials. */
+export type PackedSweepMeta = {
+  meanElevation: Float32Array;
+  momentPresent: Record<PackedMomentCode, Int32Array>;
 };
 
 /**
@@ -224,13 +258,22 @@ export function volumeFromPacked(packed: PackedVolume) {
     gateStarts[code] = starts;
   }
 
+  /** Phase 22: one wrapper object per radial, reused on every access. */
+  const radialCache = new Map<number, PackedRadial>();
   /** Build one radial on demand — nothing is materialised up front. */
   const radialAt = (radialIndex: number): PackedRadial => {
+    const cached = radialCache.get(radialIndex);
+    if (cached) return cached;
     const radial: PackedRadial = {
       azimuth: packed.azimuth[radialIndex],
       elevation_angle: packed.elevationAngle[radialIndex],
       nyquist_velocity: packed.nyquist[radialIndex],
     };
+    // Phase 22: the decoder stores message-type-31 Nyquist in the nested RAD
+    // block as raw hundredths of m/s. Storm-analysis dealiasing reads that
+    // shape, so preserve it instead of dropping it on the worker path.
+    const rawNyquist = packed.nyquistRaw ? packed.nyquistRaw[radialIndex] : Number.NaN;
+    if (Number.isFinite(rawNyquist)) radial.radial = { nyquist_velocity: rawNyquist };
     for (const code of MOMENTS) {
       const slot = packed.moments[code];
       const count = slot.gateCount[radialIndex];
@@ -244,6 +287,7 @@ export function volumeFromPacked(packed: PackedVolume) {
         first_gate: slot.firstGate[radialIndex],
       };
     }
+    radialCache.set(radialIndex, radial);
     return radial;
   };
 
@@ -267,6 +311,12 @@ export function volumeFromPacked(packed: PackedVolume) {
   return {
     data,
     listElevations: () => data.map((_, index) => index),
+    // Phase 22: the renderer chooses the sweep from this summary instead of
+    // materialising every radial of every sweep on the request thread.
+    sweepsMeta: {
+      meanElevation: packed.sweepMeanElevation,
+      momentPresent: Object.fromEntries(MOMENTS.map((code) => [code, packed.moments[code].present])),
+    } as PackedSweepMeta,
   };
 }
 

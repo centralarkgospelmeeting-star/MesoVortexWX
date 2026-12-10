@@ -4,6 +4,7 @@ import { buildObservations, productContext } from '@/lib/mesoai/data-engine';
 import { runDetections } from '@/lib/mesoai/detection-engine';
 import { saveAnalysis } from '@/lib/mesoai/feedback-store';
 import { renderAnalysis } from '@/lib/mesoai/qwen-adapter';
+import { buildStormAnalysis } from '@/lib/radar/storm-analysis';
 import type { AnalysisMode, AnalysisRequest, ModelContext, WarningContext } from '@/lib/mesoai/types';
 import { getModelById } from '@/lib/model-registry';
 import type { SatelliteSelection } from '@/lib/satellite';
@@ -96,7 +97,10 @@ export async function POST(request: Request) {
 
   const [stormResult, lightningResult, outlookResult, alertsResult, mrmsResult, metarResult, lsrResult, mcdResult] = await Promise.allSettled([
     needsRadar
-      ? getJson(new URL(`/api/radar/storm-analysis?site=${encodeURIComponent(site.id)}`, request.url), 75_000)
+      // Phase 22: call the analysis directly instead of self-fetching over HTTP.
+      // It shares the same decoded Level II volume as the radar tiles, so this
+      // removes a duplicate S3 listing, download and synchronous decode.
+      ? buildStormAnalysis(site.id)
       : Promise.resolve(null),
     needsRadar
       ? getJson(new URL('/api/lightning/glm?minutes=5', request.url), 15_000)

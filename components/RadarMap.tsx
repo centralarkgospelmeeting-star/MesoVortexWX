@@ -22,7 +22,33 @@ import { getModelById } from '../lib/model-registry';
 import { isPageVisible } from '../lib/perf/visibility';
 import { fetchSharedJson } from '../lib/perf/shared-fetch';
 import { getRadarRasterRenderConfig } from '../lib/radar/render-config';
+import { level2MomentForProduct } from '../lib/radar/level2-product-map';
 import { distanceMeters, formatArea, formatDistance, polygonAreaMeters2, polylineMeters, type LngLat } from '../lib/map-tools/geo';
+
+/**
+ * Phase 22 — no unexplained blank radar.
+ *
+ * MapLibre exposes only the HTTP status of a failed tile, not the route's JSON
+ * body. This maps the status to an honest sentence that names what failed, why,
+ * and what the operator can do next. When a status alone is not enough, the map
+ * follows up with `/api/radar/availability`, which returns the measured reason
+ * from the same shared volume cache.
+ */
+export function describeRadarFailure(status: number | string, context: { site?: string; product?: string; tilt?: string }): string {
+  const site = context.site || 'this site';
+  const product = (context.product || 'radar').toUpperCase();
+  if (status === 502) {
+    return `RADAR UNAVAILABLE — the upstream Level II source returned 502 for ${site}. The feed is not answering; try again in a minute or choose another radar site.`;
+  }
+  if (status === 503) {
+    return `RADAR UNAVAILABLE — ${site} is temporarily unavailable (503). Try again shortly.`;
+  }
+  if (status === 404) {
+    return `PRODUCT UNAVAILABLE — ${product} is not produced for ${site}. Choose a product this radar measures, or a different site.`;
+  }
+  return `RADAR UNAVAILABLE — ${site} ${product} could not be loaded (${status}). Try another site, or refresh to retry.`;
+}
+
 import { declusterStationPlots, normalizeStationPlots, stationDetailFields, DATA_UNAVAILABLE } from '../lib/surface/station-model';
 import { drawStationModels, hitTestStationModels, type PositionedStationPlot } from '../lib/surface/draw-station-model';
 import { getCompositeSource, COMPOSITE_SOURCES } from '../lib/radar/composite-sources';
@@ -146,6 +172,8 @@ export interface RadarMapProps {
   modelForecastHour?: number;
   onNewScan?: (info: { latencySec: number; timestamp: string; site: string }) => void;
   onSelectSite?: (siteId: string) => void;
+  /** Phase 22: predictive warming — hover intent loads the volume before the click. */
+  onWarmSite?: (siteId: string) => void;
   /** Phase 18A: auto radar selection. Receives the viewport center on moveend. */
   onAutoRadarSelection?: (lat: number, lon: number) => void;
   /** Phase 18C: operator radar smoothing preference (linear vs nearest resampling). */
@@ -460,6 +488,7 @@ export function RadarMap({
   modelForecastHour = 0,
   onNewScan,
   onSelectSite,
+  onWarmSite,
   onSelectWarningFromMap,
   onSelectMcd,
   onMapContextClick,
@@ -708,6 +737,10 @@ export function RadarMap({
   // Tile errors are tracked per raster source. A healthy basemap or a previously
   // loaded product must never suppress a real failure of the active source.
   const activeRasterSourceIdRef = useRef<string>(RADAR_SOURCE_ID);
+  /** Phase 22: the template the active source is actually drawing. */
+  const activeTileTemplateRef = useRef<string>('');
+  /** Phase 22: context used to explain a failed radar tile honestly. */
+  const radarErrorContextRef = useRef<{ site: string; product: string; tilt: string }>({ site: '', product: '', tilt: '' });
   const satOverlayConfigRef = useRef('');
   const rasterTileErrorsRef = useRef<Set<string>>(new Set());
   const tileErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -760,6 +793,7 @@ export function RadarMap({
   const showRadarPillsRef = useRef(showRadarPills);
   const selectedRadarSiteRef = useRef(radarSite);
   const onSelectSiteRef = useRef(onSelectSite);
+  const onWarmSiteRef = useRef(onWarmSite);
   const [mcdStatus, setMcdStatus] = useState<{
     state: 'idle' | 'loading' | 'ready' | 'unavailable';
     count: number;
@@ -882,10 +916,25 @@ export function RadarMap({
       rasterTileErrorsRef.current.add(sourceId);
       if (sourceId !== activeRasterSourceIdRef.current) return;
       if (tileErrorTimerRef.current) clearTimeout(tileErrorTimerRef.current);
-      tileErrorTimerRef.current = setTimeout(() => {
+      tileErrorTimerRef.current = setTimeout(async () => {
         tileErrorTimerRef.current = null;
-        if (rasterTileErrorsRef.current.has(activeRasterSourceIdRef.current)) {
-          setTileError(`Tile Error (${status}): Data unavailable for this region.`);
+        if (!rasterTileErrorsRef.current.has(activeRasterSourceIdRef.current)) return;
+        const context = radarErrorContextRef.current;
+        // Show an honest status-based sentence immediately…
+        setTileError(describeRadarFailure(status, context));
+        if (sourceId !== RADAR_SOURCE_ID || !context.site) return;
+        // …then refine it with the route's measured reason and action. The
+        // volume/negative caches make this probe cheap even during an outage.
+        try {
+          const query = new URLSearchParams({ site: context.site, product: context.product, tilt: context.tilt });
+          const response = await fetch(`/api/radar/availability?${query.toString()}`, { cache: 'no-store' });
+          const info = await response.json();
+          if (info && info.available === false && info.reason) {
+            if (!rasterTileErrorsRef.current.has(activeRasterSourceIdRef.current)) return;
+            setTileError(`${info.reason}${info.action ? ` ${info.action}` : ''}`);
+          }
+        } catch {
+          // Keep the status-based sentence when the probe cannot answer.
         }
       }, 1200);
     };
@@ -893,9 +942,14 @@ export function RadarMap({
     map.on('error', (e: any) => {
       const sourceId = e?.sourceId;
       if (!sourceId || !RASTER_SOURCE_IDS.includes(sourceId)) return;
-      const status = e?.error?.status || e?.status;
-      if (status !== 404 && status !== 503) return;
-      scheduleRasterTileError(sourceId, status);
+      const rawStatus = e?.error?.status ?? e?.status;
+      const status = Number(rawStatus);
+      if (Number.isFinite(status) && status >= 400) {
+        scheduleRasterTileError(sourceId, status);
+        return;
+      }
+      // Network-level tile failures carry no status; still report them.
+      if (rawStatus == null) scheduleRasterTileError(sourceId, 'network');
     });
 
     map.on('sourcedata', (e: any) => {
@@ -907,6 +961,12 @@ export function RadarMap({
       }
       // Only a successfully loaded tile from the active source clears the banner.
       if (e?.tile?.state !== 'loaded') return;
+      // Phase 22: ignore a late `loaded` from the source we just replaced. The
+      // active source must be drawing the current template before its tiles are
+      // allowed to clear the ingest chip or complete a reveal.
+      const activeSource = map.getSource(sourceId) as any;
+      const drawingTemplate = activeSource?.tiles?.[0];
+      if (activeTileTemplateRef.current && drawingTemplate && drawingTemplate !== activeTileTemplateRef.current) return;
       if (sourceId !== activeRasterSourceIdRef.current) return;
       setRadarIngestLoading(false);
       // Phase 21B: a tile of the new scan is on screen, so the reveal has
@@ -1940,6 +2000,13 @@ export function RadarMap({
         clearTimeout(tileErrorTimerRef.current);
         tileErrorTimerRef.current = null;
       }
+      radarErrorContextRef.current = {
+        site: site.radarId,
+        // Probe availability with the Level II moment the tile URL actually
+        // renders, not the operator-facing product key.
+        product: mode === 'Satellite' ? '' : (level2MomentForProduct(product) ?? product),
+        tilt,
+      };
       let tileUrl = '';
       let archiveAvailable = false;
       let verifiedScanTime = '';
@@ -2079,7 +2146,7 @@ export function RadarMap({
           if (!res.ok) {
             if (map.getLayer(rasterLayerId)) map.removeLayer(rasterLayerId);
             if (map.getSource(rasterSourceId)) map.removeSource(rasterSourceId);
-            setTileError(`Product "${product.toUpperCase()}" is unavailable.`);
+            setTileError(`PRODUCT UNAVAILABLE — ${product.toUpperCase()} is not produced for ${site.radarId}. Choose a product this radar measures, or a different site.`);
             setLiveOnly(false);
             return;
           }
@@ -2110,7 +2177,7 @@ export function RadarMap({
         } catch {
           if (map.getLayer(rasterLayerId)) map.removeLayer(rasterLayerId);
           if (map.getSource(rasterSourceId)) map.removeSource(rasterSourceId);
-          setTileError(`Network error loading ${product.toUpperCase()}.`);
+          setTileError(`RADAR SOURCE UNAVAILABLE — the frames service could not be reached for ${site.radarId} ${product.toUpperCase()}. Check the connection, then retry or choose another site.`);
           setLiveOnly(false);
           return;
         }
@@ -2196,6 +2263,7 @@ export function RadarMap({
       if (!needsRebuild && existingSource && typeof existingSource.setTiles === 'function') {
         // Switch raster tiles without rebuilding the map or tearing down layers.
         existingSource.setTiles([tileUrl]);
+        activeTileTemplateRef.current = tileUrl;
         if (!map.getLayer(rasterLayerId)) {
           map.addLayer(
             {
@@ -2232,6 +2300,7 @@ export function RadarMap({
 
         map.addSource(rasterSourceId, source);
         satelliteSourceConfigRef.current = isSatelliteMode ? satelliteSourceConfig : '';
+        activeTileTemplateRef.current = tileUrl;
 
         map.addLayer(
           {
@@ -2640,6 +2709,9 @@ export function RadarMap({
           e.stopPropagation();
           onSelectSiteRef.current?.(s.id);
         };
+        // Phase 22: hovering a tower pill is visible intent — warm that site's
+        // volume before the click so the switch lands on a cached scan.
+        pill.onmouseenter = () => onWarmSiteRef.current?.(s.id);
 
         const marker = new maplibregl.Marker({ element: pill })
           .setLngLat([s.lon, s.lat])
@@ -3110,6 +3182,9 @@ export function RadarMap({
   useEffect(() => {
     onSelectSiteRef.current = onSelectSite;
   }, [onSelectSite]);
+  useEffect(() => {
+    onWarmSiteRef.current = onWarmSite;
+  }, [onWarmSite]);
 
   useEffect(() => {
     alertFeaturesRef.current = alertFeatures;
@@ -3460,10 +3535,13 @@ export function RadarMap({
       )}
 
       {tileError && !tileErrorDismissed && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-xl border border-red-500/60 bg-[#0b1220] px-4 py-2 font-mono text-xs text-red-400 shadow-2xl">
-          <span>⚠️</span>
-          <span>{tileError}</span>
-          <button type="button" onClick={() => setTileErrorDismissed(true)} className="ml-1 text-slate-400 hover:text-white" aria-label="Dismiss error">×</button>
+        <div
+          data-tile-error="true"
+          className="absolute top-16 left-1/2 z-50 flex max-w-[min(34rem,calc(100vw-1.5rem))] -translate-x-1/2 items-start gap-2 rounded-xl border border-red-500/60 bg-[#0b1220] px-4 py-2 font-mono text-xs leading-snug text-red-300 shadow-2xl"
+        >
+          <span aria-hidden>⚠️</span>
+          <span className="min-w-0 flex-1">{tileError}</span>
+          <button type="button" onClick={() => setTileErrorDismissed(true)} className="ml-1 shrink-0 text-slate-400 hover:text-white" aria-label="Dismiss error">×</button>
         </div>
       )}
 

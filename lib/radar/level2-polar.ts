@@ -1,6 +1,6 @@
 import { RADAR_SITES, type RadarSite } from '../radar-config';
 import { colorFromPalette, resolvePalette, resolvePaletteForProduct, type TilePalette } from './tile-palettes';
-import { level2DecodeWorker, volumeFromPacked, type PackedVolume } from './level2-worker';
+import { level2DecodeWorker, volumeFromPacked, type PackedMomentCode, type PackedSweepMeta, type PackedVolume } from './level2-worker';
 
 /**
  * Phase 18A added `sr_ref`, `sr_vel` and `phi`.
@@ -22,12 +22,16 @@ type Radial = Level2Radial;
 type Level2Volume = {
   data: Array<Array<{ record?: Radial }> | undefined>;
   listElevations(): number[];
+  /** Phase 22: present only on the worker-wrapped volume. */
+  sweepsMeta?: PackedSweepMeta;
 };
 
 export interface PolarTileFrame {
   volume: Level2Volume;
   time: string;
   site: RadarSite;
+  /** Phase 22: cold-site breakdown, present only when this call loaded it. */
+  timings?: { indexMs: number; downloadMs: number; decodeMs: number };
 }
 
 type CacheItem = { at: number; promise: Promise<PolarTileFrame> };
@@ -73,6 +77,42 @@ function volumeCache(): Map<string, CacheItem> {
 /** S3 key listing per site. A new key appears only when a new scan is published. */
 const INDEX_CACHE = new Map<string, { at: number; promise: Promise<{ key: string; time: Date }> }>();
 
+/**
+ * Phase 22 — negative cache.
+ *
+ * A failing upstream (S3 502, site offline) used to be retried by every
+ * subsequent tile request and by MesoAI's analysis. With ~48 tiles per viewport
+ * that produced a burst of identical failed fetches and made a single outage
+ * take minutes to clear. A failure is remembered for a few seconds: long enough
+ * to stop the storm, short enough that recovery is picked up promptly.
+ */
+const FAILURE_TTL_MS = 8_000;
+const FAILURES = new Map<string, { at: number; error: Error }>();
+
+function cachedFailure(key: string): Error | null {
+  const hit = FAILURES.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > FAILURE_TTL_MS) {
+    FAILURES.delete(key);
+    return null;
+  }
+  return hit.error;
+}
+
+function rememberFailure(key: string, error: unknown): void {
+  const normalised = error instanceof Error ? error : new Error(String(error));
+  FAILURES.set(key, { at: Date.now(), error: normalised });
+  while (FAILURES.size > 64) {
+    const oldest = FAILURES.keys().next().value;
+    if (oldest === undefined || oldest === key) break;
+    FAILURES.delete(oldest);
+  }
+}
+
+function clearFailure(key: string): void {
+  FAILURES.delete(key);
+}
+
 function siteFor(id: string): RadarSite | undefined {
   const key = id.toUpperCase();
   return RADAR_SITES.find((site) => site.network === 'NEXRAD' && (site.id === key || site.radarId === key || site.radarId === key.replace(/^K/, '')));
@@ -83,6 +123,9 @@ function s3Keys(xml: string): string[] {
 }
 
 async function latestObject(site: RadarSite): Promise<{ key: string; time: Date }> {
+  const failureKey = `index|${site.id}`;
+  const failure = cachedFailure(failureKey);
+  if (failure) throw failure;
   const cached = INDEX_CACHE.get(site.id);
   if (cached && Date.now() - cached.at < INDEX_TTL_MS) return cached.promise;
   if (cached) INDEX_CACHE.delete(site.id);
@@ -111,14 +154,20 @@ async function latestObject(site: RadarSite): Promise<{ key: string; time: Date 
 
   INDEX_CACHE.set(site.id, { at: Date.now(), promise });
   try {
-    return await promise;
+    const result = await promise;
+    clearFailure(failureKey);
+    return result;
   } catch (error) {
     INDEX_CACHE.delete(site.id);
+    rememberFailure(failureKey, error);
     throw error;
   }
 }
 
 async function loadVolume(site: RadarSite): Promise<PolarTileFrame> {
+  const failureKey = `volume|${site.id}`;
+  const failure = cachedFailure(failureKey);
+  if (failure) throw failure;
   const cache = volumeCache();
   const cached = cache.get(site.id);
   if (cached && Date.now() - cached.at < VOLUME_TTL_MS) {
@@ -130,7 +179,10 @@ async function loadVolume(site: RadarSite): Promise<PolarTileFrame> {
   if (cached) cache.delete(site.id);
 
   const promise = (async () => {
+    const indexStartedAt = Date.now();
     const { key, time } = await latestObject(site);
+    const indexMs = Date.now() - indexStartedAt;
+    const downloadStartedAt = Date.now();
     const res = await fetch(`${LEVEL2}/${key.split('/').map(encodeURIComponent).join('/')}`, {
       cache: 'no-store',
       signal: AbortSignal.timeout(25_000),
@@ -138,6 +190,7 @@ async function loadVolume(site: RadarSite): Promise<PolarTileFrame> {
     if (!res.ok) throw new Error(`Level II scan download returned ${res.status}`);
     if (Number(res.headers.get('content-length') || 0) > 50_000_000) throw new Error('Level II scan exceeds the 50 MB safety limit');
     const buffer = Buffer.from(await res.arrayBuffer());
+    const downloadMs = Date.now() - downloadStartedAt;
     if (buffer.length > 50_000_000) throw new Error('Level II scan exceeds the 50 MB safety limit');
 
     // Phase 21D: the decode runs in a worker thread. Measured: 5.3 s of decode
@@ -145,12 +198,13 @@ async function loadVolume(site: RadarSite): Promise<PolarTileFrame> {
     // transferred rather than copied, and the main thread stays responsive (the
     // event loop kept ticking throughout the decode). If the worker cannot be
     // used, fall back to decoding here — the values are identical either way.
+    const decodeStartedAt = Date.now();
     if (!level2DecodeWorker.unavailable) {
       const arrayBuffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
       const packed: PackedVolume = await level2DecodeWorker.decode(arrayBuffer, time.toISOString());
       const volume = volumeFromPacked(packed) as unknown as Level2Volume;
       if (!volume.listElevations().length) throw new Error('Downloaded Level II volume contains no radar elevations');
-      return { volume, time: time.toISOString(), site };
+      return { volume, time: time.toISOString(), site, timings: { indexMs, downloadMs, decodeMs: Date.now() - decodeStartedAt } };
     }
 
     // Fallback: decode on the request thread. Kept for runtimes where
@@ -160,7 +214,7 @@ async function loadVolume(site: RadarSite): Promise<PolarTileFrame> {
     };
     const volume = new Level2Radar(buffer, { logger: false });
     if (!volume.listElevations().length) throw new Error('Downloaded Level II volume contains no radar elevations');
-    return { volume, time: time.toISOString(), site };
+    return { volume, time: time.toISOString(), site, timings: { indexMs, downloadMs, decodeMs: Date.now() - decodeStartedAt } };
   })();
 
   cache.set(site.id, { at: Date.now(), promise });
@@ -172,9 +226,12 @@ async function loadVolume(site: RadarSite): Promise<PolarTileFrame> {
     cache.delete(oldest);
   }
   try {
-    return await promise;
+    const result = await promise;
+    clearFailure(failureKey);
+    return result;
   } catch (error) {
     cache.delete(site.id);
+    rememberFailure(failureKey, error);
     throw error;
   }
 }
@@ -257,11 +314,51 @@ function tileIndex(frame: PolarTileFrame, product: PolarMoment, tilt: number): T
   return index;
 }
 
+/** Product → packed moment code. Mirrors `momentFor` exactly. */
+export function momentCode(product: PolarMoment): PackedMomentCode {
+  if (product === 'cc' || product === 'min_cc') return 'rho';
+  if (product === 'zdr') return 'zdr';
+  if (product === 'sw') return 'spectrum';
+  if (product === 'gate' || product === 'sr_vel') return 'velocity';
+  if (product === 'sr_ref') return 'reflect';
+  return 'phi';
+}
+
 function bestElevation(volume: Level2Volume, degrees: number, product?: PolarMoment): Radial[] {
+  const elevations = volume.listElevations();
+  const meta = volume.sweepsMeta;
+
+  // Phase 22: the worker already averaged every sweep's elevation and counted
+  // the radials that carry each moment. Choosing the sweep from that summary
+  // avoids materialising all ~6,500 radials of a 12-sweep volume just to throw
+  // all but one sweep away (measured 0.46 s of first-tile lazy materialisation).
+  if (meta?.meanElevation) {
+    let bestIndex = -1;
+    let bestDifference = Number.POSITIVE_INFINITY;
+    let bestMomentRadials = -1;
+    const code = product ? momentCode(product) : null;
+    for (let order = 0; order < elevations.length; order += 1) {
+      const angle = meta.meanElevation[order];
+      if (!Number.isFinite(angle)) continue;
+      const difference = Math.abs(angle - degrees);
+      const momentRadials = code ? (meta.momentPresent[code]?.[order] ?? 0) : 0;
+      if (difference < bestDifference - 0.02 || (Math.abs(difference - bestDifference) <= 0.02 && momentRadials > bestMomentRadials)) {
+        bestDifference = difference;
+        bestMomentRadials = momentRadials;
+        bestIndex = order;
+      }
+    }
+    if (bestIndex < 0) return [];
+    return (volume.data[elevations[bestIndex]] || [])
+      .map((item) => item.record)
+      .filter((record): record is Radial => Boolean(record));
+  }
+
+  // Synchronous fallback volume (no packed summary): derive from the radials.
   let best: Radial[] = [];
   let bestDifference = Number.POSITIVE_INFINITY;
   let bestMomentRadials = -1;
-  for (const elevation of volume.listElevations()) {
+  for (const elevation of elevations) {
     const radials = (volume.data[elevation] || []).map((item) => item.record).filter((record): record is Radial => Boolean(record));
     const angles = radials.map((radial) => radial.elevation_angle).filter((angle): angle is number => Number.isFinite(angle));
     if (!angles.length) continue;
@@ -705,6 +802,54 @@ export async function fetchLevel2Frame(siteId: string): Promise<PolarTileFrame> 
   const site = siteFor(siteId);
   if (!site) throw new Error(`Unknown NEXRAD site "${siteId}"`);
   return loadVolume(site);
+}
+
+/**
+ * Phase 22 — a single honest answer to "is this product available for this
+ * site right now?". Used by the failure banner so a 502 never becomes a blank
+ * map with no explanation: the route returns the measured reason and the action
+ * an operator can take.
+ */
+export type Level2Availability = {
+  available: boolean;
+  reason: string | null;
+  action: string | null;
+  scanTime: string | null;
+};
+
+export async function level2Availability(siteId: string, product: PolarMoment, tilt: number): Promise<Level2Availability> {
+  const site = siteFor(siteId);
+  if (!site) {
+    return {
+      available: false,
+      reason: `DATA UNAVAILABLE — Unknown NEXRAD site "${siteId}".`,
+      action: 'Choose a NEXRAD site from the radar selector.',
+      scanTime: null,
+    };
+  }
+  let frame: PolarTileFrame;
+  try {
+    frame = await loadVolume(site);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return {
+      available: false,
+      reason: `DATA UNAVAILABLE — ${site.id}: ${detail}`,
+      action: 'The upstream Level II feed did not return a scan. Try again in a minute or choose another site.',
+      scanTime: null,
+    };
+  }
+  const radials = bestElevation(frame.volume, tilt, product);
+  const hasMoment = radials.some((radial) => momentFor(radial, product)?.moment_data?.length);
+  if (!hasMoment) {
+    return {
+      available: false,
+      reason: `DATA UNAVAILABLE — ${product.toUpperCase()} is not present in the ${tilt}° scan for ${site.id}.`,
+      action: 'Choose a product this radar measures (reflectivity, velocity, spectrum width, correlation) or a different site.',
+      scanTime: frame.time,
+    };
+  }
+  return { available: true, reason: null, action: null, scanTime: frame.time };
 }
 
 /** Summarize measured sweeps/moments in the current live Level II volume. */

@@ -1403,6 +1403,25 @@ export default function MesoVortexWorkstation() {
   }, [activeProduct, tilt, colorTable]);
 
   /**
+   * Phase 22 — predictive warming on visible intent.
+   *
+   * The volume is the expensive part of a cold site, so warming it when the
+   * operator has shown intent (opening the Radar Workspace, activating an
+   * expert pane) turns the click that follows into a cache hit. This only
+   * downloads and decodes real data; nothing is rendered or fabricated.
+   */
+  useEffect(() => {
+    if (!radarWorkspaceOpen || !controlSiteId) return;
+    warmRadarSite(controlSiteId);
+  }, [radarWorkspaceOpen, controlSiteId, warmRadarSite]);
+
+  useEffect(() => {
+    if (!expertMode) return;
+    const paneSite = expertPaneById(activeExpertPane)?.radarSite;
+    if (paneSite) warmRadarSite(paneSite);
+  }, [expertMode, activeExpertPane, warmRadarSite]);
+
+  /**
    * Phase 21B: warm only — no state change. Hovering a warning or a search
    * result starts the Level II volume fetch before the operator commits, so
    * the ~5-8 s fetch is already finished when they click.
@@ -1799,6 +1818,9 @@ export default function MesoVortexWorkstation() {
       if (!autoRadarRef.current) return;
       const nearest = nearestRadarSite(lat, lon);
       if (!nearest || nearest.site.id === radarSiteRef.current) return;
+      // Phase 22: the viewport has already told us which radar it needs; start
+      // loading it now so the switch does not wait on a cold decode.
+      warmRadarSite(nearest.site.id);
       setRadarSite(nearest.site.id);
     },
     showWatches: mapWatches,
@@ -1859,6 +1881,8 @@ export default function MesoVortexWorkstation() {
     toolDrawings,
     focusTarget,
     onSelectSite: (id: string) => setRadarSite(id),
+    // Phase 22: hovering a radar tower pill warms that site before the click.
+    onWarmSite: warmRadarSite,
   } as const;
 
   const currentPlaybackFrame = playbackFrames[playbackIndex] || null;

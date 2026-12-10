@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { RADAR_SITES } from '../../../../lib/radar-config';
 import { canonicalRadarProductId, getRadarCapability } from '../../../../lib/radar/capability-matrix';
 import { fetchIemScanList, fetchLatestIemScan } from '../../../../lib/radar/iem-scan-time';
+import { level2MomentForProduct } from '../../../../lib/radar/level2-product-map';
 
 export const dynamic = 'force-dynamic';
 
@@ -129,6 +130,11 @@ export async function GET(request: Request) {
     provider = 'NOAA NEXRAD Level II (single radar)';
     latestTileUrl = `/api/radar/level2-tile?site=${encodeURIComponent(site.id)}&product=${cap.id}&tilt=${encodeURIComponent(tilt)}&z={z}&x={x}&y={y}`;
   } else if (cap.id === 'super_res_ref' || cap.id === 'super_res_vel' || cap.id === 'phi') {
+    // Phase 18A/22: raw Level II moments. Level II is the super-resolution
+    // feed, so these supersede the legacy Level III rasters as the preferred
+    // default. The product-to-moment mapping is shared with the map's failure
+    // banner through `level2MomentForProduct`: 'super_res_ref' -> 'sr_ref',
+    // 'super_res_vel' -> 'sr_vel', and 'phi' -> 'phi'.
     // Phase 18A: raw Level II moments. Level II is the super-resolution feed,
     // so these supersede the legacy Level III rasters as the preferred default.
     if (!cap.tiltSupport.includes(tilt)) {
@@ -142,9 +148,7 @@ export async function GET(request: Request) {
       : cap.id === 'super_res_vel' ? 'VEL (Level II radial velocity)'
         : 'PS (Level II differential phase)';
     provider = 'NOAA NEXRAD Level II (single radar)';
-    const level2Moment = cap.id === 'super_res_ref' ? 'sr_ref'
-      : cap.id === 'super_res_vel' ? 'sr_vel'
-        : 'phi';
+    const level2Moment = level2MomentForProduct(cap.id) ?? 'sr_ref';
     // Phase 18C: the selected color table is applied when this app renders
     // the tiles itself. Only the Level II moments are self-rendered; the
     // IEM raster products carry a baked-in palette (see /api/radar/tile).
