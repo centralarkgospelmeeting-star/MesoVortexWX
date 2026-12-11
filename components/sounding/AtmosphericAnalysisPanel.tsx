@@ -11,7 +11,16 @@ import {
   type SoundingLevel,
 } from '../../lib/sounding/analysis';
 
-type Props = { open: boolean; lat: number; lon: number; onClose: () => void; soundingType?: 'observed' | 'forecast' };
+type Props = {
+  open: boolean;
+  lat: number;
+  lon: number;
+  onClose: () => void;
+  soundingType?: 'observed' | 'forecast';
+  /** Phase 24B: re-point the analysis at a location the operator picks. */
+  onPickPoint?: () => void;
+  pickingPoint?: boolean;
+};
 
 type Loaded = {
   station: string;
@@ -70,7 +79,7 @@ function parcelAtHeight(path: Array<{ heightM: number; tempC: number }>, heightM
 }
 
 /** Atmospheric Analysis: real sounding levels only, no default parameters. */
-export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType = 'observed' }: Props) {
+export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType = 'observed', onPickPoint, pickingPoint = false }: Props) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loading, setLoading] = useState(false);
   const [size, setSize] = useState({ w: 720, h: 560 });
@@ -322,6 +331,18 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
       <div className="flex items-center justify-between border-b border-slate-700 px-3 py-2">
         <div className="text-[11px] font-black uppercase tracking-wider text-sky-300">Atmospheric Analysis · {loaded?.station || 'Loading…'}</div>
         <div className="flex items-center gap-2">
+          {onPickPoint && (
+            <button
+              type="button"
+              onClick={onPickPoint}
+              aria-pressed={pickingPoint}
+              className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${pickingPoint ? 'border-amber-500 bg-amber-900/40 text-amber-200' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`}
+              title="Click the map to move this analysis to another point"
+              data-sounding-pick-point="true"
+            >
+              {pickingPoint ? 'Click the map…' : 'Pick point'}
+            </button>
+          )}
           <div className="flex items-center gap-1" data-sounding-toggle="true">
             <button type="button" onClick={() => setKind('observed')} aria-pressed={kind==='observed'} className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${kind==='observed' ? 'bg-sky-900/40 text-sky-200' : 'text-slate-400 hover:bg-slate-800'}`}>Observed</button>
             <button type="button" onClick={() => setKind('forecast')} aria-pressed={kind==='forecast'} className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${kind==='forecast' ? 'bg-sky-900/40 text-sky-200' : 'text-slate-400 hover:bg-slate-800'}`}>Forecast</button>
@@ -334,6 +355,11 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
       {!collapsed && (
         <>
           <div className="min-h-0 flex-1 overflow-auto p-3">
+            {pickingPoint && (
+              <div className="mb-2 rounded border border-amber-600/50 bg-amber-950/30 px-2 py-1 text-[10px] text-amber-200" data-sounding-picking="true">
+                Click anywhere on the map: the observed profile and the hodograph will rebuild for that point.
+              </div>
+            )}
             <div className="mb-2 text-[10px] text-slate-500">
               {loading ? 'Reading real sounding levels…' : loaded?.error || `${loaded?.source} · ${loaded?.kind === 'forecast' ? 'valid' : 'observed'} ${loaded?.validAt || loaded?.observedAt || 'time unavailable'} · ${loaded?.location || `${lat.toFixed(3)}, ${lon.toFixed(3)}`}`}
             </div>

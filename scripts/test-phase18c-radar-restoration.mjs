@@ -63,7 +63,9 @@ assert.match(frames, /cap\.archiveSupport !== 'NONE'/, 'only products with verif
 /* -------------------------------------------------------------------------
  * P0-3  Color table restoration
  * ----------------------------------------------------------------------- */
-assert.match(renderConfig === '' ? '' : level2Route, /resolvePalette\(params\.get\('palette'\)\)/, 'the Level II tile route must accept a palette');
+assert.match(level2Route, /resolvePaletteForProduct\(/, 'the Level II tile route must resolve the selected palette for the product family');
+assert.match(level2Route, /params\.get\('palette'\)/, 'the Level II tile route must accept a palette parameter');
+assert.match(level2Route, /decodePaletteStops\(params\.get\('paletteStops'\)\)/, 'the Level II tile route must accept imported palette stops');
 assert.match(level2Route, /level2RgbaTile\(frame, product, tilt, z, x, y, 256, palette/, 'the route must pass the palette into the renderer');
 // Phase 18D forwarded the clutter floor alongside the palette.
 assert.match(level2Route, /clutterFloorDbz\)/, 'the route must pass the clutter floor into the renderer');
@@ -161,7 +163,7 @@ for (const file of ['app/api/radar/tilt-availability/route.ts', 'app/api/nexrad/
   const source = load(file);
   assert.doesNotMatch(source, /Math\.random/, `${file} must be deterministic`);
 }
-assert.match(level2Route, /resolvePalette\(params\.get\('palette'\)\)/, 'the palette must resolve through the shared table module');
+assert.match(level2Route, /resolvePaletteForProduct\(/, 'the palette must resolve through the shared table module');
 assert.match(frames, /IEM published only one scan/, 'a one-scan product must say so instead of claiming a loop');
 assert.match(frames, /No verified archive for/, 'a product without archive must stay LIVE ONLY');
 

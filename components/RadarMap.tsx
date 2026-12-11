@@ -23,6 +23,7 @@ import { isPageVisible } from '../lib/perf/visibility';
 import { fetchSharedJson } from '../lib/perf/shared-fetch';
 import { getRadarRasterRenderConfig } from '../lib/radar/render-config';
 import { level2MomentForProduct } from '../lib/radar/level2-product-map';
+import { encodePaletteStops, type PaletteFamily, type TransferredStop } from '../lib/radar/palette-transfer';
 import { distanceMeters, formatArea, formatDistance, polygonAreaMeters2, polylineMeters, type LngLat } from '../lib/map-tools/geo';
 
 /**
@@ -182,6 +183,9 @@ export interface RadarMapProps {
   radarFade?: boolean;
   /** Phase 18C: selected color table (nws | br | vel | cc). */
   colorTable?: string;
+  /** Phase 24B: stops of an imported custom palette, when one is selected. */
+  paletteStops?: TransferredStop[] | null;
+  paletteFamily?: PaletteFamily;
   /** Phase 18D: reflectivity dBZ clutter floor. 0 disables the filter. */
   clutterFloorDbz?: number;
   onSelectWarningFromMap?: (w: any, lat?: number, lon?: number) => void;
@@ -437,6 +441,8 @@ export function RadarMap({
   smoothing,
   radarFade,
   colorTable,
+  paletteStops = null,
+  paletteFamily = 'reflectivity',
   clutterFloorDbz = 0,
   crossSectionMode = false,
   inspectionMode = false,
@@ -514,6 +520,15 @@ export function RadarMap({
    * previous site's radar, so the map says so instead of showing stale data.
    */
   const [radarIngestLoading, setRadarIngestLoading] = useState(false);
+  /**
+   * Phase 24B: whether the load in progress is this session's first for the
+   * site, or a scan refresh. The chip used to always say "First scan fetch for
+   * this site takes a few seconds", which is wrong for an update that arrives
+   * minutes into a storm and reads as a broken radar.
+   */
+  const [radarIngestFirst, setRadarIngestFirst] = useState(true);
+  /** Sites whose tiles have actually been drawn in this session. */
+  const drawnSitesRef = useRef<Set<string>>(new Set());
   /**
    * Phase 21B: true once the new raster's first tile has actually arrived.
    * FastScan used to run for a fixed FASTSCAN_REVEAL_MS and stop on the timer,
@@ -969,6 +984,7 @@ export function RadarMap({
       if (activeTileTemplateRef.current && drawingTemplate && drawingTemplate !== activeTileTemplateRef.current) return;
       if (sourceId !== activeRasterSourceIdRef.current) return;
       setRadarIngestLoading(false);
+      drawnSitesRef.current.add(selectedRadarSiteRef.current);
       // Phase 21B: a tile of the new scan is on screen, so the reveal has
       // something to reveal. Complete it now instead of on a timer.
       if (revealFrameRef.current !== null) revealArrivedRef.current = true;
@@ -2140,7 +2156,7 @@ export function RadarMap({
       } else {
         try {
           const res = await fetch(
-            `/api/nexrad/frames?site=${encodeURIComponent(site.radarId)}&product=${encodeURIComponent(product)}&tilt=${encodeURIComponent(tilt)}${colorTable ? `&palette=${encodeURIComponent(colorTable)}` : ''}${clutterFloorDbz && clutterFloorDbz > 0 ? `&clutter=${clutterFloorDbz}` : ''}`,
+            `/api/nexrad/frames?site=${encodeURIComponent(site.radarId)}&product=${encodeURIComponent(product)}&tilt=${encodeURIComponent(tilt)}${colorTable ? `&palette=${encodeURIComponent(colorTable)}` : ''}${paletteStops && paletteStops.length ? `&paletteStops=${encodeURIComponent(encodePaletteStops(paletteFamily, paletteStops))}` : ''}${clutterFloorDbz && clutterFloorDbz > 0 ? `&clutter=${clutterFloorDbz}` : ''}`,
             { cache: 'no-store' }
           );
           if (!res.ok) {
@@ -2189,7 +2205,10 @@ export function RadarMap({
 
       // Phase 21A: only arm the ingest notice when the tiles actually change,
       // so a cached re-render never flashes a spinner.
-      if (!isSatelliteMode && tileUrl !== prevTileUrlRef.current) setRadarIngestLoading(true);
+      if (!isSatelliteMode && tileUrl !== prevTileUrlRef.current) {
+        setRadarIngestFirst(!drawnSitesRef.current.has(site.radarId));
+        setRadarIngestLoading(true);
+      }
 
       const scanKey = pendingScanKeyRef.current;
       const scanContext = `${product}|${site.radarId}|${tilt}`;
@@ -3512,7 +3531,7 @@ export function RadarMap({
   })();
 
   return (
-    <div style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'hidden', cursor: (crossSectionMode || inspectionMode) ? 'crosshair' : 'default' }}>
+    <div style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'hidden', cursor: (crossSectionMode || inspectionMode || toolMode === 'sounding') ? 'crosshair' : 'default' }}>
       <div ref={containerRef} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: '#071426' }} />
       <canvas ref={stationCanvasRef} data-station-model-canvas="true" style={{ position: 'absolute', inset: 0, zIndex: 6, pointerEvents: 'none' }} />
       <canvas ref={sweepCanvasRef} className="radar-sweep-canvas" />
@@ -3589,8 +3608,10 @@ export function RadarMap({
           className="absolute top-24 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-xl border border-sky-500/60 bg-[#0b1220]/95 px-3 py-1.5 font-mono text-[11px] font-bold text-sky-200 shadow-2xl"
         >
           <span className="h-2 w-2 rounded-full bg-sky-400" />
-          <span>LOADING {site.radarId} RADAR</span>
-          <span className="font-normal text-slate-400">First scan fetch for this site takes a few seconds</span>
+          <span>{radarIngestFirst ? `LOADING ${site.radarId} RADAR` : `UPDATING ${site.radarId} RADAR`}</span>
+          <span className="font-normal text-slate-400">
+            {radarIngestFirst ? 'First scan fetch for this site takes a few seconds' : 'Newer scan loading — the previous volume is still on screen'}
+          </span>
         </div>
       )}
 

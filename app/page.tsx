@@ -38,7 +38,9 @@ import { playEmergencyReminder } from '../lib/alerts/audio';
 import { isPageVisible } from '../lib/perf/visibility';
 import { AlertDetailsPanel, buildLocationContext } from '../components/AlertDetailsPanel';
 import { alertFocusTarget, distanceMeters } from '../lib/map-tools/geo';
-import { nearestRadarSite, RADAR_RANGE_KM } from '../lib/radar-utils';
+import { nearestRadarSite, RADAR_RANGE_KM, haversineKm } from '../lib/radar-utils';
+import { decideAutoRadarSite } from '../lib/radar/auto-radar-policy';
+import { isLevel2Product } from '../lib/radar/level2-product-map';
 import { getCompositeSource, COMPOSITE_SOURCES } from '../lib/radar/composite-sources';
 import { ProductInfoBanner } from '../components/ProductInfoBanner';
 import { ReportDetailPopup, type ReportDetail } from '../components/reports/ReportDetailPopup';
@@ -75,6 +77,39 @@ import {
 } from '../lib/satellite';
 import { MODEL_CATALOG, getModelById } from '../lib/model-registry';
 import { parsePal, type PalTable } from '../lib/pal';
+import { paletteQueryFor, type PaletteFamily, type TransferredStop } from '../lib/radar/palette-transfer';
+
+/** Phase 24B: an imported color table, remembered per moment family. */
+type CustomPalette = { id: string; name: string; family: PaletteFamily; stops: TransferredStop[] };
+
+const CUSTOM_PALETTE_KEY = 'mesovortex_custom_palettes_v1';
+
+/** Read imported palettes from local storage; never throws, never invents data. */
+function loadCustomPalettes(): CustomPalette[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_PALETTE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((entry: any) => entry && typeof entry.id === 'string' && Array.isArray(entry.stops) && entry.stops.length)
+      .map((entry: any) => ({ id: String(entry.id), name: String(entry.name || entry.id), family: entry.family, stops: entry.stops }));
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomPalettes(entries: CustomPalette[]): void {
+  if (typeof window === 'undefined') return;
+  try { window.localStorage.setItem(CUSTOM_PALETTE_KEY, JSON.stringify(entries.slice(-12))); } catch { /* storage is optional */ }
+}
+
+/** The moment family a product is rendered for — mirrors the palette families. */
+function paletteFamilyForProduct(product: string): PaletteFamily {
+  if (['super_res_vel', 'vel', 'srvel'].includes(product)) return 'velocity';
+  if (['phi', 'cc', 'min_cc', 'zdr', 'kdp', 'sw'].includes(product)) return 'polarimetric';
+  return 'reflectivity';
+}
 import { DEFAULT_ALERT_SETTINGS, loadAlertSettings, saveAlertSettings, applyAlertSettingsToAlert, type AlertSettings } from '../lib/alerts/settings';
 import { PANEL_Z } from '../lib/ui/panel-layers';
 import type { ExpertPaneId } from '../lib/ui/pane-modes';
@@ -344,6 +379,8 @@ type UserPrefs = {
   radarSite: string;
   /** Phase 18A: follow the nearest radar automatically while the map moves. */
   autoRadar: boolean;
+  /** Phase 24B: when true the addressed radar never follows the map camera. */
+  radarLocked: boolean;
   /** Phase 18D: reflectivity dBZ clutter floor. 0 disables the filter. */
   clutterFloorDbz: number;
   /** Phase 21: tile cross-fade preference. */
@@ -421,6 +458,8 @@ const DEFAULT_PREFS: UserPrefs = {
   openPanel: null,
   broadcastMode: false,
   presenterMode: false,
+  // Phase 24B: the radar lock is off by default.
+  radarLocked: false,
   observationMode: false,
   observationSubMode: 'observation',
   modelId: 'gdps-geml',
@@ -459,6 +498,7 @@ function loadUserPrefs(): UserPrefs {
       tilt: typeof p.tilt === 'string' && /^\d+(?:\.\d+)?$/.test(p.tilt) ? p.tilt : DEFAULT_PREFS.tilt,
       radarSite: typeof p.radarSite === 'string' ? p.radarSite : DEFAULT_PREFS.radarSite,
       autoRadar: typeof p.autoRadar === 'boolean' ? p.autoRadar : DEFAULT_PREFS.autoRadar,
+      radarLocked: typeof p.radarLocked === 'boolean' ? p.radarLocked : false,
       clutterFloorDbz: typeof p.clutterFloorDbz === 'number' && Number.isFinite(p.clutterFloorDbz)
         ? Math.max(0, Math.min(45, Math.round(p.clutterFloorDbz)))
         : DEFAULT_PREFS.clutterFloorDbz,
@@ -573,14 +613,21 @@ export default function MesoVortexWorkstation() {
   }, [product]);
   const [radarSite, setRadarSite] = useState(initialPrefs.radarSite);
   const [autoRadar, setAutoRadar] = useState(initialPrefs.autoRadar);
+  // Phase 24B: an explicit lock, so "stop moving my radar" is a control rather
+  // than "turn auto-radar off and hope".
+  const [radarLocked, setRadarLocked] = useState(initialPrefs.radarLocked);
   const [clutterFloorDbz, setClutterFloorDbz] = useState(initialPrefs.clutterFloorDbz);
   const clutterFloorRef = useRef(clutterFloorDbz);
   useEffect(() => { clutterFloorRef.current = clutterFloorDbz; }, [clutterFloorDbz]);
   // Refs keep the camera-callback handler stable without re-binding the map
   // every time the site or the setting changes.
   const autoRadarRef = useRef(autoRadar);
+  // Phase 24B: when the operator locks the radar, following stops with it.
+  const radarLockedRef = useRef(radarLocked);
+  const lastAutoSwitchAtRef = useRef(0);
   const radarSiteRef = useRef(radarSite);
   useEffect(() => { autoRadarRef.current = autoRadar; }, [autoRadar]);
+  useEffect(() => { radarLockedRef.current = radarLocked; }, [radarLocked]);
   useEffect(() => { radarSiteRef.current = radarSite; }, [radarSite]);
   const [maxRefWindow, setMaxRefWindow] = useState(10);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -686,8 +733,22 @@ export default function MesoVortexWorkstation() {
   const [colorTable, setColorTable] = useState(initialPrefs.colorTable);
   const [velocityUnit, setVelocityUnit] = useState<'mph' | 'knots' | 'kmh'>('mph');
   const [warningPopup, setWarningPopup] = useState(true);
+  /** Phase 24B: true while the next map click re-points the sounding. */
+  const [soundingPickArmed, setSoundingPickArmed] = useState(false);
   const [importedPal, setImportedPal] = useState<PalTable | null>(null);
   const [importedPalStatus, setImportedPalStatus] = useState<string>('');
+  /**
+   * Phase 24B: imported color tables are first-class.
+   *
+   * Each entry remembers the moment family it was imported for, so a
+   * reflectivity table can never be assigned to a velocity render (the same
+   * rule `resolvePaletteForProduct` enforces for built-ins), and the stops ride
+   * along with the tile request so the server renders from them.
+   */
+  const [customPalettes, setCustomPalettes] = useState<CustomPalette[]>(() => loadCustomPalettes());
+  // Phase 24B: imported palettes survive a reload so a chosen table does not
+  // have to be re-imported before every event.
+  useEffect(() => { saveCustomPalettes(customPalettes); }, [customPalettes]);
 
   const [showLightning, setShowLightning] = useState(initialPrefs.showLightning);
   const [showStormTracks, setShowStormTracks] = useState(initialPrefs.showStormTracks);
@@ -870,6 +931,7 @@ export default function MesoVortexWorkstation() {
         tilt,
         radarSite,
         autoRadar,
+        radarLocked,
         clutterFloorDbz,
         colorTable,
         showRadarPills,
@@ -1122,8 +1184,8 @@ export default function MesoVortexWorkstation() {
     RADAR_SITES.find((s) => s.id === radarSite) || RADAR_SITES[0];
   // Phase 18A: preview of what auto selection would pick for the current view.
   const nearestAutoSite = useMemo(
-    () => (autoRadar ? nearestRadarSite(mapCenter.lat, mapCenter.lon)?.site ?? null : null),
-    [autoRadar, mapCenter.lat, mapCenter.lon]
+    () => (autoRadar && !radarLocked ? nearestRadarSite(mapCenter.lat, mapCenter.lon)?.site ?? null : null),
+    [autoRadar, radarLocked, mapCenter.lat, mapCenter.lon]
   );
 
   // Each workspace owns its product. Radar can never inherit a composite
@@ -1380,6 +1442,12 @@ export default function MesoVortexWorkstation() {
    * polygon no radar can see leaves the site alone instead of switching to a
    * site 1500 km away.
    */
+  /** Phase 24B: the imported palette currently selected, if any. */
+  const selectedCustomPalette = useMemo(
+    () => customPalettes.find((entry) => entry.id === colorTable) ?? null,
+    [customPalettes, colorTable],
+  );
+
   /**
    * Phase 21A — warm the Level II volume for a site before the camera lands.
    *
@@ -1398,9 +1466,10 @@ export default function MesoVortexWorkstation() {
     const x = Math.floor(((site.lon + 180) / 360) * n);
     const latRad = (site.lat * Math.PI) / 180;
     const y = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
-    const url = `/api/radar/level2-tile?site=${encodeURIComponent(site.id)}&product=${encodeURIComponent(activeProduct)}&tilt=${encodeURIComponent(tilt)}&palette=${encodeURIComponent(colorTable)}&z=${z}&x=${x}&y=${y}`;
+    const custom = selectedCustomPalette;
+    const url = `/api/radar/level2-tile?site=${encodeURIComponent(site.id)}&product=${encodeURIComponent(activeProduct)}&tilt=${encodeURIComponent(tilt)}&palette=${encodeURIComponent(colorTable)}${custom ? paletteQueryFor(custom.id, custom.stops, custom.family) : ''}&z=${z}&x=${x}&y=${y}`;
     void fetch(url, { cache: 'no-store' }).catch(() => {});
-  }, [activeProduct, tilt, colorTable]);
+  }, [activeProduct, tilt, colorTable, selectedCustomPalette]);
 
   /**
    * Phase 22 — predictive warming on visible intent.
@@ -1798,6 +1867,10 @@ export default function MesoVortexWorkstation() {
     clutterFloorDbz,
     radarFade,
     colorTable,
+    // Phase 24B: stops of a selected imported palette travel with the frames
+    // request so the map renders the operator's own table.
+    paletteStops: selectedCustomPalette?.stops ?? null,
+    paletteFamily: paletteFamilyForProduct(activeProduct),
     showRangeRings,
     showRadarPills,
     showLightning,
@@ -1814,10 +1887,23 @@ export default function MesoVortexWorkstation() {
     )),
     // Phase 18A: optional auto radar selection. When enabled, panning the map
     // moves the selected radar to the one nearest the viewport center.
+    // Phase 24B: the switch is gated by the auto-radar policy (metro stability
+    // and camera settle), because Phase 24A measured the previous ungated
+    // behaviour as a site change on 23 of 24 drags when zoomed out.
     onAutoRadarSelection: (lat: number, lon: number) => {
-      if (!autoRadarRef.current) return;
+      if (!autoRadarRef.current || radarLockedRef.current) return;
       const nearest = nearestRadarSite(lat, lon);
-      if (!nearest || nearest.site.id === radarSiteRef.current) return;
+      if (!nearest) return;
+      const currentSite = RADAR_SITES.find((candidate) => candidate.id === radarSiteRef.current) ?? null;
+      const decision = decideAutoRadarSite({
+        currentSiteId: radarSiteRef.current,
+        nearest: { siteId: nearest.site.id, distanceKm: nearest.distanceKm },
+        currentDistanceKm: currentSite ? haversineKm(lat, lon, currentSite.lat, currentSite.lon) : null,
+        nowMs: Date.now(),
+        lastSwitchAtMs: lastAutoSwitchAtRef.current,
+      });
+      if (decision.action !== 'switch') return;
+      lastAutoSwitchAtRef.current = Date.now();
       // Phase 22: the viewport has already told us which radar it needs; start
       // loading it now so the switch does not wait on a cold decode.
       warmRadarSite(nearest.site.id);
@@ -1876,7 +1962,11 @@ export default function MesoVortexWorkstation() {
       if (alertSettings.sidebarAutoHide && !alertSettings.sidebarPinned) setAlertsOpen(false);
     },
     onCursorMove: (lat: number, lon: number) => setCursor({ lat, lon }),
-    onSoundingPoint: (lat: number, lon: number) => { setAnalysisPoint({ lat, lon }); setToolMode('none'); },
+    onSoundingPoint: (lat: number, lon: number) => {
+      setAnalysisPoint({ lat, lon });
+      setToolMode('none');
+      setSoundingPickArmed(false);
+    },
     onSelectMcd: (discussion: { number: string; name: string; issueTime: string | null; url: string | null }) => setSelectedMcd(discussion),
     toolDrawings,
     focusTarget,
@@ -2673,7 +2763,15 @@ export default function MesoVortexWorkstation() {
               network: currentSite.network,
             }}
             autoRadar={autoRadar}
-            onAutoRadar={(value) => setAutoRadar(value)}
+            onAutoRadar={(value) => { setAutoRadar(value); if (value) setRadarLocked(false); }}
+            radarLocked={radarLocked}
+            onLockRadar={(value) => {
+              setRadarLocked(value);
+              // Locking stops following immediately; unlocking leaves the
+              // operator in control of whether to re-enable it.
+              if (value) setAutoRadar(false);
+              setRadarWorkspaceSection('site');
+            }}
             showRadarPills={showRadarPills}
             onShowRadarPills={(value) => setShowRadarPills(value)}
             overlays={{
@@ -2698,7 +2796,7 @@ export default function MesoVortexWorkstation() {
             onRadarFade={(value) => setRadarFade(value)}
             colorTable={colorTable}
             onColorTable={(table) => setColorTable(table)}
-            paletteApplies={['super_res_ref', 'super_res_vel', 'phi'].includes(controlProduct)}
+            paletteApplies={isLevel2Product(controlProduct)}
             paletteFamily={['super_res_vel', 'vel', 'srvel'].includes(controlProduct)
               ? 'velocity'
               : ['phi', 'cc', 'min_cc', 'zdr', 'kdp', 'sw'].includes(controlProduct)
@@ -2706,13 +2804,28 @@ export default function MesoVortexWorkstation() {
                 : 'reflectivity'}
             importedPal={importedPal}
             importedPalStatus={importedPalStatus || null}
+            customPalettes={customPalettes}
+            onForgetPalette={(id: string) => {
+              setCustomPalettes((entries) => entries.filter((entry) => entry.id !== id));
+              setImportedPal(null);
+              setImportedPalStatus('Custom palette removed. The selected table is back to the built-in list.');
+              if (colorTable === id) setColorTable('nws');
+            }}
             onImportPal={(file) => {
               void (async () => {
                 try {
                   const text = await file.text();
                   const pal = parsePal(text, file.name.replace(/\.(pal|txt)$/i, ''));
+                  const entry: CustomPalette = {
+                    id: `custom:${pal.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || Date.now()}`,
+                    name: pal.name,
+                    family: paletteFamilyForProduct(controlProduct),
+                    stops: pal.colors.map((color) => ({ value: color.value, r: color.r, g: color.g, b: color.b, a: color.a ?? 255 })),
+                  };
                   setImportedPal(pal);
-                  setImportedPalStatus(`Imported ${pal.name} (${pal.colors.length} colors). Rendering uses the existing verified palette pipeline; custom palette mapping is not yet applied to raster tiles.`);
+                  setCustomPalettes((entries) => [...entries.filter((e) => e.id !== entry.id), entry].slice(-12));
+                  setColorTable(entry.id);
+                  setImportedPalStatus(`Imported ${entry.name} (${entry.stops.length} colors) for ${entry.family}. Applied to the Level II tiles of ${controlProduct}.`);
                 } catch {
                   setImportedPal(null);
                   setImportedPalStatus('DATA UNAVAILABLE - could not parse palette file.');
@@ -2729,6 +2842,7 @@ export default function MesoVortexWorkstation() {
                 : currentSite.name}
               product={controlProduct}
               tilt={controlTilt}
+              radarLocked={radarLocked}
               maxRefWindow={maxRefWindow}
               loopAvailable={timelineLoopAvailable}
               frameMetadata={playbackMeta ?? undefined}
@@ -2752,7 +2866,7 @@ export default function MesoVortexWorkstation() {
               onToggleSmoothing={(value: boolean) => setSmoothing(value)}
               clutterFloorDbz={clutterFloorDbz}
               onChangeClutterFloor={(dbz: number) => setClutterFloorDbz(dbz)}
-              paletteApplies={['super_res_ref', 'super_res_vel', 'phi'].includes(controlProduct)}
+              paletteApplies={isLevel2Product(controlProduct)}
               paletteFamily={['super_res_vel', 'vel', 'srvel'].includes(controlProduct)
                 ? 'velocity'
                 : ['phi', 'cc', 'min_cc', 'zdr', 'kdp', 'sw'].includes(controlProduct)
@@ -2988,6 +3102,7 @@ export default function MesoVortexWorkstation() {
           siteName={expertMode ? (RADAR_SITES.find((s) => s.id === controlSiteId || s.radarId === controlSiteId)?.name ?? currentSite.name) : currentSite.name}
           product={controlProduct}
           tilt={controlTilt}
+          radarLocked={radarLocked}
           maxRefWindow={maxRefWindow}
           loopAvailable={timelineLoopAvailable}
           frameMetadata={playbackMeta ?? undefined}
@@ -3014,6 +3129,7 @@ export default function MesoVortexWorkstation() {
           onClose={() => setBottomBarOpen(false)}
           colorTable={colorTable}
           onChangeColorTable={(tbl) => setColorTable(tbl)}
+          paletteStops={selectedCustomPalette?.stops ?? null}
           radarOpacity={controlRadarOpacity}
           onChangeRadarOpacity={(value: number) => {
             if (expertMode) updateExpertPane(activeExpertPane, { radarOpacity: value });
@@ -3025,7 +3141,7 @@ export default function MesoVortexWorkstation() {
           onChangeClutterFloor={(dbz: number) => setClutterFloorDbz(dbz)}
           // Phase 18C: only the Level II products this app renders itself honor
           // the selected palette; IEM raster tiles carry a baked-in palette.
-          paletteApplies={['super_res_ref', 'super_res_vel', 'phi'].includes(controlProduct)}
+          paletteApplies={isLevel2Product(controlProduct)}
           // The palette family also has to match the product, so a reflectivity
           // table is not offered against a velocity product.
           paletteFamily={['super_res_vel', 'vel', 'srvel'].includes(controlProduct)
@@ -3160,7 +3276,13 @@ export default function MesoVortexWorkstation() {
           open
           lat={analysisPoint.lat}
           lon={analysisPoint.lon}
-          onClose={() => setAnalysisPoint(null)}
+          onClose={() => { setAnalysisPoint(null); setSoundingPickArmed(false); }}
+          // Phase 24B: re-point the analysis by clicking the map, without
+          // leaving the Forecaster Workspace.
+          // Arming the map's sounding tool is what makes the click land: the
+          // map only forwards a click while that tool is active.
+          onPickPoint={() => { setToolMode('sounding'); setSoundingPickArmed(true); }}
+          pickingPoint={soundingPickArmed}
         />
       )}
 

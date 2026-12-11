@@ -79,7 +79,8 @@ assert.doesNotMatch(radarMap, /cameraState\.plots === plots\n/, 'identity compar
 assert.match(polar, /clutterFloorDbz\?: number,/, 'the renderer must accept a clutter floor');
 assert.match(polar, /const clutterFiltered = clutterFloorDbz && clutterFloorDbz > 0 && product === 'sr_ref'/, 'the filter must gate on reflectivity only');
 assert.match(polar, /This is a display filter only/, 'the filter must be documented as display-only');
-assert.match(level2Route, /resolvePalette\(params\.get\('palette'\)\)/, 'the tile route must keep the palette parameter');
+assert.match(level2Route, /resolvePaletteForProduct\(/, 'the tile route must keep the palette parameter (family-resolved, with optional custom stops)');
+assert.match(level2Route, /params\.get\('palette'\)/, 'the tile route must read the palette parameter');
 assert.match(level2Route, /const clutterFloorDbz = /, 'the tile route must parse the clutter floor');
 assert.match(level2Route, /clutterFloorDbz\)/, 'the route must forward the floor to the renderer');
 assert.match(frames, /clutterParam/, 'the frames route must forward the clutter floor to Level II tile URLs');

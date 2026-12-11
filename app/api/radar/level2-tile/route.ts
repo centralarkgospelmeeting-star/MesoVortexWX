@@ -1,6 +1,7 @@
 import zlib from 'node:zlib';
 import { fetchLevel2Frame, level2RgbaTile, type PolarMoment } from '../../../../lib/radar/level2-polar';
-import { resolvePalette } from '../../../../lib/radar/tile-palettes';
+import { resolvePalette, resolvePaletteForProduct, type TilePalette } from '../../../../lib/radar/tile-palettes';
+import { decodePaletteStops, type PaletteFamily } from '../../../../lib/radar/palette-transfer';
 import { RADAR_SITES } from '../../../../lib/radar-config';
 
 export const dynamic = 'force-dynamic';
@@ -109,7 +110,35 @@ export async function GET(request: Request) {
 
   // Phase 18C: the selected color table is applied server-side, so the
   // preference changes the image instead of only a stored string.
-  const palette = resolvePalette(params.get('palette'));
+  // Phase 24B: a custom palette carries its own stops (validated) and is only
+  // applied to the family it was imported for, exactly like the built-ins.
+  const requestedPaletteId = params.get('palette');
+  const momentFamily: PaletteFamily = product === 'sr_vel'
+    ? 'velocity'
+    : ['cc', 'min_cc', 'zdr', 'kdp', 'sw', 'phi'].includes(product)
+      ? 'polarimetric'
+      : 'reflectivity';
+  const decoded = decodePaletteStops(params.get('paletteStops'));
+  let palette: TilePalette;
+  let paletteApplied = 'built-in';
+  if (decoded) {
+    const customId = String(requestedPaletteId || 'custom');
+    const customPalette: TilePalette = {
+      id: customId as TilePalette['id'],
+      label: customId,
+      appliesTo: decoded.family,
+      stops: decoded.stops,
+    };
+    palette = customPalette;
+    paletteApplied = decoded.family === momentFamily ? 'custom' : 'family-fallback';
+    if (decoded.family !== momentFamily) {
+      const fallback = resolvePaletteForProduct(null, momentFamily);
+      palette = fallback ?? palette;
+    }
+  } else {
+    palette = resolvePaletteForProduct(String(requestedPaletteId || ''), momentFamily);
+    if (String(requestedPaletteId || '') && params.get('paletteStops')) paletteApplied = 'custom-rejected';
+  }
   // Phase 18D clutter filter: a reflectivity dBZ floor for the display. 0 or
   // absent means no filtering, which is the default.
   const rawFloor = Number(params.get('clutter') || 0);
@@ -119,7 +148,7 @@ export async function GET(request: Request) {
     const startedAt = Date.now();
     const frame = await fetchLevel2Frame(site.id);
     const frameMs = Date.now() - startedAt;
-    const cacheKey = `${site.id}|${product}|${tilt}|${palette?.id ?? 'none'}|${clutterFloorDbz}|${z}/${x}/${y}|${frame.time}`;
+    const cacheKey = `${site.id}|${product}|${tilt}|${palette?.id ?? 'none'}|${paletteApplied}|${palette?.stops?.length ?? 0}|${clutterFloorDbz}|${z}/${x}/${y}|${frame.time}`;
     const hitPng = cachedTilePng(cacheKey);
     const renderStartedAt = Date.now();
     const png = hitPng ?? encodePng(256, level2RgbaTile(frame, product, tilt, z, x, y, 256, palette, clutterFloorDbz));
@@ -158,6 +187,7 @@ export async function GET(request: Request) {
         'X-MesoVortex-GATE-Method': product === 'gate' ? 'absolute adjacent-range-gate velocity difference, m/s converted to knots' : 'not-applicable',
         'X-MesoVortex-MCC-Method': product === 'min_cc' ? 'minimum valid RHOHV across available elevation cuts; 4/3-earth beam-range correction; app-derived' : 'not-applicable',
         'X-MesoVortex-Palette': palette.id,
+        'X-MesoVortex-Palette-Applied': paletteApplied,
         'X-MesoVortex-Clutter-Floor-Dbz': String(clutterFloorDbz),
         'X-MesoVortex-Resolution-Method': product === 'sr_ref'
           ? 'raw Level II reflectivity gates; 0.5-degree azimuth, 250 m gate spacing (super-resolution feed)'

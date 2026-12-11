@@ -37,6 +37,9 @@ export type RadarWorkspaceProps = {
   site: { id: string; radarId: string; name: string; network: 'NEXRAD' | 'TDWR' };
   /* Site */
   autoRadar: boolean;
+  /** Phase 24B: explicit lock; when true the addressed site never follows the camera. */
+  radarLocked: boolean;
+  onLockRadar: (locked: boolean) => void;
   onAutoRadar: (value: boolean) => void;
   /** Radar tower pills on the map. */
   showRadarPills: boolean;
@@ -54,6 +57,9 @@ export type RadarWorkspaceProps = {
   paletteApplies: boolean;
   paletteFamily: string;
   importedPal: PalTable | null;
+  /** Phase 24B: imported color tables the operator has added this session. */
+  customPalettes: Array<{ id: string; name: string; family: string; stops: Array<{ value: number; r: number; g: number; b: number; a: number }> }>;
+  onForgetPalette: (id: string) => void;
   importedPalStatus: string | null;
   onImportPal: (file: File) => void;
   /* RadAR sub-surfaces rendered as children (products, tilts, playback) */
@@ -83,8 +89,11 @@ function Toggle({
   label, checked, onChange, hint, ...rest
 }: {
   label: string; checked: boolean; onChange: (value: boolean) => void; hint?: string;
-  /** Observability hook for the source-level contract tests. */
+  disabled?: boolean;
+  /** Observability hooks for the source-level contract tests. */
   'data-auto-radar'?: string;
+  'data-radar-lock'?: string;
+  'data-testid'?: string;
 }) {
   return (
     <label className="flex items-start gap-2 text-[11px] text-slate-300" title={hint}>
@@ -104,6 +113,8 @@ export function RadarWorkspace({
   mode,
   site,
   autoRadar,
+  radarLocked,
+  onLockRadar,
   onAutoRadar,
   showRadarPills,
   onShowRadarPills,
@@ -116,6 +127,8 @@ export function RadarWorkspace({
   paletteApplies,
   paletteFamily,
   importedPal,
+  customPalettes,
+  onForgetPalette,
   importedPalStatus,
   onImportPal,
   children,
@@ -195,10 +208,24 @@ export function RadarWorkspace({
               label="Auto radar selection"
               data-testid="radar-workspace-auto-radar"
               data-auto-radar="true"
-              checked={autoRadar}
+              checked={autoRadar && !radarLocked}
               onChange={onAutoRadar}
-              hint="Follow the radar nearest the map center while you pan."
+              disabled={radarLocked}
+              hint={radarLocked ? 'Held by the radar lock below — unlock to follow the map center again.' : 'Follow the radar nearest the map center while you pan.'}
             />
+            <Toggle
+              label="Radar site lock"
+              data-testid="radar-workspace-lock"
+              data-radar-lock="true"
+              checked={radarLocked}
+              onChange={onLockRadar}
+              hint="Never change the addressed radar while you pan. Warnings, searches and tower pills still switch it."
+            />
+            {radarLocked && (
+              <div className="rounded border border-amber-600/50 bg-amber-950/30 px-2 py-1 text-[10px] leading-snug text-amber-200" data-radar-lock-note="true">
+                Radar locked on {site.radarId}. The map will keep this radar while you pan; a warning or search still jumps to the radar nearest that event.
+              </div>
+            )}
           </div>
         </section>
 
@@ -266,6 +293,38 @@ export function RadarWorkspace({
                   {paletteApplies && palette.id === colorTable && applies && (
                     <div className="mt-1 text-[10px] leading-snug text-emerald-300">Applied by the Level II renderer for this product.</div>
                   )}
+                </div>
+              );
+            })}
+            {/* Phase 24B: imported tables are first-class entries in the same
+                list, restricted to the moment family they were imported for. */}
+            {customPalettes.map((entry) => {
+              const familyMatches = entry.family === paletteFamily;
+              return (
+                <div key={entry.id} className={`rounded border px-2 py-1.5 ${colorTable === entry.id ? 'border-sky-600 bg-sky-900/30' : 'border-slate-700 bg-slate-900'}`}>
+                  <label className="flex items-center gap-2 text-[11px]">
+                    <input type="radio" name="radar-workspace-palette" checked={colorTable === entry.id} onChange={() => onColorTable(entry.id)} />
+                    <span className="font-bold text-slate-200">{entry.name}</span>
+                    <span className="text-[10px] text-slate-500">{entry.family} · imported</span>
+                  </label>
+                  <div className="mt-1 flex items-center gap-1">
+                    {entry.stops.slice().reverse().map((stop, index) => (
+                      <Swatch key={`${entry.id}-${index}`} color={`rgb(${stop.r},${stop.g},${stop.b})`} />
+                    ))}
+                  </div>
+                  {familyMatches && paletteApplies ? (
+                    <div className="mt-1 text-[10px] leading-snug text-emerald-300">Applied by the Level II renderer for this product.</div>
+                  ) : (
+                    <div className="mt-1 text-[10px] leading-snug text-amber-300">
+                      {familyMatches
+                        ? 'Legacy raster product: the upstream tiles carry their own colors, so this table is not applied to the current product.'
+                        : `Imported for ${entry.family}; the current product renders ${paletteFamily}. Choose a ${entry.family} product, or import a ${paletteFamily} table.`}
+                    </div>
+                  )}
+                  <button type="button" onClick={() => onForgetPalette(entry.id)}
+                    className="mt-1 rounded border border-slate-700 px-1.5 py-0.5 text-[10px] font-bold text-slate-300 hover:bg-slate-800">
+                    Remove
+                  </button>
                 </div>
               );
             })}

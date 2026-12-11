@@ -3,6 +3,7 @@ import { RADAR_SITES } from '../../../../lib/radar-config';
 import { canonicalRadarProductId, getRadarCapability } from '../../../../lib/radar/capability-matrix';
 import { fetchIemScanList, fetchLatestIemScan } from '../../../../lib/radar/iem-scan-time';
 import { level2MomentForProduct } from '../../../../lib/radar/level2-product-map';
+import { MAX_TRANSFERRED_STOPS } from '../../../../lib/radar/palette-transfer';
 
 export const dynamic = 'force-dynamic';
 
@@ -154,9 +155,16 @@ export async function GET(request: Request) {
     // IEM raster products carry a baked-in palette (see /api/radar/tile).
     const palette = (params.get('palette') || '').toLowerCase();
     const paletteParam = palette ? `&palette=${encodeURIComponent(palette)}` : '';
+    // Phase 24B: an imported custom palette travels with the request so the
+    // tile route renders from the operator's own stops. Length is bounded so a
+    // crafted URL cannot become a payload.
+    const rawStops = String(params.get('paletteStops') || '');
+    const stopsParam = rawStops && rawStops.length <= 4000 && rawStops.split('|').length <= MAX_TRANSFERRED_STOPS
+      ? `&paletteStops=${encodeURIComponent(rawStops)}`
+      : '';
     const clutterRaw = Number(params.get('clutter') || 0);
     const clutterParam = Number.isFinite(clutterRaw) && clutterRaw > 0 ? `&clutter=${Math.max(0, Math.min(45, Math.round(clutterRaw)))}` : '';
-    latestTileUrl = `/api/radar/level2-tile?site=${encodeURIComponent(site.id)}&product=${level2Moment}&tilt=${encodeURIComponent(tilt)}${paletteParam}${clutterParam}&z={z}&x={x}&y={y}`;
+    latestTileUrl = `/api/radar/level2-tile?site=${encodeURIComponent(site.id)}&product=${level2Moment}&tilt=${encodeURIComponent(tilt)}${paletteParam}${stopsParam}${clutterParam}&z={z}&x={x}&y={y}`;
   } else if (cap.id === 'sw') {
     if (!cap.tiltSupport.includes(tilt)) {
       return unavailable(`DATA UNAVAILABLE - Elevation ${tilt}° is not supported for ${cap.name}.`, { productKey, capabilityId: cap.id, tilt });

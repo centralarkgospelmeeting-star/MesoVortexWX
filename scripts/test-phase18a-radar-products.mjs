@@ -160,9 +160,14 @@ assert.match(page, /autoRadar: false/, 'auto radar must default to off');
 assert.match(page, /autoRadar: typeof p\.autoRadar === 'boolean'/, 'auto radar must be validated when prefs load');
 assert.match(page, /const \[autoRadar, setAutoRadar\] = useState\(initialPrefs\.autoRadar\)/, 'auto radar must be state');
 assert.match(page, /onAutoRadarSelection: \(lat: number, lon: number\) => \{/, 'the map must report the viewport center for auto selection');
-assert.match(page, /if \(!autoRadarRef\.current\) return;/, 'auto selection must be a no-op when the setting is off');
+assert.match(
+  page,
+  /if \(!autoRadarRef\.current \|\| radarLockedRef\.current\) return;/,
+  'auto selection must be a no-op when the setting is off or the radar is locked'
+);
 assert.match(page, /const nearest = nearestRadarSite\(lat, lon\);/, 'auto selection must use the nearest-radar helper');
-assert.match(page, /if \(!nearest \|\| nearest\.site\.id === radarSiteRef\.current\) return;/, 'auto selection must not churn the site when it is unchanged');
+assert.match(page, /if \(!nearest\) return;/, 'auto selection must ignore a missing nearest site');
+assert.match(page, /if \(decision\.action !== 'switch'\) return;/, 'auto selection must only switch when the policy says switch (unchanged / locked / metro-stability / settle)');
 assert.match(radarMap, /onAutoRadarSelectionRef\.current\?\.\(center\.lat, center\.lng\)/, 'the map must offer the viewport center on moveend');
 // Phase 18A made this setting visible; Phase 21C moved it to its owner, the
 // Radar Workspace Site section. The contract is unchanged: the toggle must be

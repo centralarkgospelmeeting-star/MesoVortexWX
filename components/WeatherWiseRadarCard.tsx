@@ -120,6 +120,8 @@ export function WeatherWiseRadarCard({
   paletteApplies = false,
   /** Phase 18C: palette family of the active product. */
   paletteFamily = 'reflectivity',
+  /** Phase 24B: true when the radar lock holds this site against the camera. */
+  radarLocked = false,
   showFastScan = false,
   onToggleFastScan,
   showRangeRings = true,
@@ -641,7 +643,10 @@ export function WeatherWiseRadarCard({
       >
         <div className="min-w-0 pr-1">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{isRadarMode ? 'Radar Site' : mode}</div>
-          <div className="text-xs font-black text-white leading-tight">{isRadarMode ? siteId : (isSatellite ? 'Satellite' : isModels ? 'Models' : isComposite ? 'Composite' : 'Outlooks')}</div>
+          <div className="flex items-center gap-1 text-xs font-black leading-tight text-white">
+            {isRadarMode ? siteId : (isSatellite ? 'Satellite' : isModels ? 'Models' : isComposite ? 'Composite' : 'Outlooks')}
+            {isRadarMode && radarLocked && <span className="rounded bg-amber-500/20 px-1 text-[9px] font-black uppercase text-amber-200" data-radar-lock-badge="true" title="Radar locked: panning will not change the site">Locked</span>}
+          </div>
         </div>
         <div className="min-w-0 border-l border-slate-800 pl-2 pr-1">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{isRadarMode ? 'Product' : 'Selection'}</div>

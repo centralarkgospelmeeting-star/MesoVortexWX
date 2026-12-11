@@ -1,0 +1,13 @@
+{
+  "clicked": false,
+  "clicked2": null,
+  "lock": {
+    "found": false
+  },
+  "pal": {
+    "found": false
+  },
+  "pal2": {
+    "labels": []
+  }
+}
