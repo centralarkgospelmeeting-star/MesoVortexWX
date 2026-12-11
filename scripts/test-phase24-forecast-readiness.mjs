@@ -41,7 +41,8 @@ check('the forecast profile comes from a real model API and names it', () => {
   assert.match(forecastRoute, /source: `Model forecast profile — \$\{MODEL_LABEL\[model\]\}`/, 'the model is named in the response');
   assert.match(forecastRoute, /MODELS = \['gfs_seamless'/, 'an explicit allow-listed model selection');
   assert.match(forecastRoute, /search\.searchParams\.set\('models', model\)/, 'the model is passed to the source');
-  assert.match(forecastRoute, /sknt: speedKmh === null \? null : Math\.round\(speedKmh \* MS_TO_KT\)/, 'model wind speeds are converted, not copied as-is');
+  assert.match(forecastRoute, /sknt: speedKmh === null \? null : Math\.round\(speedKmh \* KMH_TO_KT\)/, 'model wind speeds are converted from km/h to knots, not copied as-is');
+  assert.doesNotMatch(forecastRoute, /MS_TO_KT/, 'Open-Meteo wind speed is km/h (not m/s); do not use m/s conversion');
   assert.doesNotMatch(forecastRoute, /synthetic|sample|placeholder|mock/, 'no fabricated profile');
   assert.match(panel, /\/api\/sounding\/forecast\?lat=/, 'the panel reads the forecast route');
 });

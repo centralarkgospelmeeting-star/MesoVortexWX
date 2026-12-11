@@ -346,10 +346,10 @@ export function computeEnvironmentalIndices(levels: SoundingLevel[]): SoundingIn
 
   // Parcel path: dry adiabatic below the real LCL, moist above. Heights are real.
   const surfaceEnergy = parcelEnergy(levels, { tempC: temp0, dewC: dew0 });
-  // Lifted Index: the integrated parcel evaluated at the real 500 hPa level.
+  // Lifted Index: LI = T_env(500mb) - T_parcel(500mb). Positive = stable, negative = unstable.
   const l500 = usable.find((l) => l.pressureMb === 500 && l.tempC !== null);
   const li = l500 && l500.heightM !== null
-    ? Math.round((parcelTemperatureAt(levels, { tempC: temp0, dewC: dew0 }, l500.heightM) - (l500.tempC as number)) * 10) / 10
+    ? Math.round(((l500.tempC as number) - parcelTemperatureAt(levels, { tempC: temp0, dewC: dew0 }, l500.heightM)) * 10) / 10
     : null;
 
   const groundM = usable.length ? (usable[0].heightM as number) : 0;
@@ -444,11 +444,12 @@ export function computeEnvironmentalIndices(levels: SoundingLevel[]): SoundingIn
  */
 export function parcelPath(levels: SoundingLevel[], start: { tempC: number; dewC: number }): Array<{ heightM: number; tempC: number }> {
   const ceiling = analysisCeilingM(levels);
-  const surface = levels.filter((l) => l.heightM !== null && (l.heightM as number) <= ceiling)
+  const surface = levels.filter((l) => l.heightM !== null && l.tempC !== null && (l.heightM as number) <= ceiling)
     .sort((a, b) => (a.heightM as number) - (b.heightM as number));
+  if (!surface.length) return [];
   const lclM = liftedCondensationLevelM(start.tempC, start.dewC);
   let parcelT = start.tempC;
-  let prevHeight = (surface[0]?.heightM as number) ?? 0;
+  let prevHeight = surface[0].heightM as number;
   const out: Array<{ heightM: number; tempC: number }> = [{ heightM: prevHeight, tempC: parcelT }];
   let positive = false;
   for (const level of surface) {
@@ -467,7 +468,9 @@ export function parcelPath(levels: SoundingLevel[], start: { tempC: number; dewC
   // convective discussion references, and the profile may end the trace before
   // reaching it when the column is completely capped.
   if (out.length && (out[out.length - 1].heightM as number) < lclM) {
-    out.push({ heightM: lclM, tempC: parcelT - DRY_LAPSE_K_PER_KM * ((lclM - (out[out.length - 1].heightM as number)) / 1000) });
+    const last = out[out.length - 1];
+    const dzKm = ((lclM - last.heightM) / 1000);
+    out.push({ heightM: lclM, tempC: last.tempC - DRY_LAPSE_K_PER_KM * dzKm });
   }
   return out;
 }

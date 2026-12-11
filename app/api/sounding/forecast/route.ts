@@ -29,7 +29,8 @@ const MODEL_LABEL: Record<ModelId, string> = {
   ecmwf_ifs04: 'ECMWF IFS 0.4° (public API)',
 };
 
-const MS_TO_KT = 1.943844492;
+// Open-Meteo pressure-level wind_speed is km/h; convert to knots for the sounding.
+const KMH_TO_KT = 0.5399568035;
 
 function dewpointFromRh(tempC: number, rh: number): number {
   const gamma = Math.log((Math.max(1, Math.min(100, rh)) / 100)) + (17.62 * tempC) / (243.12 + tempC);
@@ -121,7 +122,7 @@ export async function GET(request: Request) {
         dwpc: dew,
         drct: levelValue(series, level, 'wind_direction', best),
         // Public model wind speeds are km/h; convert once, at the source boundary.
-        sknt: speedKmh === null ? null : Math.round(speedKmh * MS_TO_KT),
+        sknt: speedKmh === null ? null : Math.round(speedKmh * KMH_TO_KT),
       });
     }
     const usable = levels.filter((l) => l.tmpc !== null || l.dwpc !== null);
