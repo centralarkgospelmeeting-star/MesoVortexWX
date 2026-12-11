@@ -48,9 +48,10 @@ check('the cold Level II fetch is warmed at click time, not after the camera lan
 check('stale radar is labelled instead of silently shown', () => {
   assert.match(radarMap, /const \[radarIngestLoading, setRadarIngestLoading\] = useState\(false\);/, 'loading state missing');
   assert.match(radarMap, /data-radar-ingest-loading=/, 'the state must be observable in the DOM');
-  assert.match(radarMap, /LOADING \{site\.radarId\} RADAR/, 'the chip must name the radar being fetched');
+  assert.match(radarMap, /LOADING \$\{site\.radarId\} RADAR/, 'the chip must name the radar being fetched on first load');
+  assert.match(radarMap, /UPDATING \$\{site\.radarId\} RADAR/, 'refreshes must be distinguished from a first fetch (Phase 24B/24C)');
   // It must only arm when the tiles actually change.
-  assert.match(radarMap, /if \(!isSatelliteMode && tileUrl !== prevTileUrlRef\.current\) setRadarIngestLoading\(true\);/, 'must not flash on a cached re-render');
+  assert.match(radarMap, /if \(!isSatelliteMode && tileUrl !== prevTileUrlRef\.current\) \{[\s\S]*?setRadarIngestLoading\(true\);/, 'must not flash on a cached re-render');
   assert.match(radarMap, /if \(sourceId !== activeRasterSourceIdRef\.current\) return;[\s\S]{0,120}?setRadarIngestLoading\(false\);/, 'must clear on real tile arrival from the active source');
 });
 

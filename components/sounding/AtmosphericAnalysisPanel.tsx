@@ -31,6 +31,10 @@ type Loaded = {
   kind: 'observed' | 'forecast';
   levels: SoundingLevel[];
   error: string | null;
+  /** Phase 24C: provenance for the trust audit (real upstream, not fabricated). */
+  stationDistanceKm?: number | null;
+  model?: string | null;
+  modelRun?: string | null;
 };
 
 const INDEX_LABELS: Array<{ key: keyof SoundingIndices; label: string }> = [
@@ -116,9 +120,12 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
           kind,
           levels: parseSoundingLevels(data?.levels),
           error: available ? null : data?.error || DATA_UNAVAILABLE,
+          stationDistanceKm: typeof data?.stationDistanceKm === 'number' ? data.stationDistanceKm : null,
+          model: data?.model ?? null,
+          modelRun: data?.modelRun ?? null,
         });
       } catch (error) {
-        if (!cancelled) setLoaded({ station: DATA_UNAVAILABLE, source: kind === 'observed' ? 'IEM RAOB' : 'Model forecast profile', observedAt: null, validAt: null, location: `${lat.toFixed(3)}, ${lon.toFixed(3)}`, kind, levels: [], error: error instanceof Error ? error.message : String(error) });
+        if (!cancelled) setLoaded({ station: DATA_UNAVAILABLE, source: kind === 'observed' ? 'IEM RAOB' : 'Model forecast profile', observedAt: null, validAt: null, location: `${lat.toFixed(3)}, ${lon.toFixed(3)}`, kind, levels: [], error: error instanceof Error ? error.message : String(error), stationDistanceKm: null, model: null, modelRun: null });
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -361,7 +368,23 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
               </div>
             )}
             <div className="mb-2 text-[10px] text-slate-500">
-              {loading ? 'Reading real sounding levels…' : loaded?.error || `${loaded?.source} · ${loaded?.kind === 'forecast' ? 'valid' : 'observed'} ${loaded?.validAt || loaded?.observedAt || 'time unavailable'} · ${loaded?.location || `${lat.toFixed(3)}, ${lon.toFixed(3)}`}`}
+              {loading ? 'Reading real sounding levels…' : (
+                <>
+                  <div>
+                    {loaded?.source || (kind === 'observed' ? 'Observed sounding' : 'Forecast profile')}
+                    {loaded?.kind === 'forecast' && loaded?.model ? ` · ${loaded.model}` : ''}
+                    {loaded?.kind === 'forecast' && loaded?.modelRun ? ` · run ${loaded.modelRun}` : ''}
+                  </div>
+                  <div className="mt-0.5">
+                    Station: {loaded?.station ?? DATA_UNAVAILABLE}
+                    {typeof loaded?.stationDistanceKm === 'number' ? ` (${loaded.stationDistanceKm.toFixed(0)} km from point)` : ''}
+                    {' · '}{loaded?.kind === 'forecast' ? 'valid' : 'observed'} {loaded?.validAt || loaded?.observedAt || 'time unavailable'}
+                    {' · '}point {lat.toFixed(3)}, {lon.toFixed(3)}
+                  </div>
+                </>
+              )}
+              {loaded?.error ? <div className="mt-1 text-amber-300">{loaded.error}</div> : null}
+              {!loaded?.error && <div className="mt-1 text-slate-500">Real data only: levels come from the cited source. Indices are derived from those levels; a missing level stays {DATA_UNAVAILABLE} (never fabricated).</div>}
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>

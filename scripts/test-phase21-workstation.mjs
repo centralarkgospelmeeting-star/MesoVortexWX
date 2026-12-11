@@ -58,7 +58,7 @@ check('Overlay section lists the seven radar overlays and does not invent toggle
 check('Color tables distinguish Level II palettes from legacy raster palettes', () => {
   assert.match(workspace, /Legacy raster palette/, 'legacy raster case must be labelled');
   assert.match(workspace, /Applied by the Level II renderer/, 'Level II case must be labelled');
-  assert.match(page, /paletteApplies=\{\['super_res_ref', 'super_res_vel', 'phi'\]\.includes\(controlProduct\)\}/, 'palette must be applied only where the renderer honours it');
+  assert.match(page, /paletteApplies=\{isLevel2Product\(controlProduct\)\}/, 'palette must be applied only where the renderer honours it (all Level II moments)');
   assert.match(workspace, /parsePal, exportPal/, 'import/export must use the verified .pal codec');
 });
 

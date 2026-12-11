@@ -166,8 +166,8 @@ assert.match(
   'auto selection must be a no-op when the setting is off or the radar is locked'
 );
 assert.match(page, /const nearest = nearestRadarSite\(lat, lon\);/, 'auto selection must use the nearest-radar helper');
-assert.match(page, /if \(!nearest\) return;/, 'auto selection must ignore a missing nearest site');
-assert.match(page, /if \(decision\.action !== 'switch'\) return;/, 'auto selection must only switch when the policy says switch (unchanged / locked / metro-stability / settle)');
+assert.match(page, /nearest: nearest \? \{ siteId: nearest\.site\.id, distanceKm: nearest\.distanceKm \} : null,/, 'auto selection must pass nearest (or null) to the policy');
+assert.match(page, /if \(decision\.action !== 'switch' \|\| !nearest\) return;/, 'auto selection must only switch when the policy says switch (unchanged / locked / metro-stability / settle)');
 assert.match(radarMap, /onAutoRadarSelectionRef\.current\?\.\(center\.lat, center\.lng\)/, 'the map must offer the viewport center on moveend');
 // Phase 18A made this setting visible; Phase 21C moved it to its owner, the
 // Radar Workspace Site section. The contract is unchanged: the toggle must be

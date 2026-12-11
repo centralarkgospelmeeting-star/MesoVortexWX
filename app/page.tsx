@@ -750,6 +750,25 @@ export default function MesoVortexWorkstation() {
   // have to be re-imported before every event.
   useEffect(() => { saveCustomPalettes(customPalettes); }, [customPalettes]);
 
+  // Phase 24C: per-product palette assignment. Each product remembers the
+  // operator's chosen table (and still respects moment-family validation at
+  // render time). This avoids reflectivity/velocity/CC/ZDR/KDP sharing one table.
+  const PALETTE_BY_PRODUCT_KEY = 'mesovortex_palette_by_product_v1';
+  const [paletteByProduct, setPaletteByProduct] = useState<Record<string, string>>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PALETTE_BY_PRODUCT_KEY) || 'null');
+      const base = typeof initialPrefs?.colorTable === 'string' ? initialPrefs.colorTable : 'nws';
+      if (raw && typeof raw === 'object') return raw as Record<string, string>;
+      return { super_res_ref: base, super_res_vel: 'nws', cc: base, zdr: base, kdp: base, phi: base, sw: base };
+    } catch {
+      const base = typeof initialPrefs?.colorTable === 'string' ? initialPrefs.colorTable : 'nws';
+      return { super_res_ref: base, super_res_vel: 'nws', cc: base, zdr: base, kdp: base, phi: base, sw: base };
+    }
+  });
+  useEffect(() => { try { localStorage.setItem(PALETTE_BY_PRODUCT_KEY, JSON.stringify(paletteByProduct)); } catch {} }, [paletteByProduct]);
+
+
+
   const [showLightning, setShowLightning] = useState(initialPrefs.showLightning);
   const [showStormTracks, setShowStormTracks] = useState(initialPrefs.showStormTracks);
   const [showRadarPills, setShowRadarPills] = useState(initialPrefs.showRadarPills);
@@ -964,7 +983,7 @@ export default function MesoVortexWorkstation() {
       };
       localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
     } catch {}
-  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen, tab, openPanel, broadcastMode, presenterMode, observationMode, observationSubMode, modelId, modelRun, modelForecastHour, modelField, autoRadar, clutterFloorDbz, radarFade]);
+  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, paletteByProduct, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen, tab, openPanel, broadcastMode, presenterMode, observationMode, observationSubMode, modelId, modelRun, modelForecastHour, modelField, autoRadar, clutterFloorDbz, radarFade]);
   // Phase 18E: persist the expert pane layout on change.
   useEffect(() => {
     try {
@@ -1184,7 +1203,7 @@ export default function MesoVortexWorkstation() {
     RADAR_SITES.find((s) => s.id === radarSite) || RADAR_SITES[0];
   // Phase 18A: preview of what auto selection would pick for the current view.
   const nearestAutoSite = useMemo(
-    () => (autoRadar && !radarLocked ? nearestRadarSite(mapCenter.lat, mapCenter.lon)?.site ?? null : null),
+    () => (autoRadar && !radarLocked ? nearestRadarSite(mapCenter.lat, mapCenter.lon, { network: 'NEXRAD' })?.site ?? null : null),
     [autoRadar, radarLocked, mapCenter.lat, mapCenter.lon]
   );
 
@@ -1207,6 +1226,15 @@ export default function MesoVortexWorkstation() {
     ? controlMode
     : 'Radar';
   const controlProduct: RadarProduct = controlMode === 'Composite' ? compositeProduct : expertMode ? activePane!.product : product;
+  // Phase 24C: per-product palette assignment. The rendered/selected table is
+  // resolved for the active product; family validation is still enforced by the
+  // tile renderer so a mismatched table falls back safely (never fabricates).
+  const activePaletteFamily = paletteFamilyForProduct(controlProduct);
+  const effectiveColorTable = paletteByProduct[String(controlProduct)] ?? colorTable;
+  const selectColorTable = (id: string) => {
+    setColorTable(id);
+    setPaletteByProduct((prev) => ({ ...prev, [String(controlProduct)]: id }));
+  };
   const controlSiteId = expertMode ? activePane!.radarSite : radarSite;
   const controlTilt = expertMode ? activePane!.tilt : tilt;
 
@@ -1444,8 +1472,8 @@ export default function MesoVortexWorkstation() {
    */
   /** Phase 24B: the imported palette currently selected, if any. */
   const selectedCustomPalette = useMemo(
-    () => customPalettes.find((entry) => entry.id === colorTable) ?? null,
-    [customPalettes, colorTable],
+    () => customPalettes.find((entry) => entry.id === effectiveColorTable) ?? null,
+    [customPalettes, effectiveColorTable],
   );
 
   /**
@@ -1469,7 +1497,7 @@ export default function MesoVortexWorkstation() {
     const custom = selectedCustomPalette;
     const url = `/api/radar/level2-tile?site=${encodeURIComponent(site.id)}&product=${encodeURIComponent(activeProduct)}&tilt=${encodeURIComponent(tilt)}&palette=${encodeURIComponent(colorTable)}${custom ? paletteQueryFor(custom.id, custom.stops, custom.family) : ''}&z=${z}&x=${x}&y=${y}`;
     void fetch(url, { cache: 'no-store' }).catch(() => {});
-  }, [activeProduct, tilt, colorTable, selectedCustomPalette]);
+  }, [activeProduct, tilt, effectiveColorTable, selectedCustomPalette]);
 
   /**
    * Phase 22 — predictive warming on visible intent.
@@ -1891,18 +1919,25 @@ export default function MesoVortexWorkstation() {
     // and camera settle), because Phase 24A measured the previous ungated
     // behaviour as a site change on 23 of 24 drags when zoomed out.
     onAutoRadarSelection: (lat: number, lon: number) => {
+      // Phase 24C: smart ownership + hysteresis + settle. The policy owns the
+      // lock/metro-stability/settle rules so a metro drag (DFW/OKC/Chicago)
+      // cannot thrash the addressed radar; explicit actions bypass this path.
       if (!autoRadarRef.current || radarLockedRef.current) return;
-      const nearest = nearestRadarSite(lat, lon);
-      if (!nearest) return;
+      // Auto-handoff owns the NEXRAD network. TDWRs are short-range/metro and
+      // would thrash handoff in DFW/OKC/Chicago; manual TDWR selection is still
+      // explicit. Current distance is measured to the current site (any network).
+      const nearest = nearestRadarSite(lat, lon, { network: 'NEXRAD' });
       const currentSite = RADAR_SITES.find((candidate) => candidate.id === radarSiteRef.current) ?? null;
       const decision = decideAutoRadarSite({
         currentSiteId: radarSiteRef.current,
-        nearest: { siteId: nearest.site.id, distanceKm: nearest.distanceKm },
+        nearest: nearest ? { siteId: nearest.site.id, distanceKm: nearest.distanceKm } : null,
         currentDistanceKm: currentSite ? haversineKm(lat, lon, currentSite.lat, currentSite.lon) : null,
         nowMs: Date.now(),
         lastSwitchAtMs: lastAutoSwitchAtRef.current,
+        locked: radarLockedRef.current,
+        enabled: autoRadarRef.current,
       });
-      if (decision.action !== 'switch') return;
+      if (decision.action !== 'switch' || !nearest) return;
       lastAutoSwitchAtRef.current = Date.now();
       // Phase 22: the viewport has already told us which radar it needs; start
       // loading it now so the switch does not wait on a cold decode.
@@ -2794,8 +2829,8 @@ export default function MesoVortexWorkstation() {
             }}
             radarFade={radarFade}
             onRadarFade={(value) => setRadarFade(value)}
-            colorTable={colorTable}
-            onColorTable={(table) => setColorTable(table)}
+            colorTable={effectiveColorTable}
+            onColorTable={(table) => selectColorTable(table)}
             paletteApplies={isLevel2Product(controlProduct)}
             paletteFamily={['super_res_vel', 'vel', 'srvel'].includes(controlProduct)
               ? 'velocity'
@@ -2809,7 +2844,7 @@ export default function MesoVortexWorkstation() {
               setCustomPalettes((entries) => entries.filter((entry) => entry.id !== id));
               setImportedPal(null);
               setImportedPalStatus('Custom palette removed. The selected table is back to the built-in list.');
-              if (colorTable === id) setColorTable('nws');
+              if (effectiveColorTable === id) selectColorTable('nws');
             }}
             onImportPal={(file) => {
               void (async () => {
@@ -2824,7 +2859,7 @@ export default function MesoVortexWorkstation() {
                   };
                   setImportedPal(pal);
                   setCustomPalettes((entries) => [...entries.filter((e) => e.id !== entry.id), entry].slice(-12));
-                  setColorTable(entry.id);
+                  selectColorTable(entry.id);
                   setImportedPalStatus(`Imported ${entry.name} (${entry.stops.length} colors) for ${entry.family}. Applied to the Level II tiles of ${controlProduct}.`);
                 } catch {
                   setImportedPal(null);
@@ -2858,8 +2893,8 @@ export default function MesoVortexWorkstation() {
               onSelectMaxRefWindow={(w) => setMaxRefWindow(w)}
               onTogglePlay={() => setIsPlaying((p) => !p)}
               onClose={() => setRadarWorkspaceOpen(false)}
-              colorTable={colorTable}
-              onChangeColorTable={(tbl) => setColorTable(tbl)}
+              colorTable={effectiveColorTable}
+              onChangeColorTable={(tbl) => selectColorTable(tbl)}
               radarOpacity={controlRadarOpacity}
               onChangeRadarOpacity={(value: number) => setRadarOpacity(value)}
               smoothing={smoothing}
@@ -3127,8 +3162,8 @@ export default function MesoVortexWorkstation() {
           onSelectMaxRefWindow={(w) => setMaxRefWindow(w)}
           onTogglePlay={() => setIsPlaying((p) => !p)}
           onClose={() => setBottomBarOpen(false)}
-          colorTable={colorTable}
-          onChangeColorTable={(tbl) => setColorTable(tbl)}
+          colorTable={effectiveColorTable}
+          onChangeColorTable={(tbl) => selectColorTable(tbl)}
           paletteStops={selectedCustomPalette?.stops ?? null}
           radarOpacity={controlRadarOpacity}
           onChangeRadarOpacity={(value: number) => {
@@ -3851,13 +3886,23 @@ export default function MesoVortexWorkstation() {
                 <div className="border-t border-slate-800 pt-2">
                   <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Color Tables / Palettes</div>
                   <label className="mt-1 block text-[10px] text-slate-500">Reflectivity Palette</label>
-                  <select value={colorTable} onChange={(e)=>setColorTable(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 outline-none">
+                  <select value={effectiveColorTable} onChange={(e)=>selectColorTable(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 outline-none">
                     <option value="nws">NWS</option><option value="br">BR</option><option value="vel">Velocity</option><option value="cc">CC</option>
+                    {customPalettes.map((p)=>(<option key={p.id} value={p.id}>{p.name} ({p.family})</option>))}
                   </select>
+                  <div className="mt-1 text-[10px] text-slate-500">Active family: {activePaletteFamily}. Selection is remembered per product (and validated by moment family at render time).</div>
                   <label className="mt-2 block text-[10px] text-slate-500">Import .pal (Gibson Ridge / NOAA Weather / WX Tools compatible)</label>
                   <input type="file" accept=".pal,.txt,text/plain" onChange={async (e)=>{
                     const f=e.target.files?.[0]; if(!f) return;
-                    try { const txt=await f.text(); const pal=parsePal(txt, f.name.replace(/\.(pal|txt)$/i,'')); setImportedPal(pal); setImportedPalStatus(`Imported ${pal.name} (${pal.colors.length} colors). Rendering uses existing verified palette pipeline; custom palette mapping is not yet applied to raster tiles.`); }
+                    try {
+                      const txt=await f.text();
+                      const pal=parsePal(txt, f.name.replace(/\.(pal|txt)$/i,''));
+                      const entry: CustomPalette = { id:`custom:${pal.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||Date.now()}`, name:pal.name, family: paletteFamilyForProduct(controlProduct), stops: pal.colors.map((c)=>({ value:c.value,r:c.r,g:c.g,b:c.b,a:c.a??255 })) };
+                      setImportedPal(pal);
+                      setCustomPalettes((entries)=>[...entries.filter((x)=>x.id!==entry.id), entry].slice(-12));
+                      selectColorTable(entry.id);
+                      setImportedPalStatus(`Imported ${entry.name} (${entry.stops.length} colors) for ${entry.family}. Applied to Level II tiles when the product family matches.`);
+                    }
                     catch { setImportedPal(null); setImportedPalStatus('DATA UNAVAILABLE - could not parse palette file.'); }
                     e.currentTarget.value='';
                   }} className="block w-full text-[10px] text-slate-400 file:mr-2 file:rounded file:border-0 file:bg-slate-800 file:px-2 file:py-1 file:text-[10px] file:font-bold file:text-slate-200" />

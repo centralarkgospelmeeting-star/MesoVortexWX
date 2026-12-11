@@ -1,52 +1,70 @@
 /**
- * Phase 24B — auto-radar site policy.
+ * Phase 24C — auto-radar site policy (smart ownership / hysteresis / settle).
  *
  * Phase 24A measured the previous behaviour: the addressed radar changed on
- * 23 of 24 drags when zoomed out (16 changes over a full eastward drag), with
- * no A→B→A flip-flop but a constant source rebuild on every camera move.
+ * 23 of 24 drags when zoomed out. Phase 24B added distance+settle gating;
+ * Phase 24C refines it for real metro workflows (DFW / Oklahoma City / Chicago)
+ * where multiple radars sit close together.
  *
- * Three rules make "follow the nearest radar" usable:
+ * Rules (pure, testable without a browser):
  *
- *  1. Metro stability — do not abandon the current site for a marginally
- *     closer neighbour. Co-located radars (Little Rock / Jackson / Shreveport)
- *     are a few tens of km apart, and each switch costs a frames fetch and,
- *     outside the 4-volume cache, a 5 s worker decode.
- *  2. Settle — only apply a switch once the camera has stopped bouncing. A
- *     continuous drag should not rebuild the raster source per moveend.
- *  3. Coverage — a switch must be a real gain in distance, never a lateral hop.
- *
- * The module is pure so the rules are unit-testable without a browser.
+ *  1. Lock — an explicit lock means never switch automatically.
+ *  2. Ownership / metro stability — keep the current site while it still owns
+ *     the view. A switch requires meaningful distance improvement, and the
+ *     threshold grows when the current site is already in comfortable coverage
+ *     (prevents KTLX/KOUN-style metro thrash).
+ *  3. Settle — do not switch again until the camera has settled after the last
+ *     automatic switch.
+ *  4. Explicit actions (warning/search/tower pill) bypass this module; they set
+ *     the site directly in the page.
  */
 
-/** Minimum distance improvement that justifies abandoning the current site. */
-export const AUTO_SWITCH_MIN_GAIN_KM = 25;
-/** Minimum spacing between automatic site switches. */
-export const AUTO_SWITCH_MIN_INTERVAL_MS = 1200;
+/** Baseline distance improvement that justifies abandoning the current site. */
+export const AUTO_SWITCH_MIN_GAIN_KM = 30;
+/** Extra gain required while the current site is already in comfortable coverage. */
+export const AUTO_SWITCH_OWNERSHIP_GAIN_KM = 45;
+/** Current-site distance considered "comfortable ownership" (NEXRAD range is ~460km). */
+export const AUTO_SWITCH_OWNERSHIP_RADIUS_KM = 180;
+/** Minimum spacing between automatic site switches (camera settle). */
+export const AUTO_SWITCH_MIN_INTERVAL_MS = 2000;
 
 export type AutoRadarInput = {
   /** Currently addressed NEXRAD site id, if any. */
   currentSiteId: string | null;
   /** Nearest site to the camera. */
-  nearest: { siteId: string; distanceKm: number };
+  nearest: { siteId: string; distanceKm: number } | null;
   /** Distance to the currently addressed site, or null when it is unknown. */
   currentDistanceKm: number | null;
   nowMs: number;
   /** Timestamp of the last automatic switch (0 when there has been none). */
   lastSwitchAtMs: number;
+  /** When true, the operator has locked the radar; never auto-switch. */
+  locked?: boolean;
+  /** When false, auto-follow is disabled. */
+  enabled?: boolean;
 };
 
 export type AutoRadarDecision =
-  | { action: 'keep'; reason: 'no-change' | 'metro-stability' | 'settling'; candidateId: string }
+  | { action: 'keep'; reason: 'locked' | 'disabled' | 'no-site' | 'no-change' | 'metro-stability' | 'settling'; candidateId: string | null }
   | { action: 'switch'; siteId: string; reason: 'switch' };
 
 export function decideAutoRadarSite(input: AutoRadarInput): AutoRadarDecision {
-  const { currentSiteId, nearest, currentDistanceKm, nowMs, lastSwitchAtMs } = input;
+  const { currentSiteId, nearest, currentDistanceKm, nowMs, lastSwitchAtMs, locked = false, enabled = true } = input;
+  if (locked) return { action: 'keep', reason: 'locked', candidateId: nearest?.siteId ?? currentSiteId };
+  if (!enabled) return { action: 'keep', reason: 'disabled', candidateId: nearest?.siteId ?? currentSiteId };
+  if (!nearest) return { action: 'keep', reason: 'no-site', candidateId: currentSiteId };
   if (currentSiteId === nearest.siteId) {
     return { action: 'keep', reason: 'no-change', candidateId: nearest.siteId };
   }
-  // Metro stability: keep the site the operator is already reading unless the
-  // nearest site is genuinely closer.
-  if (currentDistanceKm !== null && currentDistanceKm - nearest.distanceKm < AUTO_SWITCH_MIN_GAIN_KM) {
+
+  // Smart ownership: if the current site still comfortably covers the camera,
+  // require a larger improvement before handing off. This prevents metro thrash
+  // (e.g. KTLX/KOUN near Oklahoma City) while still allowing a real handoff
+  // once the operator has meaningfully moved toward another radar.
+  const gainNeeded = currentDistanceKm !== null && currentDistanceKm <= AUTO_SWITCH_OWNERSHIP_RADIUS_KM
+    ? AUTO_SWITCH_OWNERSHIP_GAIN_KM
+    : AUTO_SWITCH_MIN_GAIN_KM;
+  if (currentDistanceKm !== null && currentDistanceKm - nearest.distanceKm < gainNeeded) {
     return { action: 'keep', reason: 'metro-stability', candidateId: nearest.siteId };
   }
   // Settle: let a drag finish before switching again.

@@ -29,13 +29,17 @@ const has = (source, literal, why) => assert.ok(source.includes(literal), `${why
 
 /* --------------------------------------------------------------- auto radar */
 check('auto-radar switching is gated by a policy, not by raw nearest-site', () => {
-  has(policy, 'AUTO_SWITCH_MIN_GAIN_KM = 25', 'a metro-stability distance threshold must exist');
-  has(policy, 'AUTO_SWITCH_MIN_INTERVAL_MS = 1200', 'a camera-settle interval must exist');
+  has(policy, 'AUTO_SWITCH_MIN_GAIN_KM = 30', 'a metro-stability distance threshold must exist');
+  has(policy, 'AUTO_SWITCH_MIN_INTERVAL_MS = 2000', 'a camera-settle interval must exist');
+  has(policy, 'AUTO_SWITCH_OWNERSHIP_GAIN_KM = 45', 'comfortable-coverage ownership needs a larger gain (metro thrash guard)');
+  has(policy, 'AUTO_SWITCH_OWNERSHIP_RADIUS_KM = 180', 'ownership radius must be explicit');
   has(policy, "'metro-stability'", 'a marginal neighbour must not steal the site');
   has(policy, "reason: 'switch'", 'a real gain still switches');
   has(policy, "if (nowMs - lastSwitchAtMs < AUTO_SWITCH_MIN_INTERVAL_MS)", 'the settle window is enforced');
-  assert.match(policy, /currentDistanceKm - nearest\.distanceKm < AUTO_SWITCH_MIN_GAIN_KM/, 'the gain test is a distance comparison');
+  has(policy, "locked", 'lock must be part of the policy');
+  assert.match(policy, /currentDistanceKm - nearest\.distanceKm < gainNeeded/, 'the gain test is a distance comparison');
   has(page, 'decideAutoRadarSite({', 'the map must route auto-radar through the policy');
+  has(page, "nearestRadarSite(lat, lon, { network: 'NEXRAD' })", 'auto-handoff should own NEXRAD (TDWR manual only)');
   has(page, 'currentDistanceKm: currentSite ? haversineKm(', 'the gain test needs the distance to the current site');
   has(page, 'lastAutoSwitchAtRef.current = Date.now();', 'the settle clock starts at each switch');
 });
