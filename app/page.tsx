@@ -2440,7 +2440,7 @@ export default function MesoVortexWorkstation() {
         />
       </div>
 
-      <div data-top-nav="true" className="pointer-events-none relative z-40 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#0b0f14] px-4 py-2 isolate">
+      <div data-top-nav="true" className="pointer-events-none relative z-40 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#0b0f14] px-4 py-1.5 isolate">
         <div className="pointer-events-auto flex min-w-0 flex-wrap items-center gap-2">
           <button
             data-broadcast-chrome="true"
@@ -2484,8 +2484,8 @@ export default function MesoVortexWorkstation() {
           </span>
         </div>
 
-        <div data-broadcast-chrome="true" className="pointer-events-auto flex min-w-0 flex-col items-center">
-          <div className="flex items-center gap-2 rounded-full bg-[#181c22] px-3 py-1.5 shadow-lg border border-slate-700">
+        <div data-broadcast-chrome="true" className="pointer-events-auto flex min-w-0 max-w-full flex-col items-center">
+          <div className="flex max-w-[calc(100vw-1rem)] items-center gap-2 overflow-hidden rounded-full bg-[#181c22] px-3 py-1.5 shadow-lg border border-slate-700">
             <div
               onClick={() => setMenuOpen((v) => !v)}
               className="flex items-center gap-2 pr-3 border-r border-slate-700 font-black text-xs text-slate-100 cursor-pointer hover:text-white transition"
@@ -2513,7 +2513,7 @@ export default function MesoVortexWorkstation() {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
             </button>
 
-            <div className="flex min-w-0 flex-wrap items-center justify-center gap-1 font-bold text-xs">
+            <div className="flex min-w-0 flex-nowrap items-center justify-start gap-1 overflow-x-auto font-bold text-xs [&>*]:shrink-0">
               {(['Radar', 'Composite', 'Satellite', 'Outlooks', 'Models'] as ModeTab[]).map((modeTab) => (
                 <button
                   key={modeTab}

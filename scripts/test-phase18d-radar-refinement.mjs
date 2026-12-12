@@ -33,7 +33,7 @@ assert.match(polar, /: product === 'sr_vel'\n            \? velocityColor\(value
 /* -------------------------------------------------------------------------
  * 2. Tile fade behavior
  * ----------------------------------------------------------------------- */
-assert.match(renderConfig, /DEFAULT_RADAR_RASTER_FADE_DURATION = 180/, 'radar tiles must cross-fade');
+assert.match(renderConfig, /DEFAULT_RADAR_RASTER_FADE_DURATION = 400/, 'radar tiles must cross-fade (Phase 27: 180ms popped tile-by-tile)');
 assert.match(renderConfig, /is not a looping animation/, 'the fade must be documented as non-looping');
 assert.match(radarMap, /raster-fade-duration': renderConfig\.rasterFadeDuration/, 'the map must apply the configured fade');
 assert.match(radarMap, /map\.setPaintProperty\(RADAR_LAYER_ID, 'raster-fade-duration', 0\);/, 'the reveal still suppresses in-flight fading while it owns the transition');

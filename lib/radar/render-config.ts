@@ -12,8 +12,9 @@
  * gate decoding, app-side downsampling, or a perceptually verified A/B upgrade.
  *
  * Phase 18D tile fade: radar tiles cross-fade in, so a new scan replaces the
- * previous image instead of popping it. 180 ms is below the perceptual threshold
- * for a flash while still masking a hard swap, and it is not a looping animation.
+ * previous image instead of popping it. It is not a looping animation.
+ * Phase 27: raised 180 ms → 400 ms after live measurement showed the
+ * first tile batch arriving over ~1.5 s with visible per-tile popping.
  *
  * Phase 18D high-zoom cap: verified live (2026-12-09) that above zoom 13 IEM and
  * the Level II renderer both return 200-OK tiles with zero reflectivity content.
@@ -33,7 +34,10 @@ export interface RadarRasterRenderConfig {
 }
 
 export const DEFAULT_RADAR_RASTER_TILE_SIZE = 256;
-export const DEFAULT_RADAR_RASTER_FADE_DURATION = 180;
+// Phase 27 tile-perception: 180 ms still popped tile-by-tile during the
+// ~1–1.5 s first-batch arrival; 400 ms cross-fades mask the chunking
+// without delaying first useful image (tiles paint as they arrive).
+export const DEFAULT_RADAR_RASTER_FADE_DURATION = 400;
 export const DEFAULT_RADAR_RASTER_MAXZOOM = 13;
 
 const DEFAULT_RADAR_RASTER_RENDER_CONFIG: RadarRasterRenderConfig = {

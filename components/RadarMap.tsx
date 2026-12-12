@@ -2282,7 +2282,12 @@ export function RadarMap({
       setTileError(null);
 
       const existingSource = map.getSource(rasterSourceId) as any;
-      const beforeId = map.getLayer(WARNINGS_FILL_ID) ? WARNINGS_FILL_ID : undefined;
+      // Phase 27 readability: insert the radar raster BELOW the first basemap
+      // label (symbol) layer so roads/city labels stay readable over radar
+      // returns. Warnings were added after the style, so they remain above
+      // the radar automatically. (Previously radar sat above labels.)
+      const firstLabelId = (map.getStyle()?.layers || []).find((layer: any) => layer.type === 'symbol')?.id;
+      const beforeId = firstLabelId ?? (map.getLayer(WARNINGS_FILL_ID) ? WARNINGS_FILL_ID : undefined);
 
       const renderConfig = getRadarRasterRenderConfig({ mode, product, smoothing: smoothingRef.current, radarFade: radarFadeRef.current });
       const usesWmsBbox = tileUrl.includes('{bbox-epsg-3857}');
