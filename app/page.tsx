@@ -602,6 +602,10 @@ export default function MesoVortexWorkstation() {
   }, [compositeOptionsExpanded]);
 
   const [spcDay, setSpcDay] = useState<SpcDay>('Day 1');
+  // Live-session fix: SPC hazard picker (categorical/tornado/wind/hail).
+  // The endpoint has served real hazard GeoJSON since Phase 27; the UI
+  // had no way to ask for it.
+  const [spcHazard, setSpcHazard] = useState<'categorical' | 'tornado' | 'wind' | 'hail'>('categorical');
   const [outlookProduct, setOutlookProduct] = useState<OutlookProductId>(DEFAULT_OUTLOOK_PRODUCT);
   const [product, setProduct] = useState<RadarProduct>(initialPrefs.product);
   const [compositeProduct, setCompositeProduct] = useState<RadarProduct>(initialPrefs.compositeProduct);
@@ -1146,7 +1150,11 @@ export default function MesoVortexWorkstation() {
   useEffect(() => {
     if (!selectedAlertId && !locationContext) return;
     setRadarDrawerOpen(false);
-  }, [selectedAlertId, locationContext]);
+    // Live-session fix: picking a warning closed nothing — the alerts list
+    // stayed open over the radar next to the new details card. Close the
+    // list on selection unless the operator pinned the sidebar.
+    if (!alertSettings.sidebarPinned) setAlertsOpen(false);
+  }, [selectedAlertId, locationContext, alertSettings.sidebarPinned]);
 
   useEffect(() => {
     if (hsiOpen) setRadarDrawerOpen(false);
@@ -1935,6 +1943,7 @@ export default function MesoVortexWorkstation() {
     maxRefWindow,
     basemap,
     spcDay,
+    spcHazard,
     outlookProduct,
     outlookOpacity,
     radarOpacity,
@@ -2989,6 +2998,7 @@ export default function MesoVortexWorkstation() {
                   ? 'polarimetric'
                   : 'reflectivity'}
               showFastScan={showFastScan}
+              onToggleFastScan={() => setShowFastScan((v) => !v)}
               showRangeRings={showRangeRings}
               onToggleRangeRings={() => setShowRangeRings((v) => !v)}
               favorites={favoriteProducts}
@@ -3019,6 +3029,8 @@ export default function MesoVortexWorkstation() {
               onOpenModelControls={() => setOpenPanel('Models')}
               spcDay={spcDay}
               onSelectSpcDay={setSpcDay}
+              spcHazard={spcHazard}
+              onSelectSpcHazard={setSpcHazard}
               compositeProduct={compositeProduct}
               onSelectCompositeProduct={selectCompositeProduct}
             />
@@ -3265,6 +3277,7 @@ export default function MesoVortexWorkstation() {
               ? 'polarimetric'
               : 'reflectivity'}
           showFastScan={showFastScan}
+          onToggleFastScan={() => setShowFastScan((v) => !v)}
           showRangeRings={showRangeRings}
           onToggleRangeRings={() => setShowRangeRings((v) => !v)}
           favorites={favoriteProducts}
@@ -3297,6 +3310,8 @@ export default function MesoVortexWorkstation() {
           onOpenModelControls={() => setOpenPanel('Models')}
           spcDay={spcDay}
           onSelectSpcDay={(d) => setSpcDay(d as SpcDay)}
+          spcHazard={spcHazard}
+          onSelectSpcHazard={setSpcHazard}
           compositeProduct={compositeProduct}
           onSelectCompositeProduct={selectCompositeProduct}
         />

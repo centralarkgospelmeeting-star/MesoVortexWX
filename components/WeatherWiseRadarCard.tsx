@@ -70,6 +70,11 @@ export type Props = {
   onOpenModelControls?: () => void;
   spcDay?: string;
   onSelectSpcDay?: (day: string) => void;
+  /** Live-session fix: SPC hazard breakdown selection (categorical/tornado/wind/hail). */
+  spcHazard?: string;
+  onSelectSpcHazard?: (hazard: 'categorical' | 'tornado' | 'wind' | 'hail') => void;
+  /** Fast Scan quick toggle (storm-time access; workspace Display mirrors same state). */
+  onToggleFastScan?: () => void;
   compositeProduct?: string;
   onSelectCompositeProduct?: (id: string) => void;
   expanded?: boolean;
@@ -125,6 +130,7 @@ export function WeatherWiseRadarCard({
   /** Phase 24B: true when the radar lock holds this site against the camera. */
   radarLocked = false,
   showFastScan = false,
+  onToggleFastScan,
   showRangeRings = true,
   onToggleRangeRings,
   satelliteBird,
@@ -139,6 +145,8 @@ export function WeatherWiseRadarCard({
   onOpenModelControls,
   spcDay = 'Day 1',
   onSelectSpcDay,
+  spcHazard = 'categorical',
+  onSelectSpcHazard,
   compositeProduct = 'ref',
   onSelectCompositeProduct,
   expanded: expandedProp,
@@ -473,9 +481,14 @@ export function WeatherWiseRadarCard({
                     <div className="flex gap-1">{[5, 10, 20, 30].map((w) => <button key={w} type="button" onClick={() => onSelectMaxRefWindow(w)} className={`rounded-full px-2 py-1 text-[11px] font-bold ${maxRefWindow === w ? 'bg-purple-600 text-white' : 'bg-slate-800 text-slate-300'}`}>{w}</button>)}</div>
                   </div>
                 )}
-                {/* Phase 27A: status + deep link only — Radar Workspace Display owns Fast Scan. */}
+                {/* Live-session fix: Fast Scan is a storm-time toggle — the card chip
+                    toggles it directly (one click from expanded card). Radar
+                    Workspace Display mirrors the same state for Expert mode,
+                    where this card is absent. */}
                 <div data-fastscan-owner-status="true" className="flex items-center justify-between text-[11px] text-slate-300">
-                  <span>Fast Scan: <b className={showFastScan ? 'text-emerald-300' : 'text-slate-400'}>{showFastScan ? 'ON' : 'OFF'}</b></span>
+                  <button type="button" data-fastscan-quick-toggle="true" aria-pressed={showFastScan} onClick={() => onToggleFastScan?.()} className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${showFastScan ? 'border-emerald-500/60 bg-emerald-950/60 text-emerald-200' : 'border-slate-600 bg-slate-800 text-slate-300'}`}>
+                    Fast Scan: {showFastScan ? 'ON' : 'OFF'}
+                  </button>
                   <button type="button" onClick={() => onOpenWorkspaceSection?.('display')} className="rounded-full border border-slate-600 bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-200 hover:bg-slate-700">Settings…</button>
                 </div>
                 <div>
@@ -623,6 +636,15 @@ export function WeatherWiseRadarCard({
               <div>
                 <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">SPC Outlook Day</div>
                 <div className="flex gap-1">{['Day 1', 'Day 2', 'Day 3'].map((d) => <button key={d} type="button" onClick={() => onSelectSpcDay?.(d)} className={`rounded-md px-2.5 py-1.5 text-[11px] font-bold ${spcDay === d ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-200'}`}>{d}</button>)}</div>
+                <div className="mb-1 mt-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">SPC Hazard</div>
+                <div className="flex flex-wrap gap-1">
+                  {([['categorical', 'Categorical'], ['tornado', 'Tornado'], ['wind', 'Wind'], ['hail', 'Hail']] as const).map(([hazard, label]) => (
+                    <button key={hazard} type="button" data-spc-hazard={hazard} onClick={() => onSelectSpcHazard?.(hazard)} className={`rounded-md px-2.5 py-1.5 text-[11px] font-bold ${spcHazard === hazard ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-200'}`}>{label}</button>
+                  ))}
+                </div>
+                {spcDay === 'Day 3' && spcHazard !== 'categorical' && (
+                  <div className="mt-1 text-[10px] text-amber-300">SPC publishes hazard breakouts for Day 1–2 only; Day 3 will show DATA UNAVAILABLE.</div>
+                )}
               </div>
             )}
           </div>

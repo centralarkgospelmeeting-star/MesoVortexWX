@@ -112,6 +112,8 @@ export interface RadarMapProps {
   maxRefWindow?: number;
   basemap?: BasemapType | string;
   spcDay?: 'Day 1' | 'Day 2' | 'Day 3' | string;
+  /** SPC convective hazard breakdown (categorical/tornado/wind/hail). */
+  spcHazard?: string;
   /** Selected verified outlook product: convective, fire weather, ERO, drought, CPC. */
   outlookProduct?: string;
   /** Verified outlook polygon fill opacity (0.05-0.8). */
@@ -443,6 +445,7 @@ export function RadarMap({
   radarSite = 'KLZK',
   mode = 'Radar',
   spcDay = 'Day 1',
+  spcHazard = 'categorical',
   outlookProduct = DEFAULT_OUTLOOK_PRODUCT,
   tilt = '0.5',
   maxRefWindow = 10,
@@ -1221,7 +1224,8 @@ export function RadarMap({
     setOutlookStatus({ state: 'loading', message: null });
 
     try {
-      const res = await fetch(product.endpoint(day), { cache: 'no-store' });
+      const endpoint = product.id === 'spc_convective' ? `${product.endpoint(day)}&hazard=${encodeURIComponent(spcHazard)}` : product.endpoint(day);
+      const res = await fetch(endpoint, { cache: 'no-store' });
       const data = await res.json();
       const meta = data?._meta ?? {};
 
@@ -1348,7 +1352,7 @@ export function RadarMap({
       removeOutlookLayers(map);
       setOutlookStatus({ state: 'unavailable', message: `DATA UNAVAILABLE - ${String((err as Error)?.message || err)}` });
     }
-  }, [mode, outlookProduct, spcDay, outlookOpacity, removeOutlookLayers]);
+  }, [mode, outlookProduct, spcDay, spcHazard, outlookOpacity, removeOutlookLayers]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -3621,11 +3625,14 @@ export function RadarMap({
         </div>
       )}
 
+      {/* Phase 27B: bottom-left status chips stack in ONE column so they can
+          never overlap (SPC + lightning chips garbled each other live). */}
+      <div className="absolute bottom-24 left-3 z-30 flex max-w-[calc(100vw-1.5rem)] flex-col items-start gap-1.5">
       {mode === 'Outlooks' && outlookStatus.state !== 'idle' && (
         <div
           data-outlook-status={outlookStatus.state}
           data-outlook-message={outlookStatus.message || ''}
-          className={`absolute top-24 left-3 z-40 rounded border px-2 py-1 font-mono text-[10px] ${
+          className={`rounded border px-2 py-1 font-mono text-[10px] ${
             outlookStatus.state === 'unavailable'
               ? 'border-amber-500/60 bg-[#0b1220]/90 text-amber-300'
               : outlookStatus.state === 'available'
@@ -3685,7 +3692,7 @@ export function RadarMap({
         </div>
       )}
       {fastScanEnabled && !scanIngesting && !tileError && (
-        <div className={`absolute bottom-24 left-3 z-30 rounded border px-2 py-1 font-mono text-[10px] ${fastScanStatus.available ? 'border-emerald-500/40 bg-[#0b1220]/90 text-emerald-300' : 'border-amber-500/40 bg-[#0b1220]/90 text-amber-300'}`}>
+        <div className={`rounded border px-2 py-1 font-mono text-[10px] ${fastScanStatus.available ? 'border-emerald-500/40 bg-[#0b1220]/90 text-emerald-300' : 'border-amber-500/40 bg-[#0b1220]/90 text-amber-300'}`}>
           {fastScanStatus.available
             ? `FASTSCAN READY · VERIFIED ${fastScanStatus.scanTime?.replace('T', ' ').replace('Z', ' UTC') || 'SCAN'}`
             : 'FASTSCAN LIVE ONLY · NO VERIFIED SCAN TIME'}
@@ -3695,7 +3702,7 @@ export function RadarMap({
           this deployment does not provide, so an enabled-but-empty lightning
           layer must say so instead of looking like "no storms". */}
       {(showLightning || mode === 'Lightning') && !tileError && !glmStatusDismissed && (
-        <div className={`absolute bottom-40 left-3 z-30 flex items-center gap-1.5 rounded border px-2 py-1 font-mono text-[10px] ${
+        <div className={`flex max-w-[min(34rem,calc(100vw-2rem))] items-center gap-1.5 rounded border px-2 py-1 font-mono text-[10px] ${
           glmStatus.state === 'ready'
             ? 'border-amber-400/40 bg-[#0b1220]/90 text-amber-200'
             : glmStatus.state === 'loading'
@@ -3715,11 +3722,12 @@ export function RadarMap({
       {scanNotice && !tileError && (
         <div
           data-radar-scan-notice={scanNotice.site}
-          className="absolute bottom-32 left-3 z-30 rounded border border-sky-500/40 bg-[#0b1220]/90 px-2 py-1 font-mono text-[10px] text-sky-200"
+          className="rounded border border-sky-500/40 bg-[#0b1220]/90 px-2 py-1 font-mono text-[10px] text-sky-200"
         >
           NEW SCAN · {scanNotice.site} · {scanNoticeLabel}
         </div>
       )}
+      </div>
 
       {inspectionMode && (
         <div className="absolute left-3 top-20 z-40 w-[min(22rem,calc(100vw-1.5rem))] rounded-xl border border-sky-700 bg-[#0b1220] p-3 text-xs text-slate-200 shadow-2xl">

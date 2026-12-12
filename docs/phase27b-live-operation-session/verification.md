@@ -1,0 +1,51 @@
+# Phase 27B Verification (Live Operation Session Fixes)
+
+## Commands (fresh for this commit)
+
+- `npm run typecheck` — **PASS**
+- `npm run test:verify` — **PASS** (exit 0), incl.
+  `Phase 27B live session fixes: 7 checks passed` and all prior suites
+  (27A Fast Scan contract updated to the intentional quick-toggle mirror).
+- `npm run build` — **PASS**; production server restarted from this
+  build on :3000 afterwards.
+
+## Session method
+
+Operated the prod workstation through a live-weather session
+(384–434 active alerts): alerts list → Special Marine Warning
+(Houston/Galveston) → velocity scan → sounding observed+forecast at
+the point → SPC Outlooks → search jump to Oklahoma City (KTLX).
+Friction logged verbatim in `session-log.md` (L1–L8); only logged
+items were fixed.
+
+## Live re-verification (post-fix build)
+
+- **L1 dedupe**: alerts list — Heavy Freezing Spray rows 15 → 2,
+  badge "×7 zones", real areaDesc subtitle ("Wales to Cape
+  Thompson…"). Total/counts unchanged in headers.
+- **L2 select-closes-list**: clicking Special Marine Warning →
+  alerts list closed, Alert Details open.
+- **L4 Fast Scan**: card chip OFF → click → **ON** within one click
+  from expanded card; FASTSCAN map chip appears. Workspace Display
+  toggle mirrors the same state.
+- **L7 hazard picker**: Outlooks tab → Tornado button click fires
+  `/api/spc/outlooks?day=1&hazard=tornado`; SPC chip updates.
+- **L8 chip stack**: SPC chip y386–411, lightning chip y417+ —
+  disjoint (single column container).
+- Browser console: zero React/hydration errors throughout.
+
+## Changes in this commit
+
+- `components/WeatherWiseAlertsPanel.tsx` — dedupe + ×N zones + areaDesc.
+- `app/page.tsx` — select-closes-list (pinned respected); `spcHazard`
+  state/paneProps/card wiring; Fast Scan toggle passed to card.
+- `components/WeatherWiseRadarCard.tsx` — Fast Scan quick-toggle chip;
+  SPC hazard button row + Day-3 note.
+- `components/RadarMap.tsx` — `spcHazard` prop + outlook fetch param;
+  bottom-left chip stack container.
+- `scripts/test-phase27b-live-session.mjs` (+ wiring),
+  `scripts/test-phase27a-single-ownership.mjs` (Fast Scan mirror update),
+  reports in this folder.
+- No new products/datasets/workspaces; logged-but-unfixed items
+  (L3 collapsed-card discoverability, L5 hodograph density,
+  L6 hourly forecast granularity) recorded in `session-log.md`.

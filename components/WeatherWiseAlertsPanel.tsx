@@ -46,7 +46,24 @@ function groupedAlerts(alerts: WeatherAlert[]): AlertGroup[] {
   ].filter((g) => g.items.length > 0);
 }
 
-function renderAlert(alert: WeatherAlert, selectedAlertId: string | null, onSelectAlert: (alert: WeatherAlert) => void, onHoverAlert?: (alert: WeatherAlert) => void) {
+/**
+ * Live-session fix: NWS emits one alert object per zone, so identical
+ * event/office/expiry rows repeated 15× in the list. Collapse those to
+ * one row with a ×N badge and the first real areaDesc as subtitle.
+ * Group counts in section headers still show raw totals.
+ */
+function dedupeAlerts(items: WeatherAlert[]): Array<{ alert: WeatherAlert; count: number }> {
+  const byKey = new Map<string, { alert: WeatherAlert; count: number }>();
+  for (const alert of items) {
+    const key = [alert.event, alert.senderName, alert.expires || '', alert.sent || ''].join('|');
+    const existing = byKey.get(key);
+    if (existing) existing.count += 1;
+    else byKey.set(key, { alert, count: 1 });
+  }
+  return Array.from(byKey.values());
+}
+
+function renderAlert(alert: WeatherAlert, selectedAlertId: string | null, onSelectAlert: (alert: WeatherAlert) => void, onHoverAlert?: (alert: WeatherAlert) => void, count = 1) {
   const selected = selectedAlertId === alert.id;
   return (
     <button
@@ -67,11 +84,18 @@ function renderAlert(alert: WeatherAlert, selectedAlertId: string | null, onSele
         <div className="min-w-0 truncate text-[11px] font-bold leading-tight text-white" title={alert.event}>
           {alert.event || 'DATA UNAVAILABLE'}
         </div>
-        <div
-          className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-black uppercase text-slate-200"
-          data-alert-severity-badge="true"
-        >
-          {alert.severity || 'DATA UNAVAILABLE'}
+        <div className="flex shrink-0 items-center gap-1">
+          {count > 1 && (
+            <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950" data-alert-dupe-count={count} title={`${count} zones with this warning`}>
+              ×{count} zones
+            </span>
+          )}
+          <div
+            className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-black uppercase text-slate-200"
+            data-alert-severity-badge="true"
+          >
+            {alert.severity || 'DATA UNAVAILABLE'}
+          </div>
         </div>
       </div>
       <div className="mt-0.5 flex items-center justify-between gap-2 text-[10px] leading-tight text-slate-400">
@@ -85,6 +109,11 @@ function renderAlert(alert: WeatherAlert, selectedAlertId: string | null, onSele
       <div className="mt-0.5 truncate text-[10px] font-semibold text-amber-300">
         {alertExpiryLabel(alert)}
       </div>
+      {alert.areaDesc && (
+        <div className="mt-0.5 truncate text-[10px] text-slate-400" title={alert.areaDesc}>
+          {alert.areaDesc}
+        </div>
+      )}
     </button>
   );
 }
@@ -133,7 +162,7 @@ export function WeatherWiseAlertsPanel({
               <span>{group.label}</span>
               <span className="rounded-full bg-slate-800 px-1.5 text-slate-300">{group.items.length}</span>
             </div>
-            {group.items.map((alert) => renderAlert(alert, selectedAlertId, onSelectAlert, onHoverAlert))}
+            {dedupeAlerts(group.items).map(({ alert, count }) => renderAlert(alert, selectedAlertId, onSelectAlert, onHoverAlert, count))}
           </section>
         ))}
 

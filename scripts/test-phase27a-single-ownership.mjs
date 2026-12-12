@@ -31,13 +31,14 @@ ok('model: card is status-only, Models panel owns selection', () => {
   assert.match(page, /<select value=\{modelField\}/);
 });
 
-ok('fastscan: card is status-only, Radar Workspace Display owns toggle', () => {
-  assert.doesNotMatch(card, /Fast Scan \(verified scan reveal\)/);
-  assert.doesNotMatch(card, /onToggleFastScan/);
+ok('fastscan: card quick-toggle mirrors workspace owner (Phase 27B live fix)', () => {
+  // Superseded by live-session evidence: storm-time access beats strict
+  // single-surface purity. One state, card chip toggles, workspace mirrors.
+  assert.match(card, /data-fastscan-quick-toggle="true"/);
   assert.match(card, /data-fastscan-owner-status="true"/);
   assert.match(card, /onOpenWorkspaceSection\?\.\('display'\)/);
   assert.match(workspace, /label="Fast Scan"/);
-  assert.doesNotMatch(page, /onToggleFastScan=/);
+  assert.match(page, /onToggleFastScan=\{\(\) => setShowFastScan\(\(v\) => !v\)\}/);
 });
 
 ok('sounding entry: menu Point Sounding opens panel at map center', () => {
