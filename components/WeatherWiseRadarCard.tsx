@@ -50,9 +50,10 @@ export type Props = {
   loopAvailable?: boolean;
   frameMetadata?: FrameMetadata;
   colorTable?: string;
-  onChangeColorTable?: (table: string) => void;
+  /** Phase 27A single ownership: palette editing is owned by the Radar
+   *  Workspace Color Tables section. The card shows status + deep link. */
+  onOpenWorkspaceSection?: (section: string) => void;
   showFastScan?: boolean;
-  onToggleFastScan?: () => void;
   showRangeRings?: boolean;
   onToggleRangeRings?: () => void;
   satelliteBird?: string;
@@ -64,8 +65,9 @@ export type Props = {
   modelField?: string;
   modelOptions?: Array<{ id: string; label: string; status: string }>;
   modelFieldOptions?: Array<{ id: string; label: string; status: string }>;
-  onSelectModel?: (id: string) => void;
-  onSelectModelField?: (id: string) => void;
+  /** Phase 27A single ownership: model selection is owned by the Models
+   *  panel. The card shows current selection status + a deep link. */
+  onOpenModelControls?: () => void;
   spcDay?: string;
   onSelectSpcDay?: (day: string) => void;
   compositeProduct?: string;
@@ -106,7 +108,7 @@ export function WeatherWiseRadarCard({
   loopAvailable = false,
   frameMetadata,
   colorTable = 'nws',
-  onChangeColorTable,
+  onOpenWorkspaceSection,
   /** Phase 18C: radar opacity 0-1, applied as a paint property. */
   radarOpacity = 0.88,
   onChangeRadarOpacity,
@@ -123,7 +125,6 @@ export function WeatherWiseRadarCard({
   /** Phase 24B: true when the radar lock holds this site against the camera. */
   radarLocked = false,
   showFastScan = false,
-  onToggleFastScan,
   showRangeRings = true,
   onToggleRangeRings,
   satelliteBird,
@@ -135,8 +136,7 @@ export function WeatherWiseRadarCard({
   modelField,
   modelOptions = [],
   modelFieldOptions = [],
-  onSelectModel,
-  onSelectModelField,
+  onOpenModelControls,
   spcDay = 'Day 1',
   onSelectSpcDay,
   compositeProduct = 'ref',
@@ -447,9 +447,11 @@ export function WeatherWiseRadarCard({
                 </div>
                 <div>
                   <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Palette</div>
-                  <select value={colorTable} onChange={(e) => onChangeColorTable?.(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 outline-none">
-                    {TILE_PALETTES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-                  </select>
+                  {/* Phase 27A: status + deep link only — Radar Workspace owns palettes. */}
+                  <div data-palette-owner-status="true" className="flex items-center justify-between gap-2 rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5">
+                    <span className="text-[11px] text-slate-200">{TILE_PALETTES.find((p) => p.id === colorTable)?.label ?? colorTable}</span>
+                    <button type="button" onClick={() => onOpenWorkspaceSection?.('color-tables')} className="rounded-full border border-sky-600 bg-sky-900/40 px-2 py-0.5 text-[10px] font-bold text-sky-200 hover:bg-sky-800/60">Palettes…</button>
+                  </div>
                   {!paletteApplies && (
                     <div className="pt-1 text-[10px] leading-snug text-amber-300">
                       This product has only the {activePaletteFamily} palette available.
@@ -471,7 +473,11 @@ export function WeatherWiseRadarCard({
                     <div className="flex gap-1">{[5, 10, 20, 30].map((w) => <button key={w} type="button" onClick={() => onSelectMaxRefWindow(w)} className={`rounded-full px-2 py-1 text-[11px] font-bold ${maxRefWindow === w ? 'bg-purple-600 text-white' : 'bg-slate-800 text-slate-300'}`}>{w}</button>)}</div>
                   </div>
                 )}
-                <label className="flex items-center gap-2 text-[11px] text-slate-300"><input type="checkbox" checked={showFastScan} onChange={onToggleFastScan} />Fast Scan (verified scan reveal)</label>
+                {/* Phase 27A: status + deep link only — Radar Workspace Display owns Fast Scan. */}
+                <div data-fastscan-owner-status="true" className="flex items-center justify-between text-[11px] text-slate-300">
+                  <span>Fast Scan: <b className={showFastScan ? 'text-emerald-300' : 'text-slate-400'}>{showFastScan ? 'ON' : 'OFF'}</b></span>
+                  <button type="button" onClick={() => onOpenWorkspaceSection?.('display')} className="rounded-full border border-slate-600 bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-200 hover:bg-slate-700">Settings…</button>
+                </div>
                 <div>
                   <label className="flex items-center gap-2 text-[11px] text-slate-300">
                     <input type="checkbox" checked={showStormTracks} onChange={onToggleStormTracks} />
@@ -599,26 +605,16 @@ export function WeatherWiseRadarCard({
             )}
 
             {isModels && (
-              <>
-                <div>
-                  <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Model</div>
-                  <div className="max-h-40 overflow-auto rounded border border-slate-700 bg-[#0f172a]">
-                    {modelOptions.map((m) => (
-                      <button key={m.id} type="button" onClick={() => onSelectModel?.(m.id)} className={`flex w-full items-center justify-between px-2.5 py-1.5 text-left text-[11px] border-b border-slate-800/60 last:border-b-0 ${modelId === m.id ? 'bg-sky-900/30 text-cyan-200' : 'text-slate-200 hover:bg-slate-800'}`}>
-                        <span>{m.status !== 'READY_NOW' ? '⛔ ' : ''}{m.label}</span>
-                      </button>
-                    ))}
-                  </div>
+              /* Phase 27A: status + deep link only — the Models panel owns selection. */
+              <div data-model-owner-status="true" className="rounded border border-slate-700 bg-[#0f172a] px-2.5 py-2">
+                <div className="text-[11px] text-slate-200">
+                  {modelOptions.find((m) => m.id === modelId)?.label ?? modelId ?? 'No model selected'}
+                  {' · '}
+                  {modelFieldOptions.find((f) => f.id === modelField)?.label ?? modelField ?? ''}
                 </div>
-                <div>
-                  <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Field</div>
-                  <div className="grid grid-cols-2 gap-1">
-                    {modelFieldOptions.map((f) => (
-                      <button key={f.id} type="button" onClick={() => onSelectModelField?.(f.id)} className={`rounded-md px-2 py-1.5 text-[11px] font-bold text-left ${modelField === f.id ? 'bg-cyan-600 text-white' : f.status === 'READY_NOW' ? 'bg-slate-800 text-slate-200 hover:bg-slate-700' : 'bg-slate-900 text-slate-500'}`}>{f.status !== 'READY_NOW' ? '⛔ ' : ''}{f.label}</button>
-                    ))}
-                  </div>
-                </div>
-              </>
+                <button type="button" onClick={() => onOpenModelControls?.()} className="mt-1.5 rounded-full border border-sky-600 bg-sky-900/40 px-2 py-0.5 text-[10px] font-bold text-sky-200 hover:bg-sky-800/60">Change model…</button>
+                <div className="mt-1 text-[10px] leading-snug text-slate-500">Model, field, run and forecast hour live in the Models panel (one owner).</div>
+              </div>
             )}
 
             {isComposite && renderDomainCatalog('COMPOSITE', COMPOSITE_PRODUCTS, (key) => onSelectCompositeProduct?.(key))}

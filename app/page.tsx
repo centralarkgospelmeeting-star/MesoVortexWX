@@ -2975,7 +2975,7 @@ export default function MesoVortexWorkstation() {
               onTogglePlay={() => setIsPlaying((p) => !p)}
               onClose={() => setRadarWorkspaceOpen(false)}
               colorTable={effectiveColorTable}
-              onChangeColorTable={(tbl) => selectColorTable(tbl)}
+              onOpenWorkspaceSection={(section) => setRadarWorkspaceSection(section)}
               radarOpacity={controlRadarOpacity}
               onChangeRadarOpacity={(value: number) => setRadarOpacity(value)}
               smoothing={smoothing}
@@ -2989,7 +2989,6 @@ export default function MesoVortexWorkstation() {
                   ? 'polarimetric'
                   : 'reflectivity'}
               showFastScan={showFastScan}
-              onToggleFastScan={() => setShowFastScan((v) => !v)}
               showRangeRings={showRangeRings}
               onToggleRangeRings={() => setShowRangeRings((v) => !v)}
               favorites={favoriteProducts}
@@ -3017,8 +3016,7 @@ export default function MesoVortexWorkstation() {
               modelField={modelField}
               modelOptions={MODEL_CATALOG.map((m) => ({ id: m.id, label: m.name.split('(')[0].trim(), status: m.status }))}
               modelFieldOptions={activeModel.fields.map((f) => ({ id: f.id, label: f.label, status: f.status }))}
-              onSelectModel={(id) => { setModelId(id); setModelField(modelFieldForSelection(id, modelField)); }}
-              onSelectModelField={(id) => setModelField(id)}
+              onOpenModelControls={() => setOpenPanel('Models')}
               spcDay={spcDay}
               onSelectSpcDay={setSpcDay}
               compositeProduct={compositeProduct}
@@ -3245,7 +3243,7 @@ export default function MesoVortexWorkstation() {
           onTogglePlay={() => setIsPlaying((p) => !p)}
           onClose={() => setBottomBarOpen(false)}
           colorTable={effectiveColorTable}
-          onChangeColorTable={(tbl) => selectColorTable(tbl)}
+          onOpenWorkspaceSection={(section) => { setRadarWorkspaceSection(section); setRadarWorkspaceOpen(true); }}
           paletteStops={selectedCustomPalette?.stops ?? null}
           radarOpacity={controlRadarOpacity}
           onChangeRadarOpacity={(value: number) => {
@@ -3267,7 +3265,6 @@ export default function MesoVortexWorkstation() {
               ? 'polarimetric'
               : 'reflectivity'}
           showFastScan={showFastScan}
-          onToggleFastScan={() => setShowFastScan((v) => !v)}
           showRangeRings={showRangeRings}
           onToggleRangeRings={() => setShowRangeRings((v) => !v)}
           favorites={favoriteProducts}
@@ -3297,8 +3294,7 @@ export default function MesoVortexWorkstation() {
           modelField={modelField}
           modelOptions={MODEL_CATALOG.map(m => ({ id: m.id, label: m.name.split('(')[0].trim(), status: m.status }))}
           modelFieldOptions={activeModel.fields.map(f => ({ id: f.id, label: f.label, status: f.status }))}
-          onSelectModel={(id) => { setModelId(id); setModelField(modelFieldForSelection(id, modelField)); }}
-          onSelectModelField={(id) => setModelField(id)}
+          onOpenModelControls={() => setOpenPanel('Models')}
           spcDay={spcDay}
           onSelectSpcDay={(d) => setSpcDay(d as SpcDay)}
           compositeProduct={compositeProduct}
@@ -3446,6 +3442,18 @@ export default function MesoVortexWorkstation() {
               <span className="font-black text-sm tracking-wide text-sky-300">MesoVortex</span>
               <button onClick={() => setMenuOpen(false)} className="text-slate-400 hover:text-white">✕</button>
             </div>
+            {/* Phase 27A forecast discoverability: point sounding was buried
+                behind Forecaster Workspace; this entry opens it directly at
+                the map center without entering Expert mode. */}
+            <button
+              type="button"
+              data-menu-sounding="true"
+              onClick={() => { setAnalysisPoint({ lat: mapCenter.lat, lon: mapCenter.lon }); setMenuOpen(false); }}
+              className={`mb-3 flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-[13px] font-semibold transition ${analysisPoint ? 'bg-sky-900/30 text-sky-300 border border-sky-700' : 'text-slate-200 border border-cyan-800 bg-cyan-950/30 hover:bg-cyan-900/40'}`}
+            >
+              <span>Point Sounding — Skew-T + Hodograph</span>
+              {analysisPoint && <span className="text-[10px] text-sky-400">open</span>}
+            </button>
             <nav aria-label="Workstation panels" className="space-y-3 text-[13px] font-semibold">
               {MENU_GROUPS.map((group) => (
                 <div key={group.label}>
@@ -3967,28 +3975,13 @@ export default function MesoVortexWorkstation() {
                 <div><div className="mb-1 flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-500"><span>3D View · camera pitch/tilt</span><span>{mapPitch}°</span></div><input type="range" min={0} max={60} step={5} value={mapPitch} onChange={(e)=>setMapPitch(Number(e.target.value))} className="w-full" /><div className="mt-1 text-[10px] leading-snug text-slate-500">Camera pitch over the radar raster. This is a 3-D view, not a 3-D radar volume: there is no terrain, no vertical exaggeration, and no volumetric rendering. Verified 3-D radar rendering is UNAVAILABLE in this build.</div></div>
                 <div className="border-t border-slate-800 pt-2">
                   <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Color Tables / Palettes</div>
-                  <label className="mt-1 block text-[10px] text-slate-500">Reflectivity Palette</label>
-                  <select value={effectiveColorTable} onChange={(e)=>selectColorTable(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 outline-none">
-                    <option value="nws">NWS</option><option value="br">BR</option><option value="vel">Velocity</option><option value="cc">CC</option>
-                    {customPalettes.map((p)=>(<option key={p.id} value={p.id}>{p.name} ({p.family})</option>))}
-                  </select>
-                  <div className="mt-1 text-[10px] text-slate-500">Active family: {activePaletteFamily}. Selection is remembered per product (and validated by moment family at render time).</div>
-                  <label className="mt-2 block text-[10px] text-slate-500">Import .pal (Gibson Ridge / NOAA Weather / WX Tools compatible)</label>
-                  <input type="file" accept=".pal,.txt,text/plain" onChange={async (e)=>{
-                    const f=e.target.files?.[0]; if(!f) return;
-                    try {
-                      const txt=await f.text();
-                      const pal=parsePal(txt, f.name.replace(/\.(pal|txt)$/i,''));
-                      const entry: CustomPalette = { id:`custom:${pal.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||Date.now()}`, name:pal.name, family: paletteFamilyForProduct(controlProduct), stops: pal.colors.map((c)=>({ value:c.value,r:c.r,g:c.g,b:c.b,a:c.a??255 })) };
-                      setImportedPal(pal);
-                      setCustomPalettes((entries)=>[...entries.filter((x)=>x.id!==entry.id), entry].slice(-12));
-                      selectColorTable(entry.id);
-                      setImportedPalStatus(`Imported ${entry.name} (${entry.stops.length} colors) for ${entry.family}. Applied to Level II tiles when the product family matches.`);
-                    }
-                    catch { setImportedPal(null); setImportedPalStatus('DATA UNAVAILABLE - could not parse palette file.'); }
-                    e.currentTarget.value='';
-                  }} className="block w-full text-[10px] text-slate-400 file:mr-2 file:rounded file:border-0 file:bg-slate-800 file:px-2 file:py-1 file:text-[10px] file:font-bold file:text-slate-200" />
-                  {importedPalStatus && <div className="text-[10px] text-slate-400">{importedPalStatus}</div>}
+                  {/* Phase 27A single ownership: Radar Workspace owns palettes
+                      (selection + .pal import). Settings shows status + deep link. */}
+                  <div data-settings-palette-status="true" className="mt-1 flex items-center justify-between gap-2 rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5">
+                    <span className="text-[11px] text-slate-200">{effectiveColorTable} · {activePaletteFamily}</span>
+                    <button type="button" onClick={() => { setRadarWorkspaceSection('color-tables'); setRadarWorkspaceOpen(true); }} className="rounded-full border border-sky-600 bg-sky-900/40 px-2 py-0.5 text-[10px] font-bold text-sky-200 hover:bg-sky-800/60">Palettes…</button>
+                  </div>
+                  <div className="mt-1 text-[10px] text-slate-500">Palette selection and .pal import live in the Radar Workspace Color Tables section (one owner). Assignment is remembered per product group and validated by moment family at render time.</div>
                   <div className="mt-1 text-[10px] leading-snug text-slate-500">Level II products (super-resolution reflectivity, super-resolution velocity, differential phase) honour the selected table; legacy raster tiles carry their own colours and say so in the Radar Workspace.</div>
                 </div>
                 <div className="border-t border-slate-800 pt-2">

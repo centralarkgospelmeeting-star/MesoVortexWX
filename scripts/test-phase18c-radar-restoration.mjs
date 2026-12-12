@@ -76,9 +76,10 @@ assert.match(polar, /A reflectivity table is never applied to velocity/, 'a mism
 /* The IEM raster path cannot be re-colored without inventing dBZ values. */
 assert.match(tileRoute, /X-MesoVortex-Palette': 'upstream-fixed'/, 'the IEM raster route must disclose its fixed palette');
 assert.ok(!/recolorReflectivityPng/.test(tileRoute), 'no fabricated recoloring of terrain-shaded upstream tiles');
-assert.match(card, /TILE_PALETTES\.map/, 'the palette selector must render the real palette table');
+assert.match(card, /data-palette-owner-status="true"/, 'Phase 27A: card shows palette status only (Radar Workspace owns palettes)');
 assert.match(card, /paletteApplies/, 'the UI must state when the palette applies');
 assert.match(card, /only the \{activePaletteFamily\} palette available/, 'an off-family palette must be explained, not offered');
+assert.match(card, /onOpenWorkspaceSection\?\.\('color-tables'\)/, 'card palette deep-links to the owning workspace section');
 
 /* Palette tables themselves. */
 const paletteMod = ts.transpileModule(load('lib/radar/tile-palettes.ts'), {

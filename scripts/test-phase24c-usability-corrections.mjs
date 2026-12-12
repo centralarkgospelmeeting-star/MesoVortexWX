@@ -64,7 +64,8 @@ ok('sounding workflow stays in workspace (pick point arms map tool)', () => {
 ok('palette selection is per-product and custom stops reach the renderer', () => {
   assert.match(page, /paletteByProduct/);
   assert.match(page, /mesovortex_palette_by_product_v1/);
-  assert.match(page, /Selection is remembered per product/);
+  assert.match(page, /data-settings-palette-status="true"/, 'Phase 27A: Settings palette is status + deep link');
+  assert.match(page, /Assignment is remembered per product group/);
   assert.match(page, /selectColorTable\(entry\.id\)/);
   assert.match(page, /paletteStops: selectedCustomPalette\?\.stops \?\? null/);
   assert.match(frames, /paletteStops=/);
