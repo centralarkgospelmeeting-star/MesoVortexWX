@@ -1143,11 +1143,12 @@ export default function MesoVortexWorkstation() {
         setLocationContext(null);
         setAlertPanelPinned(false);
       } else if (openPanel) setOpenPanel(null);
+      else if (radarWorkspaceOpen) setRadarWorkspaceOpen(false);
       else if (alertsOpen && !alertSettings.sidebarPinned) setAlertsOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [menuOpen, openPanel, alertSettingsOpen, selectedAlertId, locationContext, alertsOpen, alertSettings.sidebarPinned]);
+  }, [menuOpen, openPanel, alertSettingsOpen, selectedAlertId, locationContext, alertsOpen, alertSettings.sidebarPinned, radarWorkspaceOpen]);
 
   // Panel stack manager -------------------------------------------------------
   // Right rail: Settings/observations/etc., Fast Alerts, and MesoAI never
@@ -1155,6 +1156,9 @@ export default function MesoVortexWorkstation() {
   // radar/satellite drawer are mutually exclusive so one never hides another.
   useEffect(() => {
     if (!openPanel) return;
+    // Phase 29D live fix: menu panels and the Radar Workspace drawer are
+    // mutually exclusive — opening one closed neither (stacked live).
+    setRadarWorkspaceOpen(false);
     if (openPanel !== 'Alerts' && !alertSettings.sidebarPinned) setAlertsOpen(false);
     if (openPanel !== 'Alerts') {
       setSelectedAlertId(null);
@@ -1164,6 +1168,12 @@ export default function MesoVortexWorkstation() {
     // rail opened, so the analysis disappeared the moment the operator looked
     // at something else. It now stays until closed explicitly.
   }, [openPanel, alertSettings.sidebarPinned]);
+
+  // Phase 29D: symmetric — opening the Radar Workspace closes menu panels.
+  useEffect(() => {
+    if (!radarWorkspaceOpen) return;
+    setOpenPanel(null);
+  }, [radarWorkspaceOpen]);
 
   useEffect(() => {
     if (!alertsOpen) return;
