@@ -106,9 +106,26 @@ function saveCustomPalettes(entries: CustomPalette[]): void {
 
 /** The moment family a product is rendered for — mirrors the palette families. */
 function paletteFamilyForProduct(product: string): PaletteFamily {
-  if (['super_res_vel', 'vel', 'srvel'].includes(product)) return 'velocity';
+  if (['super_res_vel', 'vel', 'srvel', 'norm_vel'].includes(product)) return 'velocity';
   if (['phi', 'cc', 'min_cc', 'zdr', 'kdp', 'sw'].includes(product)) return 'polarimetric';
   return 'reflectivity';
+}
+
+/**
+ * Phase 25A — equivalent-product palette groups. Base and super-resolution
+ * renderings of the same moment must share one assignment so switching
+ * ref ↔ super_res_ref (or vel ↔ super_res_vel) cannot silently change the
+ * table. Polarimetric moments stay per-product (CC ≠ ZDR ≠ KDP choices).
+ */
+const PALETTE_EQUIVALENT_GROUPS: Record<string, string[]> = {
+  reflectivity: ['ref', 'super_res_ref'],
+  velocity: ['vel', 'super_res_vel', 'srvel', 'norm_vel'],
+};
+function paletteEquivalentsForProduct(product: string): string[] {
+  for (const group of Object.values(PALETTE_EQUIVALENT_GROUPS)) {
+    if (group.includes(product)) return group;
+  }
+  return [product];
 }
 import { DEFAULT_ALERT_SETTINGS, loadAlertSettings, saveAlertSettings, applyAlertSettingsToAlert, type AlertSettings } from '../lib/alerts/settings';
 import { PANEL_Z } from '../lib/ui/panel-layers';
@@ -766,10 +783,10 @@ export default function MesoVortexWorkstation() {
       const raw = JSON.parse(localStorage.getItem(PALETTE_BY_PRODUCT_KEY) || 'null');
       const base = typeof initialPrefs?.colorTable === 'string' ? initialPrefs.colorTable : 'nws';
       if (raw && typeof raw === 'object') return raw as Record<string, string>;
-      return { super_res_ref: base, super_res_vel: 'nws', cc: base, zdr: base, kdp: base, phi: base, sw: base };
+      return { ref: base, super_res_ref: base, vel: 'vel', super_res_vel: 'vel', srvel: 'vel', norm_vel: 'vel', cc: base, zdr: base, kdp: base, phi: base, sw: base };
     } catch {
       const base = typeof initialPrefs?.colorTable === 'string' ? initialPrefs.colorTable : 'nws';
-      return { super_res_ref: base, super_res_vel: 'nws', cc: base, zdr: base, kdp: base, phi: base, sw: base };
+      return { ref: base, super_res_ref: base, vel: 'vel', super_res_vel: 'vel', srvel: 'vel', norm_vel: 'vel', cc: base, zdr: base, kdp: base, phi: base, sw: base };
     }
   });
   useEffect(() => { try { localStorage.setItem(PALETTE_BY_PRODUCT_KEY, JSON.stringify(paletteByProduct)); } catch {} }, [paletteByProduct]);
@@ -1237,11 +1254,21 @@ export default function MesoVortexWorkstation() {
   // resolved for the active product; family validation is still enforced by the
   // tile renderer so a mismatched table falls back safely (never fabricates).
   const activePaletteFamily = paletteFamilyForProduct(controlProduct);
-  const effectiveColorTable = paletteByProduct[String(controlProduct)] ?? colorTable;
+  // Phase 25A: equivalent products (ref ↔ super_res_ref, vel ↔ super_res_vel)
+  // share one assignment — read falls back across the group, writes sync it.
+  const effectiveColorTable = paletteEquivalentsForProduct(String(controlProduct))
+    .map((peer) => paletteByProduct[peer])
+    .find((value) => typeof value === 'string' && value.length > 0) ?? colorTable;
   const selectColorTable = (id: string) => {
     setColorTable(id);
-    setPaletteByProduct((prev) => ({ ...prev, [String(controlProduct)]: id }));
+    setPaletteByProduct((prev) => {
+      const next = { ...prev };
+      for (const peer of paletteEquivalentsForProduct(String(controlProduct))) next[peer] = id;
+      return next;
+    });
   };
+  // Phase 25A: persistent auto-radar mode for the top-bar indicator.
+  const autoRadarMode: 'AUTO' | 'LOCKED' | 'MANUAL' = radarLocked ? 'LOCKED' : autoRadar ? 'AUTO' : 'MANUAL';
   const controlSiteId = expertMode ? activePane!.radarSite : radarSite;
   const controlTilt = expertMode ? activePane!.tilt : tilt;
 
@@ -2421,6 +2448,24 @@ export default function MesoVortexWorkstation() {
               Custom basemap
             </button>
           </div>
+          <span
+            data-auto-radar-mode={autoRadarMode}
+            title={autoRadarMode === 'LOCKED'
+              ? 'Radar locked: the site will not change while you pan. Unlock in Radar controls to resume auto-follow.'
+              : autoRadarMode === 'AUTO'
+                ? 'Auto radar: the site follows the nearest NEXRAD to the map center (with metro stability + settle). Lock it in Radar controls to hold a site.'
+                : 'Manual radar: auto-follow is off. Change sites in the radar selector; enable Auto in Radar controls to follow the map center.'}
+            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[10px] font-black tracking-wide shadow-lg ${
+              autoRadarMode === 'LOCKED'
+                ? 'border-amber-500/60 bg-amber-950/80 text-amber-200'
+                : autoRadarMode === 'AUTO'
+                  ? 'border-emerald-500/60 bg-emerald-950/80 text-emerald-200'
+                  : 'border-slate-600 bg-[#181c22] text-slate-300'
+            }`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${autoRadarMode === 'LOCKED' ? 'bg-amber-400' : autoRadarMode === 'AUTO' ? 'bg-emerald-400' : 'bg-slate-400'}`} />
+            RADAR · {autoRadarMode}
+          </span>
         </div>
 
         <div data-broadcast-chrome="true" className="pointer-events-auto flex min-w-0 flex-col items-center">

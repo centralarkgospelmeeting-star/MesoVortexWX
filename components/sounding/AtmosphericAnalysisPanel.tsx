@@ -386,6 +386,17 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
               {loaded?.error ? <div className="mt-1 text-amber-300">{loaded.error}</div> : null}
               {!loaded?.error && <div className="mt-1 text-slate-500">Real data only: levels come from the cited source. Indices are derived from those levels; a missing level stays {DATA_UNAVAILABLE} (never fabricated).</div>}
             </div>
+            {/* Phase 25A sounding confidence: name the trust class in place,
+                next to the data the forecaster is about to read. */}
+            {(loaded?.kind ?? kind) === 'forecast' ? (
+              <div data-sounding-trust="forecast-model" className="mb-2 rounded border border-cyan-800/70 bg-cyan-950/30 px-2 py-1 text-[10px] leading-snug text-cyan-100">
+                Forecast = {loaded?.model ? `${loaded.model} model profile` : 'model profile'} — <b>not an SPC operational analysis</b>. Treat CAPE/SRH/STP as model guidance; prefer Observed RAOB for decisions.
+              </div>
+            ) : (
+              <div data-sounding-trust="observed-raob" className="mb-2 rounded border border-emerald-800/70 bg-emerald-950/30 px-2 py-1 text-[10px] leading-snug text-emerald-100">
+                Observed RAOB — real balloon profile{typeof loaded?.stationDistanceKm === 'number' ? `, ${loaded.stationDistanceKm.toFixed(0)} km from your point (representativeness decreases with distance)` : ''}.
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Skew-T / Log-P</div>

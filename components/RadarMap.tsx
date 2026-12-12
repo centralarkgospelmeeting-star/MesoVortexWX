@@ -1007,12 +1007,25 @@ export function RadarMap({
       onAutoRadarSelectionRef.current?.(center.lat, center.lng);
     });
 
+    // Phase 25A performance: start the first radar fetch as soon as the
+    // style is ready instead of waiting for full map 'load', which also
+    // waits for basemap tiles/glyphs (measured ~11 s to first SR tile).
+    // Guarded so the initial frames fetch happens exactly once per map;
+    // 'load' below remains the fallback if style.load is missed.
+    let radarStarted = false;
+    const startRadarOnce = () => {
+      if (radarStarted) return;
+      radarStarted = true;
+      updateRadar(map);
+    };
+    map.on('style.load', startRadarOnce);
+
     map.on('load', () => {
       setMapReady(true);
       map.resize();
       updateWarnings(map);
       if (showMCDRef.current) updateMCD(map);
-      updateRadar(map);
+      startRadarOnce();
       if (radarVisualsEnabled && showRangeRings) updateRangeRings(map, site.lat, site.lon);
       if (showRadarPillsRef.current && radarVisualsEnabled) renderTowerPills(map);
       if (showSpottersRef.current || showSpotterReportsRef.current) updateSpotters(map);
@@ -3610,7 +3623,11 @@ export function RadarMap({
           <span className="h-2 w-2 rounded-full bg-sky-400" />
           <span>{radarIngestFirst ? `LOADING ${site.radarId} RADAR` : `UPDATING ${site.radarId} RADAR`}</span>
           <span className="font-normal text-slate-400">
-            {radarIngestFirst ? 'First scan fetch for this site takes a few seconds' : 'Newer scan loading — the previous volume is still on screen'}
+            {radarIngestFirst
+              ? (level2MomentForProduct(product)
+                  ? 'Live Level II decode — super-resolution takes a few seconds; the basemap is ready now'
+                  : 'First scan fetch for this site takes a few seconds')
+              : 'Newer scan loading — the previous volume is still on screen'}
           </span>
         </div>
       )}
