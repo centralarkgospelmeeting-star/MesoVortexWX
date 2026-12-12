@@ -657,7 +657,7 @@ const RADAR_PRODUCT_ALIASES: Record<string, string> = {
   kdp: 'kdp', specific_differential_phase: 'kdp',
   phi: 'phi', differential_phase: 'phi', phasediff: 'phi',
   sw: 'sw', spectrum_width: 'sw', hhc: 'hhc', qpe: 'qpe',
-  nrot: 'nrot', az: 'azshear', azshear: 'azshear', az_shear: 'azshear', azimuthal_shear: 'azshear', mesh: 'mesh',
+  nrot: 'nrot', norm_vel: 'nrot', normalized_rotation: 'nrot', az: 'azshear', azshear: 'azshear', az_shear: 'azshear', azimuthal_shear: 'azshear', mesh: 'mesh',
   trk: 'rotation_tracks', rotation_tracks: 'rotation_tracks', rotation_track: 'rotation_tracks',
   et: 'tops', echo_tops: 'tops', enhanced_echo_tops: 'tops',
   qpe_1h: 'qpe', qpe_3h: 'qpe_3h', storm_total: 'storm_total_qpe', storm_total_qpe: 'storm_total_qpe',

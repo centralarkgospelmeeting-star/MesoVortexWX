@@ -167,13 +167,27 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
     }
     const minP = 200;
     const maxP = 1000;
-    const x = (temp: number) => 30 + ((temp + 40) / 90) * (w - 50);
-    const y = (p: number) => 12 + ((maxP - p) / (maxP - minP)) * (h - 28);
+    // Phase 29A correctness: this is titled Skew-T/log-P, so implement it —
+    // logarithmic pressure axis and isotherms skewed 40°C per pressure
+    // decade. Previously both axes were linear (a plain T-P plot with no
+    // isotherm grid or temperature scale labels to read values from).
+    const LOG_MAX = Math.log10(maxP);
+    const LOG_MIN = Math.log10(minP);
+    const SKEW_K = 40;
+    const y = (p: number) => 12 + ((LOG_MAX - Math.log10(Math.max(20, p))) / (LOG_MAX - LOG_MIN)) * (h - 28);
+    const x = (temp: number, p: number) => 30 + (((temp + SKEW_K * Math.log10(maxP / Math.max(20, p))) + 40) / 130) * (w - 50);
     ctx.strokeStyle = '#1e3a5f';
     ctx.lineWidth = 1;
     for (const p of [1000, 850, 700, 500, 400, 300, 200]) {
       ctx.beginPath(); ctx.moveTo(24, y(p)); ctx.lineTo(w - 8, y(p)); ctx.stroke();
       ctx.fillStyle = '#64748b'; ctx.font = '10px monospace'; ctx.fillText(String(p), 2, y(p) + 3);
+    }
+    // Isotherm gridlines (sloped on a Skew-T) with top temperature labels —
+    // without them there was no temperature scale to read values from.
+    ctx.strokeStyle = 'rgba(56,89,138,0.55)';
+    for (let t = -40; t <= 50; t += 10) {
+      ctx.beginPath(); ctx.moveTo(x(t, maxP), y(maxP)); ctx.lineTo(x(t, minP), y(minP)); ctx.stroke();
+      ctx.fillStyle = '#64748b'; ctx.font = '10px monospace'; ctx.fillText(String(t), x(t, minP) - 6, 10);
     }
     const trace = (field: 'tempC' | 'dewC', color: string) => {
       ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
@@ -181,8 +195,8 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
       for (const l of usable) {
         const v = l[field];
         if (v === null) continue;
-        if (!started) { ctx.moveTo(x(v), y(l.pressureMb as number)); started = true; }
-        else ctx.lineTo(x(v), y(l.pressureMb as number));
+        if (!started) { ctx.moveTo(x(v, l.pressureMb as number), y(l.pressureMb as number)); started = true; }
+        else ctx.lineTo(x(v, l.pressureMb as number), y(l.pressureMb as number));
       }
       ctx.stroke();
     };
@@ -201,17 +215,17 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
         for (const l of usable) {
           const value = parcelAtHeight(points, l.heightM ?? 0);
           if (value === null) continue;
-          const px = x(value); const py = y(l.pressureMb as number);
+          const px = x(value, l.pressureMb as number); const py = y(l.pressureMb as number);
           if (!started) { ctx.moveTo(px, py); started = true; } else { ctx.lineTo(px, py); }
         }
         ctx.stroke(); ctx.setLineDash([]);
       };
       drawPath(parcelPath(levels, { tempC: temp0, dewC: dew0 }), '#fbbf24', true, 1.5);
-      ctx.fillStyle = '#fbbf24'; ctx.fillText('parcel (surface)', x(20), 12);
+      ctx.fillStyle = '#fbbf24'; ctx.fillText('parcel (surface)', x(20, minP), 22);
       const mlLayer = meanLowestLayer(levels, 0, 500);
       if (mlLayer) {
         drawPath(parcelPath(levels, { tempC: mlLayer.tempC, dewC: mlLayer.dewC }), '#fbbf24', true, 1);
-        ctx.fillStyle = '#fbbf24'; ctx.fillText('parcel (mixed layer)', x(20), 26);
+        ctx.fillStyle = '#fbbf24'; ctx.fillText('parcel (mixed layer)', x(20, minP), 34);
       }
     }
     // Wind barbs on Skew-T (real winds; missing skipped).
@@ -225,7 +239,7 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
       for (let i = 0; i < barbCount; i++) { const t = 1 - i * 0.15; ctx.beginPath(); ctx.moveTo(bx + Math.sin(rad) * 8 * t, py - Math.cos(rad) * 8 * t); ctx.lineTo(bx + Math.sin(rad) * 8 * t + Math.cos(rad) * 4, py - Math.cos(rad) * 8 * t + Math.sin(rad) * 4); ctx.stroke(); }
     }
     ctx.fillStyle = '#94a3b8'; ctx.font = '10px monospace';
-    ctx.fillText('T', x(-10), 12); ctx.fillText('Td', x(-35), 12);
+    ctx.fillText('T (°C)', x(30, minP), 12);
   }, [levels, open, collapsed, size]);
 
   useEffect(() => {

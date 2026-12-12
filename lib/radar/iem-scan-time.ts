@@ -21,12 +21,15 @@ const IEM_SCAN_TTL_MS = 90_000;
 const IEM_LATEST_CACHE = new Map<string, { at: number; promise: Promise<IemLatestScan | null> }>();
 const IEM_LIST_CACHE = new Map<string, { at: number; promise: Promise<IemLatestScan[] | null> }>();
 
-function cachedLatestIemScan(options: { radar: string; product: string; now?: Date }) {
+function cachedLatestIemScan(options: { radar: string; product: string; now?: Date; windowMinutes?: number }) {
   const key = `${options.radar}|${options.product}`;
   const hit = IEM_LATEST_CACHE.get(key);
   if (hit && Date.now() - hit.at < IEM_SCAN_TTL_MS) return hit.promise;
   if (hit) IEM_LATEST_CACHE.delete(key);
-  const promise = fetchLatestIemScan(options);
+  // Phase 29A correctness: call the internal impl with an explicit `now`.
+  // Previously this re-entered the exported wrapper without `now`, recursing
+  // until RangeError (HTTP 500 on every legacy REF/VEL frames request).
+  const promise = fetchLatestIemScanNow({ ...options, now: options.now ?? new Date() });
   IEM_LATEST_CACHE.set(key, { at: Date.now(), promise });
   // A null result (IEM unreachable / 404) must be retried, not remembered.
   void promise.then((value) => { if (value === null) IEM_LATEST_CACHE.delete(key); }).catch(() => { IEM_LATEST_CACHE.delete(key); });
@@ -68,12 +71,22 @@ export async function fetchIemScanList(options: {
     const hit = IEM_LIST_CACHE.get(key);
     if (hit && Date.now() - hit.at < IEM_SCAN_TTL_MS) return hit.promise.then((value) => value ?? []);
     if (hit) IEM_LIST_CACHE.delete(key);
-    const promise = fetchIemScanList(options).then((value) => (value.length ? value : null));
+    // Phase 29A: internal impl with explicit now (was self-recursion -> 500).
+    const promise = fetchIemScanListNow({ ...options, now: new Date() }).then((value) => (value.length ? value : null));
     IEM_LIST_CACHE.set(key, { at: Date.now(), promise });
     void promise.then((value) => { if (value === null) IEM_LIST_CACHE.delete(key); }).catch(() => { IEM_LIST_CACHE.delete(key); });
     return promise.then((value) => value ?? []);
   }
-  const now = options.now || new Date();
+  return fetchIemScanListNow({ ...options, now: options.now });
+}
+
+async function fetchIemScanListNow(options: {
+  radar: string;
+  product: string;
+  now: Date;
+  windowMinutes?: number;
+}): Promise<IemLatestScan[]> {
+  const now = options.now;
   const windowMinutes = options.windowMinutes ?? 75;
   const start = isoMinute(new Date(now.getTime() - windowMinutes * 60_000));
   const end = isoMinute(new Date(now.getTime() + 5 * 60_000));
@@ -119,7 +132,16 @@ export async function fetchLatestIemScan(options: {
   windowMinutes?: number;
 }): Promise<IemLatestScan | null> {
   if (!options.now) return cachedLatestIemScan(options);
-  const now = options.now || new Date();
+  return fetchLatestIemScanNow({ ...options, now: options.now });
+}
+
+async function fetchLatestIemScanNow(options: {
+  radar: string;
+  product: string;
+  now: Date;
+  windowMinutes?: number;
+}): Promise<IemLatestScan | null> {
+  const now = options.now;
   const windowMinutes = options.windowMinutes ?? 75;
   const start = isoMinute(new Date(now.getTime() - windowMinutes * 60_000));
   const end = isoMinute(new Date(now.getTime() + 5 * 60_000));

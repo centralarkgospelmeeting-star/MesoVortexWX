@@ -815,6 +815,42 @@ export default function MesoVortexWorkstation() {
   const [showMetars, setShowMetars] = useState(initialPrefs.showMetars);
   const [surfaceLayers, setSurfaceLayers] = useState<Record<SurfaceLayerId, boolean>>(initialPrefs.surfaceLayers);
 
+  // Phase 29A per-workspace overlay memory: Radar/Satellite/Outlooks/Models
+  // each remember their own overlay preferences within the session. On tab
+  // switch the outgoing workspace's toggles are snapshotted and the target
+  // workspace's snapshot (if any) restored.
+  const overlayMemoryRef = useRef<Record<string, Record<string, boolean>>>({});
+  const prevTabForOverlayRef = useRef(tab);
+  useEffect(() => {
+    const prevTab = prevTabForOverlayRef.current;
+    if (prevTab === tab) return;
+    const snapshot = {
+      showWarnings, showWatches, showMCD, showLightning, showRangeRings, showCounties,
+      showSpotters, showSpotterReports, showLSR, showMetars, showStormTracks, showHurricanes, showTornadoAnalysis,
+    };
+    overlayMemoryRef.current[prevTab] = snapshot;
+    const saved = overlayMemoryRef.current[tab];
+    if (saved) {
+      setShowWarnings(!!saved.showWarnings);
+      setShowWatches(!!saved.showWatches);
+      setShowMCD(!!saved.showMCD);
+      setShowLightning(!!saved.showLightning);
+      setShowRangeRings(!!saved.showRangeRings);
+      setShowCounties(!!saved.showCounties);
+      setShowSpotters(!!saved.showSpotters);
+      setShowSpotterReports(!!saved.showSpotterReports);
+      setShowLSR(!!saved.showLSR);
+      setShowMetars(!!saved.showMetars);
+      setShowStormTracks(!!saved.showStormTracks);
+      setShowHurricanes(!!saved.showHurricanes);
+      setShowTornadoAnalysis(!!saved.showTornadoAnalysis);
+    }
+    prevTabForOverlayRef.current = tab;
+    // State values above are intentionally those of the outgoing workspace
+    // (captured before any restore setters run).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
   const [surfaceSource, setSurfaceSource] = useState<SurfaceSource>('metar');
   const [surfaceGeoJson, setSurfaceGeoJson] = useState<any>({ type: 'FeatureCollection', features: [] });
   const [surfaceStatus, setSurfaceStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');

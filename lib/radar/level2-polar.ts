@@ -402,8 +402,15 @@ export function reflectMoment(radial: Radial): Moment | undefined {
  * palette table so both reflectivity tables live in one place.
  */
 export function reflectivityPaletteColor(value: number, table: TilePalette): [number, number, number, number] {
-  if (table.id === 'br') return colorFromPalette(table, value);
+  // Phase 29A correctness: custom/imported tables (ids outside the built-in
+  // set) must actually color the gates — previously only 'br' did.
+  if (table.id === 'br' || isCustomPalette(table)) return colorFromPalette(table, value);
   return reflectColor(value);
+}
+
+/** Imported palettes travel as objects with non-built-in ids (custom:*). */
+export function isCustomPalette(table: TilePalette | null | undefined): boolean {
+  return !!table && !!table.stops?.length && !['nws', 'br', 'vel', 'cc'].includes(table.id);
 }
 
 function reflectColor(value: number): [number, number, number, number] {
@@ -583,11 +590,16 @@ export function level2RgbaTile(
   // Phase 18C: a selected table only applies when it was written for this
   // moment family. A reflectivity table is never applied to velocity (it would
   // blank the layer), and vice versa; the product's own table is used instead.
-  const table = resolvePaletteForProduct(
-    palette?.id ?? null,
-    product === 'sr_ref' ? 'reflectivity' : product === 'sr_vel' ? 'velocity' : 'polarimetric',
-  );
-  if (product === 'min_cc') return volumeMinimumCcTile(frame, z, x, y, size);
+  // Phase 29A correctness: preserve custom/imported palette OBJECTS (stops
+  // included) — resolving by id alone dropped them to the NWS fallback, so
+  // imported palettes had no visible effect despite the route reporting
+  // X-MesoVortex-Palette-Applied: custom.
+  const momentFamily = product === 'sr_ref' ? 'reflectivity' : product === 'sr_vel' ? 'velocity' : 'polarimetric';
+  const table = isCustomPalette(palette) && palette!.appliesTo === momentFamily
+    ? palette!
+    : resolvePaletteForProduct(palette?.id ?? null, momentFamily);
+  const customTable = isCustomPalette(table) ? table : null;
+  if (product === 'min_cc') return volumeMinimumCcTile(frame, z, x, y, size, customTable);
   // Phase 21B: the sweep, its sorted radials, the typed gate arrays, the KDP
   // gradients and the Nyquist fallbacks are derived once per (volume, product,
   // tilt) and reused by every tile in the viewport.
@@ -644,7 +656,8 @@ export function level2RgbaTile(
       const nyquist = product === 'sr_vel'
         ? nyquistByRadial.get(radial) ?? Number.NaN
         : (typeof rawNyquist === 'number' && rawNyquist > 0 ? rawNyquist : Number.NaN);
-      const color = product === 'cc' ? ccColor(value)
+      const color = customTable ? colorFromPalette(customTable, value)
+        : product === 'cc' ? ccColor(value)
         : product === 'zdr' ? zdrColor(value)
         : product === 'sw' ? spectrumWidthColor(value)
         : product === 'gate' ? gateShearColor(gateShearKt)
@@ -687,7 +700,7 @@ function minCcSweeps(frame: PolarTileFrame): Array<{ radials: Radial[] }> {
   return sweeps;
 }
 
-function volumeMinimumCcTile(frame: PolarTileFrame, z: number, x: number, y: number, size: number): Uint8Array {
+function volumeMinimumCcTile(frame: PolarTileFrame, z: number, x: number, y: number, size: number, customPalette?: TilePalette | null): Uint8Array {
   const effectiveEarthRadiusKm = 6371.0088 * 4 / 3;
   const sweeps = minCcSweeps(frame);
 
@@ -722,7 +735,7 @@ function volumeMinimumCcTile(frame: PolarTileFrame, z: number, x: number, y: num
       }
 
       if (!Number.isFinite(minimum)) continue;
-      const color = minCcColor(minimum);
+      const color = customPalette ? colorFromPalette(customPalette, minimum) : minCcColor(minimum);
       const offset = (py * size + px) * 4;
       rgba[offset] = color[0]; rgba[offset + 1] = color[1]; rgba[offset + 2] = color[2]; rgba[offset + 3] = color[3];
     }

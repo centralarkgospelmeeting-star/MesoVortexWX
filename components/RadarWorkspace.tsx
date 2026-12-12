@@ -174,7 +174,7 @@ export function RadarWorkspace({
   return (
     <div
       data-radar-workspace="true"
-      className={`pointer-events-auto absolute inset-y-0 right-0 ${PANEL_Z.menu} flex w-[calc(100vw-1rem)] flex-col overflow-hidden border-l border-slate-700 bg-[#0b1220] text-slate-100 shadow-2xl sm:w-[min(30rem,calc(60vw-1rem))]`}
+      className={`pointer-events-auto absolute inset-y-0 right-0 ${PANEL_Z.menu} flex w-[min(24rem,calc(100vw-1rem))] flex-col overflow-hidden border-l border-slate-700 bg-[#0b1220] text-slate-100 shadow-2xl sm:w-[min(28rem,calc(60vw-1rem))]`}
     >
       {/* Header */}
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-3 py-2">
