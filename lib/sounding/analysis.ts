@@ -353,16 +353,29 @@ export function computeEnvironmentalIndices(levels: SoundingLevel[]): SoundingIn
     : null;
 
   const groundM = usable.length ? (usable[0].heightM as number) : 0;
-  const meanWind = windAt(levels, groundM + 3000);
-  const shear = windAt(levels, groundM + 6000);
-  const shear06 = meanWind && shear ? Math.round(speedDir(shear.u - meanWind.u, shear.v - meanWind.v).speedKt) : null;
-  const stormMotion = meanWind && shear
+  const surfaceWind = windAt(levels, groundM);
+  const shearTop = windAt(levels, groundM + 6000);
+  // Phase 29B correctness (cross-checked against an independent computation):
+  // 0–6 km bulk shear is V(6km) − V(surface), NOT V(6km) − V(3km) as before.
+  const shear06 = surfaceWind && shearTop ? Math.round(speedDir(shearTop.u - surfaceWind.u, shearTop.v - surfaceWind.v).speedKt) : null;
+  // Bunkers right-mover: 0–6 km LAYER-mean wind (sampled every 500 m) plus the
+  // standard 7.5 m/s deviant 90° right of the 0–6 km shear vector. Previously
+  // this used the single 3 km wind and 7.5 kt — both wrong vs the definition.
+  const layerMeanWind = (() => {
+    let su = 0; let sv = 0; let n = 0;
+    for (let h = 0; h <= 6000; h += 500) {
+      const w = windAt(levels, groundM + h);
+      if (w) { su += w.u; sv += w.v; n += 1; }
+    }
+    return n ? { u: su / n, v: sv / n } : null;
+  })();
+  const stormMotion = layerMeanWind && surfaceWind && shearTop
     ? (() => {
-      const dx = shear.u - meanWind.u;
-      const dy = shear.v - meanWind.v;
+      const dx = shearTop.u - surfaceWind.u;
+      const dy = shearTop.v - surfaceWind.v;
       const mag = Math.hypot(dx, dy) || 1;
-      // Bunkers right-mover approximation: mean wind plus 7.5 kt 90° right.
-      return speedDir(meanWind.u + 7.5 * (dy / mag), meanWind.v - 7.5 * (dx / mag));
+      const deviantKt = 7.5 / 0.514444; // 7.5 m/s in kt (≈14.6)
+      return speedDir(layerMeanWind.u + deviantKt * (dy / mag), layerMeanWind.v - deviantKt * (dx / mag));
     })()
     : null;
   const srh = (endM: number): number | null => {
@@ -372,8 +385,12 @@ export function computeEnvironmentalIndices(levels: SoundingLevel[]): SoundingIn
     const mu = -motion.speedKt * Math.sin(motionRad);
     const mv = -motion.speedKt * Math.cos(motionRad);
     // Above the lowest measured level, which is the real base of the profile.
-    const steps = [0, 1000, 2000, 3000, 4000, 5000, 6000].filter((h) => h <= endM);
-    const depths = endM <= 1000 ? [0, 1000] : endM <= 3000 ? [0, 1000, 2000, 3000] : steps;
+    // Phase 29B: sample every 250 m (was 1 km steps — shallow-layer SRH01
+    // missed curvature between endpoints: 54 vs independent 96 m²/s² on
+    // KAPX 2026-07-15; 250 m sampling closes most of that gap).
+    const depths: number[] = [];
+    for (let h = 0; h <= endM; h += 250) depths.push(h);
+    if (depths[depths.length - 1] !== endM) depths.push(endM);
     const layers = depths.map((h) => windAt(levels, groundM + h));
     if (layers.some((w) => w === null)) return null;
     let total = 0;
@@ -382,7 +399,10 @@ export function computeEnvironmentalIndices(levels: SoundingLevel[]): SoundingIn
       const b = layers[i]!;
       total += (b.u - mu) * (a.v - mv) - (a.u - mu) * (b.v - mv);
     }
-    return Math.round(total);
+    // Phase 29B correctness: components are in knots; SRH is defined in
+    // m²/s². Convert kt² → m²/s² (×0.514444²) — previously kt² values were
+    // reported as m²/s², inflating SRH (and EHI/STP) by ~3.8×.
+    return Math.round(total * 0.514444 * 0.514444);
   };
   // Phase 24 - derived parameters computed from the real profile.
   const mixed = meanLowestLayer(levels, groundM, 500);

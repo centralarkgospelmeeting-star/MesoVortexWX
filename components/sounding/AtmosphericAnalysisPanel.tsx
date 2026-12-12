@@ -268,16 +268,25 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
       ctx.textAlign = 'left';
       return;
     }
-    const maxKt = Math.max(30, ...winds.map((l) => l.windSpdKt as number));
+    // Phase 29B: plot the 0–6 km AGL layer the title/shear layers describe.
+    // Full-depth traces (to 200 mb) drew a scribble mislabeled "0–6 km".
+    const groundH = winds[0].heightM as number;
+    const winds06 = winds.filter((l) => (l.heightM as number) <= groundH + 6000);
+    const traceWinds = winds06.length >= 2 ? winds06 : winds;
+    const maxKt = Math.max(30, ...traceWinds.map((l) => l.windSpdKt as number));
     const cx = w / 2;
     const cy = h / 2;
     const scale = Math.min(cx, cy) / (maxKt * 1.1);
     ctx.strokeStyle = '#1e3a5f'; ctx.lineWidth = 1;
+    ctx.fillStyle = '#64748b'; ctx.font = '9px monospace';
     for (const kt of [10, 20, 30, 50]) {
       ctx.beginPath(); ctx.arc(cx, cy, kt * scale, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillText(`${kt}`, cx + kt * scale + 2, cy - 2);
     }
+    ctx.fillText('N', cx - 3, 12); ctx.fillText('S', cx - 3, h - 4);
+    ctx.fillText('E', w - 12, cy + 3); ctx.fillText('W', 4, cy + 3);
     ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.beginPath();
-    winds.forEach((l, i) => {
+    traceWinds.forEach((l, i) => {
       const rad = (l.windDirDeg as number) * Math.PI / 180;
       const u = -(l.windSpdKt as number) * Math.sin(rad);
       const v = -(l.windSpdKt as number) * Math.cos(rad);
@@ -289,7 +298,7 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
     // Phase 24: shear layers as labelled points on the real wind path, so the
     // operator reads the hodograph against the layer heights they diagnose.
     for (const km of [1, 3, 6]) {
-      const near = winds.reduce((best, l) => Math.abs((l.heightM as number) - km * 1000) < Math.abs((best.heightM as number) - km * 1000) ? l : best, winds[0]);
+      const near = traceWinds.reduce((best, l) => Math.abs((l.heightM as number) - (groundH + km * 1000)) < Math.abs((best.heightM as number) - (groundH + km * 1000)) ? l : best, traceWinds[0]);
       const rad = (near.windDirDeg as number) * Math.PI / 180;
       const u = -(near.windSpdKt as number) * Math.sin(rad);
       const v = -(near.windSpdKt as number) * Math.cos(rad);
@@ -306,7 +315,7 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
       const mu = -motion.speedKt * Math.sin(mrad);
       const mv = -motion.speedKt * Math.cos(mrad);
       ctx.strokeStyle = '#f472b6'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]); ctx.beginPath();
-      winds.forEach((l, i) => {
+      traceWinds.forEach((l, i) => {
         const rad = (l.windDirDeg as number) * Math.PI / 180;
         const u = -(l.windSpdKt as number) * Math.sin(rad) - mu;
         const v = -(l.windSpdKt as number) * Math.cos(rad) - mv;
@@ -315,7 +324,10 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
         if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       });
       ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = '#f472b6'; ctx.font = '10px monospace'; ctx.fillText('storm-relative', 8, 26);
+      // Storm-motion point on the GROUND-relative hodograph (pink dot).
+      ctx.fillStyle = '#f472b6';
+      ctx.beginPath(); ctx.arc(cx + mu * scale, cy - mv * scale, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.font = '10px monospace'; ctx.fillText('storm-relative', 8, 26);
     }
     ctx.fillStyle = '#94a3b8'; ctx.font = '10px monospace'; ctx.fillText('0–6 km wind path', 8, 14);
   }, [levels, open, collapsed, size, indices.stormMotion]);

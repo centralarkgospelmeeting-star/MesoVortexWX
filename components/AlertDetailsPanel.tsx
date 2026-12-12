@@ -163,7 +163,7 @@ export function AlertDetailsPanel({ alert, context, onClose, onSelectAlert, onSe
         }
       } catch {}
     }
-    return { x: 12, y: 56, w: 292, h: 420 };
+    return { x: 12, y: 56, w: 292, h: 344 };
   });
   const [collapsed, setCollapsed] = useState(false);
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);

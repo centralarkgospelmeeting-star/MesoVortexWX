@@ -42,8 +42,8 @@ ok('skew-t: log-P axis + skewed isotherms with labels', () => {
 
 ok('per-workspace overlay memory snapshot/restore', () => {
   assert.match(page, /overlayMemoryRef/);
-  assert.match(page, /overlayMemoryRef\.current\[prevTab\] = snapshot/);
-  assert.match(page, /const saved = overlayMemoryRef\.current\[tab\]/);
+  assert.match(page, /overlayMemoryRef\.current!\[prevTab\] = snapshot/);
+  assert.match(page, /const saved = overlayMemoryRef\.current!\[tab\]/);
 });
 
 ok('workspace panel width capped (not full-screen at small widths)', () => {

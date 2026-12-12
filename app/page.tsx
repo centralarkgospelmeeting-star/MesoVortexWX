@@ -819,7 +819,11 @@ export default function MesoVortexWorkstation() {
   // each remember their own overlay preferences within the session. On tab
   // switch the outgoing workspace's toggles are snapshotted and the target
   // workspace's snapshot (if any) restored.
-  const overlayMemoryRef = useRef<Record<string, Record<string, boolean>>>({});
+  const overlayMemoryRef = useRef<Record<string, Record<string, boolean>> | null>(null);
+  if (overlayMemoryRef.current === null) {
+    // Phase 29B refinement: overlay memory persists across reloads.
+    try { overlayMemoryRef.current = JSON.parse(localStorage.getItem('mesovortex_overlay_memory_v1') || '{}'); } catch { overlayMemoryRef.current = {}; }
+  }
   const prevTabForOverlayRef = useRef(tab);
   useEffect(() => {
     const prevTab = prevTabForOverlayRef.current;
@@ -828,8 +832,9 @@ export default function MesoVortexWorkstation() {
       showWarnings, showWatches, showMCD, showLightning, showRangeRings, showCounties,
       showSpotters, showSpotterReports, showLSR, showMetars, showStormTracks, showHurricanes, showTornadoAnalysis,
     };
-    overlayMemoryRef.current[prevTab] = snapshot;
-    const saved = overlayMemoryRef.current[tab];
+    overlayMemoryRef.current![prevTab] = snapshot;
+    try { localStorage.setItem('mesovortex_overlay_memory_v1', JSON.stringify(overlayMemoryRef.current)); } catch { /* storage optional */ }
+    const saved = overlayMemoryRef.current![tab];
     if (saved) {
       setShowWarnings(!!saved.showWarnings);
       setShowWatches(!!saved.showWatches);
