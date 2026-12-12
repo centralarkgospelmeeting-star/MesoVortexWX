@@ -12,7 +12,7 @@ const ok = (name, fn) => { fn(); n++; console.log('ok - ' + name); };
 
 ok('map visibility: single-row scrollable mode pills, tighter nav padding', () => {
   assert.match(page, /flex min-w-0 flex-nowrap items-center justify-start gap-1 overflow-x-auto/);
-  assert.match(page, /data-top-nav="true"[\s\S]{0,220}px-4 py-1\.5/);
+  assert.match(page, /data-top-nav="true"[\s\S]{0,220}px-3 py-1\.5/);
 });
 
 ok('readability: radar inserted below first basemap label layer', () => {

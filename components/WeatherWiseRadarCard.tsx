@@ -657,7 +657,7 @@ export function WeatherWiseRadarCard({
         data-frame-metadata-scope="master-timeline"
         data-frame-metadata={frameMetadata ? JSON.stringify(frameMetadata) : undefined}
         title={frameTitle}
-        className="flex items-center gap-1.5 rounded-2xl border border-slate-700/80 bg-[#0b1220] px-2.5 py-2 shadow-2xl"
+        className="flex items-center gap-1.5 rounded-2xl border border-slate-700/80 bg-[#0b1220] px-2.5 py-1.5 shadow-2xl"
       >
         <div className="min-w-0 pr-1">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{isRadarMode ? 'Radar Site' : mode}</div>

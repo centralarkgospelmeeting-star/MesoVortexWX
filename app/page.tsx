@@ -2438,7 +2438,7 @@ export default function MesoVortexWorkstation() {
       data-presenter={presenterMode ? 'true' : 'false'}
       className={`relative flex h-screen w-screen flex-col overflow-hidden bg-[#0b1220] font-sans text-slate-100 selection:bg-sky-500/30 ${broadcastMode ? 'broadcast-mode' : ''} ${presenterMode ? 'presenter-mode' : ''}`}
     >
-      <div className="z-50 shrink-0">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-50">
         <ProductInfoBanner
           tab={tab}
           product={bannerProduct}
@@ -2452,12 +2452,12 @@ export default function MesoVortexWorkstation() {
         />
       </div>
 
-      <div data-top-nav="true" className="pointer-events-none relative z-40 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#0b0f14] px-4 py-1.5 isolate">
+      <div data-top-nav="true" className="pointer-events-none absolute inset-x-0 top-[29px] z-40 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 isolate">
         <div className="pointer-events-auto flex min-w-0 flex-wrap items-center gap-2">
           <button
             data-broadcast-chrome="true"
             onClick={() => setMenuOpen((v) => !v)}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-[#181c22] text-amber-300 shadow-lg hover:bg-slate-700 transition font-black text-lg border border-slate-700 cursor-pointer"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#181c22] text-amber-300 shadow-lg hover:bg-slate-700 transition font-black text-lg border border-slate-700 cursor-pointer"
             title="Menu & Layer Selector"
           >
             ☰
@@ -2497,7 +2497,7 @@ export default function MesoVortexWorkstation() {
         </div>
 
         <div data-broadcast-chrome="true" className="pointer-events-auto flex min-w-0 max-w-full flex-col items-center">
-          <div className="flex max-w-[calc(100vw-1rem)] items-center gap-2 overflow-hidden rounded-full bg-[#181c22] px-3 py-1.5 shadow-lg border border-slate-700">
+          <div className="flex max-w-[calc(100vw-1rem)] items-center gap-2 overflow-hidden rounded-full bg-[#181c22] px-3 py-1 shadow-lg border border-slate-700">
             <div
               onClick={() => setMenuOpen((v) => !v)}
               className="flex items-center gap-2 pr-3 border-r border-slate-700 font-black text-xs text-slate-100 cursor-pointer hover:text-white transition"
@@ -2539,7 +2539,7 @@ export default function MesoVortexWorkstation() {
                     setExpertMode(false);
                     setQuadMode(false);
                   }}
-                  className={`rounded-full px-3.5 py-1.5 transition cursor-pointer flex items-center gap-1 border ${
+                  className={`rounded-full px-3.5 py-1 transition cursor-pointer flex items-center gap-1 border ${
                     !expertMode && !quadMode && tab === modeTab ? 'bg-sky-600 border-sky-500 text-white shadow-sm' : 'border-slate-700 bg-[#111827] text-slate-300 hover:bg-slate-700 hover:text-white'
                   }`}
                 >
@@ -2548,7 +2548,7 @@ export default function MesoVortexWorkstation() {
               ))}
                 <button
                 onClick={() => { setExpertMode((v) => !v); setQuadMode(false); }}
-                className={`rounded-full px-3.5 py-1.5 transition cursor-pointer flex items-center gap-1 border ${
+                className={`rounded-full px-3.5 py-1 transition cursor-pointer flex items-center gap-1 border ${
                   expertMode ? 'bg-cyan-600 border-cyan-500 text-white shadow-sm' : 'border-slate-700 bg-[#111827] text-slate-300 hover:bg-slate-700 hover:text-white'
                 }`}
                 title="Pair any two modes side-by-side with synchronized camera movement"
@@ -2571,7 +2571,7 @@ export default function MesoVortexWorkstation() {
               ))}
               <button
                 onClick={() => { setQuadMode((v) => !v); setExpertMode(false); }}
-                className={`rounded-full px-3.5 py-1.5 transition cursor-pointer flex items-center gap-1 border ${
+                className={`rounded-full px-3.5 py-1 transition cursor-pointer flex items-center gap-1 border ${
                   quadMode ? 'bg-violet-600 border-violet-500 text-white shadow-sm' : 'border-slate-700 bg-[#111827] text-slate-300 hover:bg-slate-700 hover:text-white'
                 }`}
                 title="Four synchronized panes (desktop/tablet)"
