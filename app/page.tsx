@@ -1121,6 +1121,9 @@ export default function MesoVortexWorkstation() {
     // Phase 26: the hamburger drawer is part of the panel stack too —
     // opening Fast Alerts closes it instead of stacking panels (live bug).
     setMenuOpen(false);
+    // Phase 27B live session: symmetric exclusivity — opening the list while
+    // Alert Details is open stacked both panels over the radar (reproduced).
+    if (!alertSettings.sidebarPinned) { setSelectedAlertId(null); setLocationContext(null); }
     if (!openPanel || openPanel === 'Alerts') return;
     setOpenPanel(null);
   }, [alertsOpen, openPanel]);
@@ -3752,12 +3755,12 @@ export default function MesoVortexWorkstation() {
                 </select></label>
               <div className="grid grid-cols-2 gap-2">
                 <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Run</div><select value={modelRun} onChange={(e)=>setModelRun(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px]"><option value="latest">Latest</option></select></label>
-                <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Forecast Hour</div><select value={modelForecastHour} onChange={(e)=>setModelForecastHour(Number(e.target.value))} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px]">{[0,1,3,6,12,24,48].map(h=> <option key={h} value={h}>F{String(h).padStart(3,'0')}</option>)}</select></label>
+                <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Forecast Hour</div><select value={modelForecastHour} disabled={!/\{(hour|fhour|forecastHour)\}/i.test(activeModelField?.tileUrlTemplate || '')} onChange={(e)=>setModelForecastHour(Number(e.target.value))} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] disabled:opacity-40">{[0,1,3,6,12,24,48].map(h=> <option key={h} value={h}>F{String(h).padStart(3,'0')}</option>)}</select><div className="mt-0.5 text-[10px] text-slate-500">Not wired for this layer — shows latest run (F0). Verified layers carry no forecast-hour parameter in this build.</div></label>
               </div>
               <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-1 text-[10px]">
                 <div><span className="text-slate-500">Source:</span> {activeModel.source}</div>
                 <div><span className="text-slate-500">Run:</span> {modelRun==='latest'?'Latest available':modelRun}</div>
-                <div><span className="text-slate-500">Forecast hour:</span> F{String(modelForecastHour).padStart(3,'0')}</div>
+                <div><span className="text-slate-500">Forecast hour:</span> {/\{(hour|fhour|forecastHour)\}/i.test(activeModelField?.tileUrlTemplate || '') ? `F${String(modelForecastHour).padStart(3,'0')}` : 'Latest run (F0) — hour not wired for this layer'}</div>
                 <div><span className="text-slate-500">Update:</span> {activeModel.updateFrequency || 'Unknown'}</div>
                 <div><span className="text-slate-500">Availability:</span> {activeModelField.status==='READY_NOW' ? <span className="text-emerald-300">Available</span> : <span className="text-amber-300">DATA UNAVAILABLE — {activeModelField.note || activeModel.status}</span>}</div>
                 <div><span className="text-slate-500">License:</span> {activeModel.license}</div>

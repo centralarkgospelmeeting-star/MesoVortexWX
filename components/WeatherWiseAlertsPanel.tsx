@@ -52,18 +52,22 @@ function groupedAlerts(alerts: WeatherAlert[]): AlertGroup[] {
  * one row with a ×N badge and the first real areaDesc as subtitle.
  * Group counts in section headers still show raw totals.
  */
-function dedupeAlerts(items: WeatherAlert[]): Array<{ alert: WeatherAlert; count: number }> {
-  const byKey = new Map<string, { alert: WeatherAlert; count: number }>();
+function dedupeAlerts(items: WeatherAlert[]): Array<{ alert: WeatherAlert; count: number; areas: string[] }> {
+  const byKey = new Map<string, { alert: WeatherAlert; count: number; areas: string[] }>();
   for (const alert of items) {
     const key = [alert.event, alert.senderName, alert.expires || '', alert.sent || ''].join('|');
     const existing = byKey.get(key);
-    if (existing) existing.count += 1;
-    else byKey.set(key, { alert, count: 1 });
+    if (existing) {
+      existing.count += 1;
+      if (alert.areaDesc && !existing.areas.includes(alert.areaDesc)) existing.areas.push(alert.areaDesc);
+    } else {
+      byKey.set(key, { alert, count: 1, areas: alert.areaDesc ? [alert.areaDesc] : [] });
+    }
   }
   return Array.from(byKey.values());
 }
 
-function renderAlert(alert: WeatherAlert, selectedAlertId: string | null, onSelectAlert: (alert: WeatherAlert) => void, onHoverAlert?: (alert: WeatherAlert) => void, count = 1) {
+function renderAlert(alert: WeatherAlert, selectedAlertId: string | null, onSelectAlert: (alert: WeatherAlert) => void, onHoverAlert?: (alert: WeatherAlert) => void, count = 1, areas: string[] = []) {
   const selected = selectedAlertId === alert.id;
   return (
     <button
@@ -109,9 +113,10 @@ function renderAlert(alert: WeatherAlert, selectedAlertId: string | null, onSele
       <div className="mt-0.5 truncate text-[10px] font-semibold text-amber-300">
         {alertExpiryLabel(alert)}
       </div>
-      {alert.areaDesc && (
-        <div className="mt-0.5 truncate text-[10px] text-slate-400" title={alert.areaDesc}>
-          {alert.areaDesc}
+      {(areas.length > 0 ? areas : alert.areaDesc ? [alert.areaDesc] : []).length > 0 && (
+        <div className="mt-0.5 truncate text-[10px] text-slate-400" title={(areas.length > 0 ? areas : [alert.areaDesc]).join(' · ')}>
+          {(areas.length > 0 ? areas : [alert.areaDesc]).slice(0, 2).join(' · ')}
+          {count > 2 ? ` +${count - 2} more zones` : ''}
         </div>
       )}
     </button>
@@ -162,7 +167,7 @@ export function WeatherWiseAlertsPanel({
               <span>{group.label}</span>
               <span className="rounded-full bg-slate-800 px-1.5 text-slate-300">{group.items.length}</span>
             </div>
-            {dedupeAlerts(group.items).map(({ alert, count }) => renderAlert(alert, selectedAlertId, onSelectAlert, onHoverAlert, count))}
+            {dedupeAlerts(group.items).map(({ alert, count, areas }) => renderAlert(alert, selectedAlertId, onSelectAlert, onHoverAlert, count, areas))}
           </section>
         ))}
 

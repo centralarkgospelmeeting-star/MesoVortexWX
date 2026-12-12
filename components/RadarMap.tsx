@@ -601,6 +601,7 @@ export function RadarMap({
   const sweepAngleRef = useRef<number>(0);
   const paintInBoostRef = useRef<number>(0);
   const prevTileUrlRef = useRef<string>('');
+  const lastRadarFetchRef = useRef<{ key: string; at: number } | null>(null);
   const lastScanKeyRef = useRef<string>('');
   const lastScanContextRef = useRef<string>('');
   const pendingScanKeyRef = useRef<string>('');
@@ -1999,10 +2000,14 @@ export function RadarMap({
 
     const model = getModelById(modelId);
     const field = model?.fields.find(f => f.id === modelField) || model?.fields[0];
+    // Phase 27B live fix: forecast hour was displayed (F6) while no verified
+    // layer consumed it (WMS URLs carry no TIME; the one template is fixed
+    // F0000). Only claim the selected hour when the template varies by it.
+    const hourAware = /\{(hour|fhour|forecastHour)\}/i.test(field?.tileUrlTemplate || '');
     const provenance = {
       source: model?.source || 'Unknown',
       runTime: modelRun === 'latest' ? 'Latest available' : modelRun,
-      forecastHour: field?.tileUrlTemplate ? 'Latest run (F0000)' : modelForecastHour,
+      forecastHour: hourAware ? modelForecastHour : 'Latest run (F0)',
       updateFrequency: model?.updateFrequency || 'Unknown',
     };
 
@@ -2047,6 +2052,14 @@ export function RadarMap({
 
   const updateRadar = useCallback(
     async (map: MapLibreMap) => {
+      // Phase 27B live session: startup fired updateRadar 2–3× for the identical
+      // context (style.load + load + mapReady effect measured live = duplicate
+      // frames fetches). Single-flight identical contexts within 2s.
+      const fetchKey = JSON.stringify([mode, site.radarId, product, tilt, colorTable, paletteStops?.length ?? 0, paletteFamily, clutterFloorDbz, playbackActive ? playbackIndex : 'live', compositeSource, satelliteSelection?.bird, satelliteSelection?.sector, satelliteSelection?.productId, maxRefWindow]);
+      const lastFetch = lastRadarFetchRef.current;
+      const nowMs = Date.now();
+      if (lastFetch && lastFetch.key === fetchKey && nowMs - lastFetch.at < 2000) return;
+      lastRadarFetchRef.current = { key: fetchKey, at: nowMs };
       setTileError(null);
       setTileErrorDismissed(false);
       if (tileErrorTimerRef.current) {
@@ -3658,7 +3671,7 @@ export function RadarMap({
           <div className="font-bold">{modelStatus.availability || 'DATA UNAVAILABLE'}</div>
           {modelStatus.message && <div className="text-slate-300">{modelStatus.message}</div>}
           <div className="text-slate-400">
-            {modelStatus.source ? `Source ${shortSourceLabel(modelStatus.source)}` : 'Source DATA UNAVAILABLE'} · {modelStatus.runTime || 'Run unspecified'} · {modelStatus.forecastHour !== undefined ? `F${modelStatus.forecastHour}` : 'Hour unspecified'}
+            {modelStatus.source ? `Source ${shortSourceLabel(modelStatus.source)}` : 'Source DATA UNAVAILABLE'} · {modelStatus.runTime || 'Run unspecified'} · {modelStatus.forecastHour !== undefined ? (typeof modelStatus.forecastHour === 'number' ? `F${modelStatus.forecastHour}` : modelStatus.forecastHour) : 'Hour unspecified'}
           </div>
         </div>
       )}

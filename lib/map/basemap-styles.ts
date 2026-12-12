@@ -96,7 +96,9 @@ function placeLabels(style: 'dark' | 'hybrid') {
   const dark = style === 'dark';
   const textColor = dark ? '#A9BED1' : '#FFFFFF';
   const haloColor = dark ? '#050B14' : 'rgba(0,0,0,0.85)';
-  const haloWidth = dark ? 1 : 1.2;
+  // Phase 27B live readability: wider halo so place labels survive bright
+  // radar returns underneath them (labels render above radar since Phase 27).
+  const haloWidth = dark ? 1.6 : 1.8;
   const groups: Array<{ id: string; classes: string[]; min: number; mid: number; max: number; weight?: 'bold' | 'regular' }> = [
     { id: 'country', classes: ['country'], min: 10, mid: 11, max: 12, weight: 'bold' },
     { id: 'state', classes: ['state'], min: 9, mid: 10, max: 11 },
