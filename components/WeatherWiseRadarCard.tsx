@@ -393,7 +393,7 @@ export function WeatherWiseRadarCard({
       className="pointer-events-auto absolute bottom-14 left-3 z-30 max-w-[calc(100vw-1.5rem)] font-sans text-slate-100 select-none"
     >
       {expanded && (
-        <div className="mb-2 w-[min(22rem,calc(100vw-1.5rem))] max-h-[min(60vh,32rem)] overflow-auto rounded-2xl border border-slate-700/80 bg-[#0b1220] shadow-2xl">
+        <div className="mb-2 w-[min(20rem,calc(100vw-1.5rem))] max-h-[min(54vh,28rem)] overflow-auto rounded-2xl border border-slate-700/80 bg-[#0b1220] shadow-2xl">
           <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2">
             <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">{mode} Controls</div>
             <button type="button" onClick={() => setExpanded(false)} className="rounded px-1.5 py-0.5 text-slate-400 hover:bg-slate-800 hover:text-white" aria-label="Close drawer">✕</button>
