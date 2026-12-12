@@ -1,4 +1,7 @@
-const CACHE_NAME = 'mesovortexwx-shell-v1';
+// Phase 28A live fix: bump on every deploy that changes the shell. With a
+// static v1 the browser never saw a SW update, and the offline '/' fallback
+// could serve a previous build's HTML+chunks after a server restart.
+const CACHE_NAME = 'mesovortexwx-shell-v2';
 const APP_SHELL = ['/'];
 
 self.addEventListener('install', (event) => {

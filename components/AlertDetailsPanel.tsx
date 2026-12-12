@@ -148,7 +148,10 @@ function WarningCard({ alert, onSelect }: { alert: WeatherAlert; onSelect: (a: W
 
 export function AlertDetailsPanel({ alert, context, onClose, onSelectAlert, onSelectNearestRadar, pinned, onTogglePin, onSelectReport }: Props) {
   const [reportsOpen, setReportsOpen] = useState(false);
-  const [fullAlertOpen, setFullAlertOpen] = useState(false);
+  // Live-session fix: details default OPEN for a newly selected warning —
+  // the forecaster clicked it precisely to read it ("Show details" gate removed).
+  const [fullAlertOpen, setFullAlertOpen] = useState(true);
+  useEffect(() => { setFullAlertOpen(true); }, [alert?.id]);
   const SESSION_KEY = 'mesovortex_alert_panel_session_v1';
   const [frame, setFrame] = useState<{ x: number; y: number; w: number; h: number }>(() => {
     if (typeof window !== 'undefined') {

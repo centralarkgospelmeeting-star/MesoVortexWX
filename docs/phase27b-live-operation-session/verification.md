@@ -75,3 +75,20 @@ Reproduced and corrected, live-verified on the rebuilt server:
 
 Commands: typecheck PASS, test:verify PASS (incl. session-2 suite,
 7 checks), build PASS, server restarted from this build.
+
+## Session 3 (Phase 28A live weather polish)
+
+Live-verified on the rebuilt server:
+- **A1**: selecting a warning shows details expanded by default
+  ("Event type" rows visible, Hide details button) — no extra click.
+- **A2**: Outlooks header toolbar shows Cat/Tornado/Wind/Hail pills
+  without expanding the card; Tornado click fires
+  `/api/spc/outlooks?day=1&hazard=tornado`.
+- **A3**: lightning chip single-line truncated (full text in title).
+- **A6 service worker**: found during verification — SW-controlled tab
+  ran the previous build after a restart window (hazard buttons
+  absent until hard reload). Root cause: static `v1` cache name never
+  bumped across deploys. Fixed: `mesovortexwx-shell-v2`;
+  `GET /service-worker.js` on the new server serves v2.
+- Commands: typecheck PASS, test:verify PASS (28A suite: 6 checks),
+  build PASS, server restarted from this build.

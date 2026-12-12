@@ -3721,12 +3721,14 @@ export function RadarMap({
             : glmStatus.state === 'loading'
               ? 'border-slate-500/40 bg-[#0b1220]/90 text-slate-300'
               : 'border-amber-500/50 bg-[#0b1220]/90 text-amber-300'
-        }`} data-lightning-status={glmStatus.state}>
+        }`} data-lightning-status={glmStatus.state} title={glmStatus.state === 'unavailable' ? `LIGHTNING DATA UNAVAILABLE · ${glmStatus.message || 'GLM interpreter not available'}` : undefined}>
+          <span className="min-w-0 truncate">
           {glmStatus.state === 'ready'
             ? `LIGHTNING · ${glmStatus.count.toLocaleString()} FLASHES · ${(glmStatus.densityCells ?? 0).toLocaleString()} DENSE CELLS · 5 MIN`
             : glmStatus.state === 'loading'
               ? 'LIGHTNING · READING GLM…'
               : `LIGHTNING DATA UNAVAILABLE · ${glmStatus.message || 'GLM interpreter not available'}`}
+          </span>
           {glmStatus.state === 'unavailable' && (
             <button type="button" onClick={() => setGlmStatusDismissed(true)} className="text-slate-400 hover:text-white" aria-label="Dismiss lightning status">×</button>
           )}

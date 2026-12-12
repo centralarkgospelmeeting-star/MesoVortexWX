@@ -30,9 +30,11 @@ ok('L4: Fast Scan card chip toggles directly; workspace mirror retained', () => 
   assert.match(read('components/RadarWorkspace.tsx'), /label="Fast Scan"/);
 });
 
-ok('L7: SPC hazard picker wired card -> page state -> RadarMap fetch', () => {
-  assert.match(card, /data-spc-hazard=\{hazard\}/);
-  assert.match(card, /onSelectSpcHazard\?\.\(hazard\)/);
+ok('L7: SPC hazard picker wired header toolbar -> page state -> RadarMap fetch', () => {
+  // Phase 28A live fix: hazard buttons moved from the collapsed card to the
+  // Outlooks header toolbar (next to Day pills) for discoverability.
+  assert.match(page, /data-spc-hazard=\{hazard\}/);
+  assert.doesNotMatch(card, /data-spc-hazard=/);
   assert.match(page, /const \[spcHazard, setSpcHazard\]/);
   assert.match(page, /spcHazard,\n    outlookProduct,/);
   assert.match(radarMap, /spcHazard = 'categorical'/);

@@ -2766,6 +2766,25 @@ export default function MesoVortexWorkstation() {
                   })}
                 </>
               )}
+              {outlookProduct === 'spc_convective' && (
+                <>
+                  <span className="text-slate-600">|</span>
+                  {([['categorical', 'Cat'], ['tornado', 'Tornado'], ['wind', 'Wind'], ['hail', 'Hail']] as const).map(([hazard, hazardLabel]) => (
+                    <button
+                      key={hazard}
+                      type="button"
+                      data-spc-hazard={hazard}
+                      onClick={() => setSpcHazard(hazard)}
+                      title={spcDay === 'Day 3' && hazard !== 'categorical' ? 'SPC publishes hazard breakouts for Day 1–2 only' : `${hazardLabel} probabilistic outlook`}
+                      className={`rounded-full px-3 py-1 text-[11px] transition cursor-pointer border ${
+                        spcHazard === hazard ? 'bg-sky-600 border-sky-500 text-white' : 'border-slate-700 bg-[#111827] text-slate-300 hover:bg-slate-700 hover:text-white'
+                      }`}
+                    >
+                      {hazardLabel}
+                    </button>
+                  ))}
+                </>
+              )}
             </div>
           ) : null}
         </div>
@@ -3032,8 +3051,6 @@ export default function MesoVortexWorkstation() {
               onOpenModelControls={() => setOpenPanel('Models')}
               spcDay={spcDay}
               onSelectSpcDay={setSpcDay}
-              spcHazard={spcHazard}
-              onSelectSpcHazard={setSpcHazard}
               compositeProduct={compositeProduct}
               onSelectCompositeProduct={selectCompositeProduct}
             />
@@ -3313,8 +3330,6 @@ export default function MesoVortexWorkstation() {
           onOpenModelControls={() => setOpenPanel('Models')}
           spcDay={spcDay}
           onSelectSpcDay={(d) => setSpcDay(d as SpcDay)}
-          spcHazard={spcHazard}
-          onSelectSpcHazard={setSpcHazard}
           compositeProduct={compositeProduct}
           onSelectCompositeProduct={selectCompositeProduct}
         />

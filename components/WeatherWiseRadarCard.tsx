@@ -70,9 +70,6 @@ export type Props = {
   onOpenModelControls?: () => void;
   spcDay?: string;
   onSelectSpcDay?: (day: string) => void;
-  /** Live-session fix: SPC hazard breakdown selection (categorical/tornado/wind/hail). */
-  spcHazard?: string;
-  onSelectSpcHazard?: (hazard: 'categorical' | 'tornado' | 'wind' | 'hail') => void;
   /** Fast Scan quick toggle (storm-time access; workspace Display mirrors same state). */
   onToggleFastScan?: () => void;
   compositeProduct?: string;
@@ -145,8 +142,6 @@ export function WeatherWiseRadarCard({
   onOpenModelControls,
   spcDay = 'Day 1',
   onSelectSpcDay,
-  spcHazard = 'categorical',
-  onSelectSpcHazard,
   compositeProduct = 'ref',
   onSelectCompositeProduct,
   expanded: expandedProp,
@@ -636,15 +631,9 @@ export function WeatherWiseRadarCard({
               <div>
                 <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">SPC Outlook Day</div>
                 <div className="flex gap-1">{['Day 1', 'Day 2', 'Day 3'].map((d) => <button key={d} type="button" onClick={() => onSelectSpcDay?.(d)} className={`rounded-md px-2.5 py-1.5 text-[11px] font-bold ${spcDay === d ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-200'}`}>{d}</button>)}</div>
-                <div className="mb-1 mt-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">SPC Hazard</div>
-                <div className="flex flex-wrap gap-1">
-                  {([['categorical', 'Categorical'], ['tornado', 'Tornado'], ['wind', 'Wind'], ['hail', 'Hail']] as const).map(([hazard, label]) => (
-                    <button key={hazard} type="button" data-spc-hazard={hazard} onClick={() => onSelectSpcHazard?.(hazard)} className={`rounded-md px-2.5 py-1.5 text-[11px] font-bold ${spcHazard === hazard ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-200'}`}>{label}</button>
-                  ))}
-                </div>
-                {spcDay === 'Day 3' && spcHazard !== 'categorical' && (
-                  <div className="mt-1 text-[10px] text-amber-300">SPC publishes hazard breakouts for Day 1–2 only; Day 3 will show DATA UNAVAILABLE.</div>
-                )}
+                {/* Phase 28A live fix: hazard picker moved to the Outlooks header
+                    toolbar (next to Day pills) — hidden in this collapsed-until-
+                    expanded card was the discoverability bug. */}
               </div>
             )}
           </div>
