@@ -2452,7 +2452,7 @@ export default function MesoVortexWorkstation() {
         />
       </div>
 
-      <div data-top-nav="true" className="pointer-events-none absolute inset-x-0 top-[29px] z-40 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 isolate">
+      <div data-top-nav="true" className="pointer-events-none absolute inset-x-0 top-[38px] z-40 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 isolate">
         <div className="pointer-events-auto flex min-w-0 flex-wrap items-center gap-2">
           <button
             data-broadcast-chrome="true"
@@ -2462,7 +2462,7 @@ export default function MesoVortexWorkstation() {
           >
             ☰
           </button>
-          <div data-broadcast-chrome="true" className="flex items-center rounded-full border border-slate-700 bg-[#181c22] p-0.5 shadow-lg">
+          <div data-broadcast-chrome="true" className="flex items-center rounded-full border border-slate-700 bg-[#181c22]/85 p-0.5 shadow-lg backdrop-blur-sm">
             <button
               type="button"
               onClick={() => handleSelectBasemap('custom-weather')}
@@ -2497,7 +2497,7 @@ export default function MesoVortexWorkstation() {
         </div>
 
         <div data-broadcast-chrome="true" className="pointer-events-auto flex min-w-0 max-w-full flex-col items-center">
-          <div className="flex max-w-[calc(100vw-1rem)] items-center gap-2 overflow-hidden rounded-full bg-[#181c22] px-3 py-1 shadow-lg border border-slate-700">
+          <div className="flex max-w-[calc(100vw-1rem)] items-center gap-2 overflow-hidden rounded-full bg-[#181c22]/85 px-3 py-1 shadow-lg border border-slate-700 backdrop-blur-sm">
             <div
               onClick={() => setMenuOpen((v) => !v)}
               className="flex items-center gap-2 pr-3 border-r border-slate-700 font-black text-xs text-slate-100 cursor-pointer hover:text-white transition"

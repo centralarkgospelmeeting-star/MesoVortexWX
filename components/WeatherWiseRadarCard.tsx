@@ -341,10 +341,10 @@ export function WeatherWiseRadarCard({
             {domain === 'RADAR' && (
               <span onClick={(e) => { e.stopPropagation(); toggleFavorite(p.key); }} role="button" tabIndex={0} title={fav ? 'Remove favorite' : 'Add favorite'} className={`absolute right-1.5 top-1 z-10 text-xs ${fav ? 'text-amber-300' : 'text-slate-500 hover:text-slate-300'}`}>{fav ? '★' : '☆'}</span>
             )}
-            <div className={`flex h-16 w-full items-center justify-center rounded border ${active ? 'border-sky-700' : 'border-slate-700'} ${style.bg} mb-1.5`}>
-              <span className={`text-2xl font-black tracking-wide ${style.code}`}>{p.short}</span>
+            <div className={`flex h-9 w-full items-center justify-center rounded border ${active ? 'border-sky-700' : 'border-slate-700'} ${style.bg} mb-1`}>
+              <span className={`text-lg font-black tracking-wide ${style.code}`}>{p.short}</span>
             </div>
-            <div className="text-[11px] font-bold text-slate-100 leading-tight min-h-[2rem] pr-4">{p.label}</div>
+            <div className="text-[11px] font-bold text-slate-100 leading-tight pr-4">{p.label}</div>
             <div className="mt-1 flex items-center justify-between gap-1">
               <span className={`text-[10px] font-bold uppercase ${unavailable ? 'text-slate-500' : p.warning ? 'text-amber-300' : 'text-emerald-400'}`}>{unavailable ? 'DATA UNAVAILABLE' : p.warning ? 'PARTIAL' : 'AVAILABLE'}</span>
               {active && <span className="text-[10px] font-black text-sky-300">SELECTED</span>}
@@ -390,7 +390,7 @@ export function WeatherWiseRadarCard({
     <div
       data-radar-controls-card="true"
       data-embedded={embedded ? 'true' : 'false'}
-      className="pointer-events-auto absolute bottom-14 left-3 z-30 font-sans text-slate-100 select-none"
+      className="pointer-events-auto absolute bottom-14 left-3 z-30 max-w-[calc(100vw-1.5rem)] font-sans text-slate-100 select-none"
     >
       {expanded && (
         <div className="mb-2 w-[min(22rem,calc(100vw-1.5rem))] max-h-[min(60vh,32rem)] overflow-auto rounded-2xl border border-slate-700/80 bg-[#0b1220] shadow-2xl">
@@ -646,7 +646,7 @@ export function WeatherWiseRadarCard({
         data-frame-metadata-scope="master-timeline"
         data-frame-metadata={frameMetadata ? JSON.stringify(frameMetadata) : undefined}
         title={frameTitle}
-        className="flex items-center gap-1.5 rounded-2xl border border-slate-700/80 bg-[#0b1220] px-2.5 py-1.5 shadow-2xl"
+        className="flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-700/80 bg-[#0b1220] px-2.5 py-1.5 shadow-2xl [&>*]:shrink-0"
       >
         <div className="min-w-0 pr-1">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{isRadarMode ? 'Radar Site' : mode}</div>
@@ -664,6 +664,23 @@ export function WeatherWiseRadarCard({
           <div className="min-w-0 border-l border-slate-800 pl-2 pr-1">
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Elevation</div>
             <div className="max-w-[6rem] truncate text-xs font-bold text-cyan-200" title={tiltLabel}>{tiltLabel}</div>
+          </div>
+        )}
+
+        {isRadarMode && (
+          <div className="flex items-center gap-1 border-l border-slate-800 pl-2" data-quick-products="true">
+            {([['super_res_ref', 'SR-R'], ['super_res_vel', 'SR-V']] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                data-quick-product={key}
+                onClick={() => onSelectProduct(key)}
+                title={key === 'super_res_ref' ? 'Super-Resolution Reflectivity' : 'Super-Resolution Velocity'}
+                className={`rounded-md px-2 py-1 text-[11px] font-bold border ${activeProduct.key === key ? 'border-sky-500 bg-sky-900/40 text-sky-200' : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-700'}`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         )}
 

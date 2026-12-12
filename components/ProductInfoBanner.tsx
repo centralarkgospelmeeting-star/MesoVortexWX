@@ -95,7 +95,7 @@ export function ProductInfoBanner(props: Props) {
     <div
       data-spectrum-banner="true"
       data-spectrum-product={legend.key || 'unverified'}
-      className="pointer-events-auto shrink-0 border-b border-slate-800 bg-[#0a111d]/95 px-3 py-1.5 text-slate-100"
+      className="pointer-events-auto m-1.5 w-fit max-w-[calc(100vw-1rem)] shrink-0 rounded-full border border-slate-700/70 bg-[#0a111d]/85 px-3 py-1 text-slate-100 shadow-lg backdrop-blur-sm"
     >
       <div className="flex items-center gap-2">
         <span className="shrink-0 text-[10px] font-black uppercase tracking-[0.14em] text-sky-300" title={title}>
