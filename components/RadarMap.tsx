@@ -35,6 +35,13 @@ import { distanceMeters, formatArea, formatDistance, polygonAreaMeters2, polylin
  * follows up with `/api/radar/availability`, which returns the measured reason
  * from the same shared volume cache.
  */
+/** Phase 26B: display-only short source label (host) — full provenance
+ *  stays in the data-model-source attribute; the chip no longer prints
+ *  raw URLs with query strings across the map. */
+export function shortSourceLabel(source: string): string {
+  try { return new URL(source).host || source; } catch { return source; }
+}
+
 export function describeRadarFailure(status: number | string, context: { site?: string; product?: string; tilt?: string }): string {
   const site = context.site || 'this site';
   const product = (context.product || 'radar').toUpperCase();
@@ -606,6 +613,10 @@ export function RadarMap({
   const [glmStatus, setGlmStatus] = useState<{ state: 'idle'|'loading'|'ready'|'unavailable'; count: number; message?: string; densityCells?: number }>({ state: 'idle', count: 0 });
   const [modelStatus, setModelStatus] = useState<{ state: 'idle'|'ready'|'unavailable'; message?: string; source?: string; runTime?: string; forecastHour?: number | string; updateFrequency?: string; availability?: string }>({ state: 'idle' });
   const [tileErrorDismissed, setTileErrorDismissed] = useState(false);
+  // Phase 26B: the unavailable-lightning chip is dismissible so a known
+  // environment limitation does not sit over the map all session.
+  const [glmStatusDismissed, setGlmStatusDismissed] = useState(false);
+  useEffect(() => { if (glmStatus.state === 'ready') setGlmStatusDismissed(false); }, [glmStatus.state]);
   const [liveOnlyDismissed, setLiveOnlyDismissed] = useState(false);
   const [flashDismissed, setFlashDismissed] = useState(false);
   /**
@@ -1009,6 +1020,11 @@ export function RadarMap({
       onCameraChangeRef.current?.({ lat: center.lat, lon: center.lng, zoom: map.getZoom() });
       // Phase 18A: optional auto radar selection follows the viewport center.
       onAutoRadarSelectionRef.current?.(center.lat, center.lng);
+      // Phase 26B: toggle tower pills only when crossing the zoom>=6
+      // threshold (see renderTowerPills) — never rebuild 203 markers per pan.
+      const pillsVisible = towerPillMarkersRef.current.length > 0;
+      if (map.getZoom() >= 6 && !pillsVisible && showRadarPillsRef.current) renderTowerPills(map);
+      else if (map.getZoom() < 6 && pillsVisible) clearTowerPills();
     });
 
     // Phase 25A performance: start the first radar fetch as soon as the
@@ -2733,6 +2749,11 @@ export function RadarMap({
   const renderTowerPills = useCallback(
     (map: MapLibreMap) => {
       clearTowerPills();
+      // Phase 26B: pills are a weather-zoom site picker. At national zoom
+      // all ~203 DOM markers bury roads/city labels (measured live), so
+      // they only render at zoom >= 6; the moveend handler toggles them
+      // when crossing the threshold.
+      if (map.getZoom() < 6) return;
       const activeSite = selectedRadarSiteRef.current;
 
       RADAR_SITES.forEach((s) => {
@@ -3625,7 +3646,7 @@ export function RadarMap({
           <div className="font-bold">{modelStatus.availability || 'DATA UNAVAILABLE'}</div>
           {modelStatus.message && <div className="text-slate-300">{modelStatus.message}</div>}
           <div className="text-slate-400">
-            {modelStatus.source ? `Source ${modelStatus.source}` : 'Source DATA UNAVAILABLE'} · {modelStatus.runTime || 'Run unspecified'} · {modelStatus.forecastHour !== undefined ? `F${modelStatus.forecastHour}` : 'Hour unspecified'}
+            {modelStatus.source ? `Source ${shortSourceLabel(modelStatus.source)}` : 'Source DATA UNAVAILABLE'} · {modelStatus.runTime || 'Run unspecified'} · {modelStatus.forecastHour !== undefined ? `F${modelStatus.forecastHour}` : 'Hour unspecified'}
           </div>
         </div>
       )}
@@ -3668,8 +3689,8 @@ export function RadarMap({
       {/* Phase 18E lightning status. GLM needs a netCDF-capable interpreter that
           this deployment does not provide, so an enabled-but-empty lightning
           layer must say so instead of looking like "no storms". */}
-      {(showLightning || mode === 'Lightning') && !tileError && (
-        <div className={`absolute bottom-40 left-3 z-30 rounded border px-2 py-1 font-mono text-[10px] ${
+      {(showLightning || mode === 'Lightning') && !tileError && !glmStatusDismissed && (
+        <div className={`absolute bottom-40 left-3 z-30 flex items-center gap-1.5 rounded border px-2 py-1 font-mono text-[10px] ${
           glmStatus.state === 'ready'
             ? 'border-amber-400/40 bg-[#0b1220]/90 text-amber-200'
             : glmStatus.state === 'loading'
@@ -3681,6 +3702,9 @@ export function RadarMap({
             : glmStatus.state === 'loading'
               ? 'LIGHTNING · READING GLM…'
               : `LIGHTNING DATA UNAVAILABLE · ${glmStatus.message || 'GLM interpreter not available'}`}
+          {glmStatus.state === 'unavailable' && (
+            <button type="button" onClick={() => setGlmStatusDismissed(true)} className="text-slate-400 hover:text-white" aria-label="Dismiss lightning status">×</button>
+          )}
         </div>
       )}
       {scanNotice && !tileError && (
