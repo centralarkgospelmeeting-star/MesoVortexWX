@@ -20,6 +20,7 @@ import { MCDModal } from '../components/MCDModal';
 import { SatelliteHistoryPanel } from '../components/satellite/SatelliteHistoryPanel';
 import { AlertSettingsPanel } from '../components/AlertSettingsPanel';
 import { RADAR_SITES } from '../lib/radar-config';
+import { isDaytimeAt } from '../lib/solar';
 import { getRadarCapability } from '../lib/radar/capability-matrix';
 import { useFastAlerts } from '../lib/alerts/use-fast-alerts';
 import { DATA_SOURCES, DATA_SOURCE_STATUS_LABEL, type DataSourceStatus } from '../lib/data-sources';
@@ -398,6 +399,9 @@ type UserPrefs = {
   autoRadar: boolean;
   /** Phase 24B: when true the addressed radar never follows the map camera. */
   radarLocked: boolean;
+  /** Phase 29C: basemap day/night mode. 'night' (default) = dark basemap,
+   *  'day' = light basemap, 'adaptive' = follow sunrise/sunset at map center. */
+  themeMode: 'night' | 'day' | 'adaptive';
   /** Phase 18D: reflectivity dBZ clutter floor. 0 disables the filter. */
   clutterFloorDbz: number;
   /** Phase 21: tile cross-fade preference. */
@@ -477,6 +481,7 @@ const DEFAULT_PREFS: UserPrefs = {
   presenterMode: false,
   // Phase 24B: the radar lock is off by default.
   radarLocked: false,
+  themeMode: 'night',
   observationMode: false,
   observationSubMode: 'observation',
   modelId: 'gdps-geml',
@@ -516,6 +521,7 @@ function loadUserPrefs(): UserPrefs {
       radarSite: typeof p.radarSite === 'string' ? p.radarSite : DEFAULT_PREFS.radarSite,
       autoRadar: typeof p.autoRadar === 'boolean' ? p.autoRadar : DEFAULT_PREFS.autoRadar,
       radarLocked: typeof p.radarLocked === 'boolean' ? p.radarLocked : false,
+      themeMode: (p.themeMode === 'day' || p.themeMode === 'adaptive' ? p.themeMode : 'night') as UserPrefs['themeMode'],
       clutterFloorDbz: typeof p.clutterFloorDbz === 'number' && Number.isFinite(p.clutterFloorDbz)
         ? Math.max(0, Math.min(45, Math.round(p.clutterFloorDbz)))
         : DEFAULT_PREFS.clutterFloorDbz,
@@ -644,6 +650,7 @@ export default function MesoVortexWorkstation() {
   // Phase 24B: an explicit lock, so "stop moving my radar" is a control rather
   // than "turn auto-radar off and hope".
   const [radarLocked, setRadarLocked] = useState(initialPrefs.radarLocked);
+  const [themeMode, setThemeMode] = useState<UserPrefs['themeMode']>(initialPrefs.themeMode);
   const [clutterFloorDbz, setClutterFloorDbz] = useState(initialPrefs.clutterFloorDbz);
   const clutterFloorRef = useRef(clutterFloorDbz);
   useEffect(() => { clutterFloorRef.current = clutterFloorDbz; }, [clutterFloorDbz]);
@@ -1020,6 +1027,7 @@ export default function MesoVortexWorkstation() {
         radarSite,
         autoRadar,
         radarLocked,
+        themeMode,
         clutterFloorDbz,
         colorTable,
         showRadarPills,
@@ -1052,7 +1060,7 @@ export default function MesoVortexWorkstation() {
       };
       localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
     } catch {}
-  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, paletteByProduct, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen, tab, openPanel, broadcastMode, presenterMode, observationMode, observationSubMode, modelId, modelRun, modelForecastHour, modelField, autoRadar, clutterFloorDbz, radarFade]);
+  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, paletteByProduct, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen, tab, openPanel, broadcastMode, presenterMode, observationMode, observationSubMode, modelId, modelRun, modelForecastHour, modelField, autoRadar, radarLocked, themeMode, clutterFloorDbz, radarFade]);
   // Phase 18E: persist the expert pane layout on change.
   useEffect(() => {
     try {
@@ -1465,15 +1473,30 @@ export default function MesoVortexWorkstation() {
 
   const basemapLabel = (id: BasemapType) =>
     id === 'satellite-streets' ? 'Satellite Streets (Default)' : id === 'light' ? 'Light Map' : 'Dark Map';
-  const handleSelectBasemap = (selected: BasemapType) => {
+  const handleSelectBasemap = (selected: BasemapType, opts?: { fromAdaptive?: boolean }) => {
     setBasemap(selected);
     setBasemapStatus(basemapLabel(selected));
+    // Manual Dark/Light picks exit Adaptive; adaptive-driven swaps keep it.
+    if (!opts?.fromAdaptive) {
+      if (selected === 'custom-weather') setThemeMode('night');
+      else if (selected === 'light') setThemeMode('day');
+    }
     try {
       localStorage.setItem(BASEMAP_STORAGE_KEY, selected);
     } catch {
       // fallback
     }
   };
+
+  // Phase 29C adaptive day/night basemap: follow sunrise/sunset at the map
+  // center. Only flips the basemap when the computed period changes.
+  useEffect(() => {
+    if (themeMode !== 'adaptive') return;
+    const day = isDaytimeAt(mapCenter.lat, mapCenter.lon, new Date());
+    const target: BasemapType = day ? 'light' : 'custom-weather';
+    if (basemap !== target) handleSelectBasemap(target, { fromAdaptive: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [themeMode, mapCenter.lat, mapCenter.lon]);
 
   const handleSelectProjection = (selected: 'mercator' | 'globe') => {
     setProjectionMode(selected);
@@ -2535,6 +2558,15 @@ export default function MesoVortexWorkstation() {
             <span className={`h-1.5 w-1.5 rounded-full ${autoRadarMode === 'LOCKED' ? 'bg-amber-400' : autoRadarMode === 'AUTO' ? 'bg-emerald-400' : 'bg-slate-400'}`} />
             RADAR · {autoRadarMode}
           </span>
+          <button
+            type="button"
+            data-sounding-quick="true"
+            title="Point sounding: arms the map — click anywhere to place the sounding (Skew-T, hodograph, indices)"
+            onClick={() => { setAnalysisPoint((prev) => prev ?? { lat: mapCenter.lat, lon: mapCenter.lon }); setToolMode('sounding'); setSoundingPickArmed(true); }}
+            className="flex items-center gap-1 rounded-full border border-cyan-700 bg-cyan-950/60 px-2.5 py-1.5 text-[10px] font-black tracking-wide text-cyan-200 shadow-lg hover:bg-cyan-900/60"
+          >
+            ◎<span className="hidden sm:inline">Sounding</span>
+          </button>
         </div>
 
         <div data-broadcast-chrome="true" className="pointer-events-auto flex min-w-0 max-w-full flex-col items-center">
@@ -3576,12 +3608,23 @@ export default function MesoVortexWorkstation() {
                     type="button"
                     onClick={() => { handleSelectBasemap(id); setMenuOpen(false); }}
                     className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${
-                      basemap === id ? 'border-sky-600 bg-sky-900/30 text-sky-200' : 'border-slate-700 text-slate-400 hover:bg-slate-800'
+                      basemap === id && themeMode !== 'adaptive' ? 'border-sky-600 bg-sky-900/30 text-sky-200' : 'border-slate-700 text-slate-400 hover:bg-slate-800'
                     }`}
                   >
                     {label}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  data-theme-adaptive="true"
+                  title="Basemap follows sunrise/sunset at the map center"
+                  onClick={() => { setThemeMode('adaptive'); setMenuOpen(false); }}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                    themeMode === 'adaptive' ? 'border-sky-600 bg-sky-900/30 text-sky-200' : 'border-slate-700 text-slate-400 hover:bg-slate-800'
+                  }`}
+                >
+                  Adaptive
+                </button>
               </div>
             </div>
             <div className="mt-4 border-t border-slate-800 pt-3">
@@ -3677,6 +3720,25 @@ export default function MesoVortexWorkstation() {
                 className="w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-white"
               >
                 {forecasterWorkspace ? 'Close' : 'Open'} Forecaster Workspace
+              </button>
+              <button
+                type="button"
+                data-menu-expert-preset="true"
+                onClick={() => {
+                  // Phase 29C prototype preset (existing panes only): Satellite | CAPE | Dewpoint | Radar.
+                  setForecasterWorkspace(false);
+                  setExpertMode(true);
+                  setQuadMode(false);
+                  setExpertPaneCount(4);
+                  updateExpertPane('left', { mode: 'Satellite' });
+                  updateExpertPane('right', { mode: 'Models', modelId: 'gdps', modelField: 'sbcape' });
+                  updateExpertPane('third', { mode: 'Models', modelId: 'gdps', modelField: 'dewpoint' });
+                  updateExpertPane('fourth', { mode: 'Radar', product: 'super_res_ref' });
+                  setMenuOpen(false);
+                }}
+                className="w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-white"
+              >
+                Expert Preset: Satellite + CAPE + Dewpoint + Radar
               </button>
               <a
                 href="/about"

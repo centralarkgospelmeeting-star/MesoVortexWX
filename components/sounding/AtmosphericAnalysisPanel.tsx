@@ -425,9 +425,21 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
                 Observed RAOB — real balloon profile{typeof loaded?.stationDistanceKm === 'number' ? `, ${loaded.stationDistanceKm.toFixed(0)} km from your point (representativeness decreases with distance)` : ''}.
               </div>
             )}
+            {/* Phase 29C: headline indices up top — full grid remains below the charts. */}
+            {loaded && !loading && (
+              <div data-sounding-summary="true" className="mb-2 flex flex-wrap gap-x-3 gap-y-0.5 rounded border border-slate-700 bg-slate-900/70 px-2 py-1 font-mono text-[10px] text-slate-200">
+                <span>SBCAPE <b>{indices.sbcape ?? DATA_UNAVAILABLE}</b></span>
+                <span>CIN <b>{indices.cin ?? DATA_UNAVAILABLE}</b></span>
+                <span>LI <b>{indices.li ?? DATA_UNAVAILABLE}</b></span>
+                <span>LCL <b>{indices.lclM !== null ? `${indices.lclM} m` : DATA_UNAVAILABLE}</b></span>
+                <span>SRH01 <b>{indices.srh01 ?? DATA_UNAVAILABLE}</b></span>
+                <span>Shear06 <b>{indices.shear06 !== null ? `${indices.shear06} kt` : DATA_UNAVAILABLE}</b></span>
+                <span>STP <b>{indices.stp ?? DATA_UNAVAILABLE}</b></span>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Skew-T / Log-P</div>
+                <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Skew-T / Log-P</div>
                 <canvas ref={skewRef} width={560} height={560} className="h-auto w-full rounded border border-slate-800" data-skewt-canvas="true" />
               </div>
               <div>
