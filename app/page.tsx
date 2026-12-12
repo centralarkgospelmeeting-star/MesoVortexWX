@@ -1256,7 +1256,10 @@ export default function MesoVortexWorkstation() {
   const activePaletteFamily = paletteFamilyForProduct(controlProduct);
   // Phase 25A: equivalent products (ref ↔ super_res_ref, vel ↔ super_res_vel)
   // share one assignment — read falls back across the group, writes sync it.
-  const effectiveColorTable = paletteEquivalentsForProduct(String(controlProduct))
+  // Phase 25B bug fix: the CURRENT product's own assignment must win over a
+  // peer's (group order alone let a stale `ref` value override SR-ref).
+  const paletteReadOrder = [String(controlProduct), ...paletteEquivalentsForProduct(String(controlProduct)).filter((peer) => peer !== String(controlProduct))];
+  const effectiveColorTable = paletteReadOrder
     .map((peer) => paletteByProduct[peer])
     .find((value) => typeof value === 'string' && value.length > 0) ?? colorTable;
   const selectColorTable = (id: string) => {
@@ -1928,7 +1931,10 @@ export default function MesoVortexWorkstation() {
     smoothing,
     clutterFloorDbz,
     radarFade,
-    colorTable,
+    // Phase 25B bug fix: the map must render the EFFECTIVE (per-product/group)
+    // table, not the global fallback — paneProps previously passed the global
+    // `colorTable`, so divergent per-product assignments never reached tiles.
+    colorTable: effectiveColorTable,
     // Phase 24B: stops of a selected imported palette travel with the frames
     // request so the map renders the operator's own table.
     paletteStops: selectedCustomPalette?.stops ?? null,
@@ -2892,6 +2898,8 @@ export default function MesoVortexWorkstation() {
             }}
             radarFade={radarFade}
             onRadarFade={(value) => setRadarFade(value)}
+            showFastScan={showFastScan}
+            onShowFastScan={(value) => setShowFastScan(value)}
             colorTable={effectiveColorTable}
             onColorTable={(table) => selectColorTable(table)}
             paletteApplies={isLevel2Product(controlProduct)}
@@ -3141,6 +3149,7 @@ export default function MesoVortexWorkstation() {
             onToolMeasurementsChange={setToolMeasurements}
             onToolDrawingsChange={setToolDrawings}
             onToolModeChange={setToolMode}
+            onRecoverProduct={(nextProduct) => selectRadarProduct(nextProduct)}
           />
         )}
         {product === 'storm_analysis' && !quadMode && !expertMode && tab === 'Radar' && (

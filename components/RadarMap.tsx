@@ -173,6 +173,9 @@ export interface RadarMapProps {
   modelForecastHour?: number;
   onNewScan?: (info: { latencySec: number; timestamp: string; site: string }) => void;
   onSelectSite?: (siteId: string) => void;
+  /** Phase 25B: one-click recovery from the tile-error banner (e.g. switch
+   *  SR velocity → SR reflectivity when the moment is absent at this site). */
+  onRecoverProduct?: (product: string) => void;
   /** Phase 22: predictive warming — hover intent loads the volume before the click. */
   onWarmSite?: (siteId: string) => void;
   /** Phase 18A: auto radar selection. Receives the viewport center on moveend. */
@@ -441,6 +444,7 @@ export function RadarMap({
   smoothing,
   radarFade,
   colorTable,
+  onRecoverProduct,
   paletteStops = null,
   paletteFamily = 'reflectivity',
   clutterFloorDbz = 0,
@@ -3573,6 +3577,20 @@ export function RadarMap({
         >
           <span aria-hidden>⚠️</span>
           <span className="min-w-0 flex-1">{tileError}</span>
+          {onRecoverProduct && (product === 'super_res_vel' || product === 'super_res_ref') && (
+            <button
+              type="button"
+              data-tile-error-recover="true"
+              onClick={() => {
+                onRecoverProduct(product === 'super_res_vel' ? 'super_res_ref' : 'ref');
+                setTileError(null);
+                setTileErrorDismissed(false);
+              }}
+              className="shrink-0 rounded border border-sky-500/70 bg-sky-900/60 px-2 py-0.5 text-[11px] font-bold text-sky-100 hover:bg-sky-800/70"
+            >
+              Use {product === 'super_res_vel' ? 'Super-Res Reflectivity' : 'Base Reflectivity'}
+            </button>
+          )}
           <button type="button" onClick={() => setTileErrorDismissed(true)} className="ml-1 shrink-0 text-slate-400 hover:text-white" aria-label="Dismiss error">×</button>
         </div>
       )}

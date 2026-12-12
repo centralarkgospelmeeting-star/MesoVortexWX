@@ -120,7 +120,9 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
           kind,
           levels: parseSoundingLevels(data?.levels),
           error: available ? null : data?.error || DATA_UNAVAILABLE,
-          stationDistanceKm: typeof data?.stationDistanceKm === 'number' ? data.stationDistanceKm : null,
+          // Phase 25B bug fix: the RAOB route returns `distanceKm`; the panel
+          // only read `stationDistanceKm`, so distance never displayed.
+          stationDistanceKm: typeof data?.distanceKm === 'number' ? data.distanceKm : typeof data?.stationDistanceKm === 'number' ? data.stationDistanceKm : null,
           model: data?.model ?? null,
           modelRun: data?.modelRun ?? null,
         });

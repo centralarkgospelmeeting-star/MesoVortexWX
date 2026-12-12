@@ -50,6 +50,10 @@ export type RadarWorkspaceProps = {
   /* Display */
   radarFade: boolean;
   onRadarFade: (value: boolean) => void;
+  /** Phase 25B: Fast Scan toggle lives here too (was only on the main card,
+   *  so it vanished in Forecaster/Expert mode). Optional for other callers. */
+  showFastScan?: boolean;
+  onShowFastScan?: (value: boolean) => void;
   /* Color tables */
   colorTable: string;
   onColorTable: (table: string) => void;
@@ -122,6 +126,8 @@ export function RadarWorkspace({
   onOverlay,
   radarFade,
   onRadarFade,
+  showFastScan,
+  onShowFastScan,
   colorTable,
   onColorTable,
   paletteApplies,
@@ -258,6 +264,14 @@ export function RadarWorkspace({
               onChange={onRadarFade}
               hint="Cross-fade tiles when a new scan arrives. Off makes each update hard."
             />
+            {typeof showFastScan === 'boolean' && onShowFastScan && (
+              <Toggle
+                label="Fast Scan"
+                checked={showFastScan}
+                onChange={onShowFastScan}
+                hint="Polls verified scans every 10 s and reveals each new volume as it arrives. Same toggle as the main radar card."
+              />
+            )}
           </div>
           <p className="mt-2 text-[10px] leading-snug text-slate-500">
             Opacity, smoothing and the clutter filter live with the products and display controls
