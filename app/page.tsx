@@ -530,6 +530,13 @@ function loadUserPrefs(): UserPrefs {
 
 export default function MesoVortexWorkstation() {
   const initialPrefs = useMemo(() => loadUserPrefs(), []);
+  // Blank-white-screen regression fix: persisted prefs come from localStorage
+  // on the client but the server renders defaults, so the first client render
+  // differed from the server HTML (hydration mismatch -> whole-root client
+  // re-render -> crash to a blank white page when anything else threw). Render
+  // an identical shell until mounted, then render the workspace with prefs.
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => { setHydrated(true); }, []);
   const [toolDrawings, setToolDrawings] = useState<Array<{id:string;kind:'point'|'line'|'polygon'|'annotation';label?:string;points:Array<[number,number]>;color:string}>>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -2358,6 +2365,17 @@ export default function MesoVortexWorkstation() {
       ? expertPanes.slice(0, expertPaneCount).map(p => p.mode === 'Radar' ? p.product.toUpperCase() : p.mode).join(' + ')
       : tab === 'Radar' || tab === 'Composite' ? activeProduct : tab;
   const bannerProduct = activeProduct;
+
+  if (!hydrated) {
+    return (
+      <div data-hydration-shell="true" className="relative flex h-screen w-screen items-center justify-center bg-[#0b1220] font-sans text-slate-200">
+        <div className="text-center">
+          <div className="text-sm font-bold tracking-wide">MesoVortexWX</div>
+          <div className="mt-1 text-xs text-slate-400">Loading workspace…</div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
