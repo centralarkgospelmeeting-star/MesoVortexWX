@@ -104,7 +104,7 @@ function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-start justify-between gap-2 border-t border-slate-800 py-1.5 text-[11px] leading-snug">
       <span className="text-slate-400">{label}</span>
-      <span className="text-right font-medium text-slate-100 break-words">{value || 'Unavailable'}</span>
+      <span className="min-w-0 text-right font-medium text-slate-100 break-words">{value || 'Unavailable'}</span>
     </div>
   );
 }
@@ -250,7 +250,7 @@ export function AlertDetailsPanel({ alert, context, onClose, onSelectAlert, onSe
         <button type="button" onClick={onClose} className={PANEL_CHROME.closeButton} aria-label="Close warning panel">✕</button>
       </div>
       {!collapsed && (
-      <div className="min-h-0 flex-1 overflow-auto p-3 space-y-2.5">
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-2.5">
         <ol data-alert-triage="true" aria-label="Alert triage workflow" className="flex flex-wrap items-center gap-1 text-[10px] text-slate-400">
           {[
             { id: 'summary', label: 'Alert summary', anchor: 'data-section="alerts"' },
@@ -350,10 +350,9 @@ export function AlertDetailsPanel({ alert, context, onClose, onSelectAlert, onSe
                 <Row label="Population in polygon" value={pop.population !== null ? String(pop.population) : 'DATA UNAVAILABLE'} />
                 <Row label="Population density" value={pop.densityPerKm2 !== null ? `${pop.densityPerKm2}/km²` : 'DATA UNAVAILABLE'} />
                 <Row label="Critical facilities" value={pop.criticalFacilities !== null ? String(pop.criticalFacilities) : 'DATA UNAVAILABLE'} />
-                <Row label="Schools" value="DATA UNAVAILABLE" />
-                <Row label="Hospitals" value="DATA UNAVAILABLE" />
                 <Row label="Storm motion" value={extractStormMotion(alert.description || alert.headline)} />
-                <Row label="Storm track" value="DATA UNAVAILABLE" />
+                {/* Phase 29D live fix: permanently-unavailable Schools/Hospitals/Storm-track
+                    rows (hardcoded DATA UNAVAILABLE) removed — they added noise, not signal. */}
                 <div className="border-t border-slate-800 pt-1.5 mt-1.5">
                   <div className="text-[11px] font-black uppercase tracking-wider text-slate-400">Hazard</div>
                   <div className="text-[11px] leading-snug text-slate-100 whitespace-pre-wrap">{alert.headline || 'DATA UNAVAILABLE'}</div>

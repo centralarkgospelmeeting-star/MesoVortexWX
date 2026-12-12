@@ -43,3 +43,17 @@ Prototype preset exists (Satellite|CAPE|Dewpoint|Radar panes).
 Layered single-pane blending (satellite under radar) remains
 design-only: per-pane overlays don't exist, model panes are
 latest-run only. No build this phase per scope.
+
+## Session 4 (continued live operations)
+Logged during actual use (Houston marine warning workflow):
+- "Why do Schools/Hospitals/Storm track always say DATA UNAVAILABLE?"
+  → FIXED: hardcoded rows removed from Alert Details (real computed
+  rows remain).
+- "Why does the warning panel scroll sideways?" → FIXED:
+  overflow-x hidden on panel body + min-w-0 on Row values.
+- Tilt workflow re-verified live: SR-V quick button → expand card →
+  tilt pills 0.5/0.9/1.3/1.8° → 1.3° click fetched sr_vel tilt=1.3
+  tiles, elevation readout updated. (Earlier absence was the
+  persisted MaxRef product, which correctly has no tilts.)
+- Log only: collapsed bottom bar hides favorites (expand needed);
+  details pin button (◆) semantics unclear without tooltip hunt.
