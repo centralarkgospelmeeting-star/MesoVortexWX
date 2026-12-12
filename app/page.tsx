@@ -1114,9 +1114,19 @@ export default function MesoVortexWorkstation() {
 
   useEffect(() => {
     if (!alertsOpen) return;
+    // Phase 26: the hamburger drawer is part of the panel stack too —
+    // opening Fast Alerts closes it instead of stacking panels (live bug).
+    setMenuOpen(false);
     if (!openPanel || openPanel === 'Alerts') return;
     setOpenPanel(null);
   }, [alertsOpen, openPanel]);
+
+  // Phase 26: opening the hamburger drawer closes Fast Alerts (unless the
+  // alert sidebar is pinned by the operator).
+  useEffect(() => {
+    if (!menuOpen) return;
+    if (!alertSettings.sidebarPinned) setAlertsOpen(false);
+  }, [menuOpen, alertSettings.sidebarPinned]);
 
   useEffect(() => {
     if (!mesoaiOpen) return;

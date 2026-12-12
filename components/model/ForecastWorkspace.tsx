@@ -15,12 +15,9 @@ export function ForecastWorkspace() {
   return (
     <div data-forecast-workspace="true" className="space-y-2">
       <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">Forecast Workspace</div>
-      <div className="grid grid-cols-2 gap-2 text-[10px]">
-        <div className="rounded border border-slate-800 bg-[#0b1220] px-1.5 py-1"><span className="text-slate-500">Model selection</span></div>
-        <div className="rounded border border-slate-800 bg-[#0b1220] px-1.5 py-1"><span className="text-slate-500">Run selection</span></div>
-        <div className="rounded border border-slate-800 bg-[#0b1220] px-1.5 py-1"><span className="text-slate-500">Forecast hour</span></div>
-        <div className="rounded border border-slate-800 bg-[#0b1220] px-1.5 py-1"><span className="text-slate-500">Product selection</span></div>
-      </div>
+      {/* Phase 26: removed four dead label-only boxes that looked like
+          controls but did nothing (AI-generated-layout smell). The real
+          model/run/hour/product selectors live in the panel below. */}
       <div className="overflow-x-auto rounded border border-slate-800" data-model-capability-matrix="true">
         <table className="w-full text-[10px]">
           <thead><tr className="border-b border-slate-800 text-slate-500"><th className="px-1.5 py-1 text-left">Model</th><th className="px-1.5 py-1">Status</th><th className="px-1.5 py-1">Fields</th></tr></thead>
