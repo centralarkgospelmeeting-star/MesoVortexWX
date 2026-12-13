@@ -30,7 +30,16 @@ const GLM_PYTHON_CANDIDATES: string[] = [
 function resolvePython(): string | null {
   for (const candidate of GLM_PYTHON_CANDIDATES) {
     try {
-      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
+      if (candidate.includes('/')) {
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
+      } else {
+        // Phase 30A reliability: bare names ('python3') are never found by a
+        // cwd-relative existsSync — search PATH like a shell would.
+        for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+          const full = path.join(dir, candidate);
+          if (fs.existsSync(full) && fs.statSync(full).isFile()) return full;
+        }
+      }
     } catch {
       // A candidate may be unreadable; try the next one.
     }

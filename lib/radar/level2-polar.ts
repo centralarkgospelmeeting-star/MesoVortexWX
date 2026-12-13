@@ -178,7 +178,7 @@ async function loadVolume(site: RadarSite): Promise<PolarTileFrame> {
   }
   if (cached) cache.delete(site.id);
 
-  const promise = (async () => {
+  const attemptLoad = async (): Promise<PolarTileFrame> => {
     const indexStartedAt = Date.now();
     const { key, time } = await latestObject(site);
     const indexMs = Date.now() - indexStartedAt;
@@ -215,7 +215,13 @@ async function loadVolume(site: RadarSite): Promise<PolarTileFrame> {
     const volume = new Level2Radar(buffer, { logger: false });
     if (!volume.listElevations().length) throw new Error('Downloaded Level II volume contains no radar elevations');
     return { volume, time: time.toISOString(), site, timings: { indexMs, downloadMs, decodeMs: Date.now() - decodeStartedAt } };
-  })();
+  };
+  // Phase 30A reliability: one retry for transient index/download failures
+  // before the negative cache remembers the failure for 8s.
+  const promise = attemptLoad().catch(async (firstError) => {
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    try { return await attemptLoad(); } catch { throw firstError; }
+  });
 
   cache.set(site.id, { at: Date.now(), promise });
   // Bound the cache to the sites an operator actually uses. A decoded volume is

@@ -112,11 +112,11 @@ export function SynchronizedQuadView({ radarSite, onClose }: QuadProps) {
       </div>
 
       {/* 2x2 Screen Grid */}
-      <div className="grid flex-1 grid-cols-2 grid-rows-2 gap-1 bg-black p-1">
+      <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-1 bg-black p-1">
         {QUAD_PRODUCTS.map((prod, idx) => (
-          <div key={prod.key} className="relative h-full w-full overflow-hidden rounded border border-slate-800">
+          <div key={prod.key} className="relative h-full min-h-0 w-full overflow-hidden rounded border border-slate-800">
             <div ref={containerRefs[idx]} className="h-full w-full" />
-            <div className="pointer-events-none absolute left-2 top-2 z-10 rounded bg-slate-950/80 px-2.5 py-1 text-xs font-bold tracking-wide text-sky-300">
+            <div className="pointer-events-none absolute left-2 top-2 z-10 max-w-[calc(100%-1rem)] truncate rounded bg-slate-950/80 px-2.5 py-1 text-xs font-bold tracking-wide text-sky-300">
               {prod.label}
             </div>
           </div>

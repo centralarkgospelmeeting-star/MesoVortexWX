@@ -2888,6 +2888,9 @@ export function RadarMap({
         const pill = document.createElement('div');
         pill.className = 'ww-radar-pill' + (isActive ? ' active' : '');
         pill.style.opacity = pillOpacity;
+        // Phase 30A pill discipline: compact pills at low zoom so 203 markers
+        // don't bury labels; full size from zoom 7.
+        if (pillZoom < 7) { pill.style.fontSize = '8px'; pill.style.padding = '2px 6px'; }
         pill.title = `${s.name} (${s.id})`;
         pill.innerHTML = `<span class="ww-dot"></span><span>${s.radarId}</span>`;
         pill.onclick = (e) => {
@@ -3248,8 +3251,13 @@ export function RadarMap({
             .addTo(map);
         };
         map.on('click', SPOTTER_POSITION_LAYER_ID, openSpotterPopup);
+        // Phase 30A reliability: the 3.5-5px position dot alone is a poor click
+        // target — the larger halo layer now opens the same popup.
+        map.on('click', SPOTTER_HALO_LAYER_ID, openSpotterPopup);
         map.on('mouseenter', SPOTTER_POSITION_LAYER_ID, () => { map.getCanvas().style.cursor = 'pointer'; });
+        map.on('mouseenter', SPOTTER_HALO_LAYER_ID, () => { map.getCanvas().style.cursor = 'pointer'; });
         map.on('mouseleave', SPOTTER_POSITION_LAYER_ID, () => { map.getCanvas().style.cursor = ''; });
+        map.on('mouseleave', SPOTTER_HALO_LAYER_ID, () => { map.getCanvas().style.cursor = ''; });
       }
 
       setSpotterStatus({ state: 'ready', positions: enrichedPositions.length, reports: reports.length, message: meta?.notes?.[0] });

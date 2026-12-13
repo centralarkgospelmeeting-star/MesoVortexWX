@@ -220,7 +220,29 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
         }
         ctx.stroke(); ctx.setLineDash([]);
       };
-      drawPath(parcelPath(levels, { tempC: temp0, dewC: dew0 }), '#fbbf24', true, 1.5);
+      const surfaceParcel = parcelPath(levels, { tempC: temp0, dewC: dew0 });
+      // Phase 30A: shade positive buoyancy (parcel warmer than environment)
+      // between the parcel path and the temperature trace — the visual CAPE area.
+      {
+        const fwd: Array<[number, number]> = [];
+        const rev: Array<[number, number]> = [];
+        for (const l of usable) {
+          const pv = parcelAtHeight(surfaceParcel, l.heightM ?? 0);
+          if (pv === null || l.tempC === null) continue;
+          if (pv > (l.tempC as number)) {
+            fwd.push([x(pv, l.pressureMb as number), y(l.pressureMb as number)]);
+            rev.push([x(l.tempC as number, l.pressureMb as number), y(l.pressureMb as number)]);
+          }
+        }
+        if (fwd.length > 1) {
+          ctx.fillStyle = 'rgba(251,191,36,0.20)';
+          ctx.beginPath();
+          fwd.forEach(([px, py], i) => { if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); });
+          rev.reverse().forEach(([px, py]) => ctx.lineTo(px, py));
+          ctx.closePath(); ctx.fill();
+        }
+      }
+      drawPath(surfaceParcel, '#fbbf24', true, 1.5);
       ctx.fillStyle = '#fbbf24'; ctx.fillText('parcel (surface)', x(20, minP), 22);
       const mlLayer = meanLowestLayer(levels, 0, 500);
       if (mlLayer) {
