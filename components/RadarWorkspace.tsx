@@ -71,7 +71,7 @@ export type RadarWorkspaceProps = {
 };
 
 export type RadarOverlayKey =
-  | 'warnings' | 'watches' | 'mcd' | 'lightning' | 'rangeRings' | 'counties' | 'spotters';
+  | 'warnings' | 'watches' | 'mcd' | 'lightning' | 'rangeRings' | 'counties' | 'spotters' | 'cameras';
 
 export const RADAR_OVERLAY_LABELS: Record<RadarOverlayKey, string> = {
   warnings: 'Warnings',
@@ -81,6 +81,7 @@ export const RADAR_OVERLAY_LABELS: Record<RadarOverlayKey, string> = {
   rangeRings: 'Range Rings',
   counties: 'Counties',
   spotters: 'Spotters',
+  cameras: 'DOT Cameras',
 };
 
 const PALETTE_ORDER = ['nws', 'br', 'vel', 'cc'] as const;

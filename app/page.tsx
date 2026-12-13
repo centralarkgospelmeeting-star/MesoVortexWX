@@ -412,6 +412,8 @@ type UserPrefs = {
   showLSR: boolean;
   showWatches: boolean;
   showWarnings: boolean;
+  /** Phase 30 DOT camera pilot (UDOT). Default off — opt-in overlay. */
+  showCameras: boolean;
   showMCD: boolean;
   showSpotters: boolean;
   showSpotterReports: boolean;
@@ -464,6 +466,7 @@ const DEFAULT_PREFS: UserPrefs = {
   showLSR: false,
   showWatches: true,
   showWarnings: true,
+  showCameras: false,
   showMCD: true,
   showSpotters: true,
   showSpotterReports: true,
@@ -522,6 +525,7 @@ function loadUserPrefs(): UserPrefs {
       autoRadar: typeof p.autoRadar === 'boolean' ? p.autoRadar : DEFAULT_PREFS.autoRadar,
       radarLocked: typeof p.radarLocked === 'boolean' ? p.radarLocked : false,
       themeMode: (p.themeMode === 'day' || p.themeMode === 'adaptive' ? p.themeMode : 'night') as UserPrefs['themeMode'],
+      showCameras: typeof p.showCameras === 'boolean' ? p.showCameras : false,
       clutterFloorDbz: typeof p.clutterFloorDbz === 'number' && Number.isFinite(p.clutterFloorDbz)
         ? Math.max(0, Math.min(45, Math.round(p.clutterFloorDbz)))
         : DEFAULT_PREFS.clutterFloorDbz,
@@ -813,6 +817,8 @@ export default function MesoVortexWorkstation() {
   const [showLSR, setShowLSR] = useState(initialPrefs.showLSR);
   const [showWatches, setShowWatches] = useState(initialPrefs.showWatches);
   const [showWarnings, setShowWarnings] = useState(initialPrefs.showWarnings);
+  const [showCameras, setShowCameras] = useState(initialPrefs.showCameras);
+  const [cameraGeoJson, setCameraGeoJson] = useState<any>({ type: 'FeatureCollection', features: [] });
   const [showMCD, setShowMCD] = useState(initialPrefs.showMCD);
   const [showSpotters, setShowSpotters] = useState(initialPrefs.showSpotters);
   const [showHurricanes, setShowHurricanes] = useState(initialPrefs.showHurricanes);
@@ -836,7 +842,7 @@ export default function MesoVortexWorkstation() {
     const prevTab = prevTabForOverlayRef.current;
     if (prevTab === tab) return;
     const snapshot = {
-      showWarnings, showWatches, showMCD, showLightning, showRangeRings, showCounties,
+      showWarnings, showCameras, showWatches, showMCD, showLightning, showRangeRings, showCounties,
       showSpotters, showSpotterReports, showLSR, showMetars, showStormTracks, showHurricanes, showTornadoAnalysis,
     };
     overlayMemoryRef.current![prevTab] = snapshot;
@@ -844,6 +850,7 @@ export default function MesoVortexWorkstation() {
     const saved = overlayMemoryRef.current![tab];
     if (saved) {
       setShowWarnings(!!saved.showWarnings);
+      setShowCameras(!!saved.showCameras);
       setShowWatches(!!saved.showWatches);
       setShowMCD(!!saved.showMCD);
       setShowLightning(!!saved.showLightning);
@@ -865,6 +872,24 @@ export default function MesoVortexWorkstation() {
 
   const [surfaceSource, setSurfaceSource] = useState<SurfaceSource>('metar');
   const [surfaceGeoJson, setSurfaceGeoJson] = useState<any>({ type: 'FeatureCollection', features: [] });
+
+  // Phase 30 DOT camera pilot: fetch UDOT cameras only while the opt-in
+  // overlay is on (non-cluttering by default), refreshed every 5 minutes.
+  useEffect(() => {
+    if (!showCameras) return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch('/api/cameras/midwest', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data?.features)) setCameraGeoJson(data);
+      } catch { /* honest empty layer; panel/API surface the unavailable state */ }
+    };
+    void load();
+    const interval = setInterval(load, 5 * 60_000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [showCameras]);
   const [surfaceStatus, setSurfaceStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [surfaceError, setSurfaceError] = useState<string | null>(null);
   const [surfaceLayerStatus, setSurfaceLayerStatus] = useState<Record<SurfaceLayerId, SurfaceLayerStatus>>({
@@ -1035,6 +1060,7 @@ export default function MesoVortexWorkstation() {
         showLSR,
         showWatches,
         showWarnings,
+        showCameras,
         showMCD,
         showSpotters,
         showSpotterReports,
@@ -1060,7 +1086,7 @@ export default function MesoVortexWorkstation() {
       };
       localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
     } catch {}
-  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, paletteByProduct, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen, tab, openPanel, broadcastMode, presenterMode, observationMode, observationSubMode, modelId, modelRun, modelForecastHour, modelField, autoRadar, radarLocked, themeMode, clutterFloorDbz, radarFade]);
+  }, [projectionMode, mapPitch, showRangeRings, radarOpacity, smoothing, playbackSpeed, playbackDirection, loopPauseMs, favoriteProducts, product, compositeProduct, tilt, radarSite, colorTable, paletteByProduct, showRadarPills, showLightning, showLSR, showWatches, showWarnings, showCameras, showMCD, showSpotters, showSpotterReports, showMetars, surfaceLayers, showStormTracks, showCounties, showTornadoAnalysis, showHurricanes, alertsOpen, tab, openPanel, broadcastMode, presenterMode, observationMode, observationSubMode, modelId, modelRun, modelForecastHour, modelField, autoRadar, radarLocked, themeMode, clutterFloorDbz, radarFade]);
   // Phase 18E: persist the expert pane layout on change.
   useEffect(() => {
     try {
@@ -2042,6 +2068,7 @@ export default function MesoVortexWorkstation() {
     showMetars: mapObservations.metar,
     surfaceLayers: mapObservations,
     surfaceGeoJson,
+    cameraGeoJson: showCameras ? cameraGeoJson : undefined,
     onCameraChange: (next: { lat: number; lon: number; zoom: number }) => setMapCenter((prev) => (
       Math.abs(prev.lat - next.lat) < 1e-6
       && Math.abs(prev.lon - next.lon) < 1e-6
@@ -3010,6 +3037,7 @@ export default function MesoVortexWorkstation() {
               rangeRings: showRangeRings,
               counties: showCounties,
               spotters: showSpotters,
+              cameras: showCameras,
             }}
             onOverlay={(key: RadarOverlayKey, value: boolean) => {
               if (key === 'warnings') setShowWarnings(value);
@@ -3019,6 +3047,7 @@ export default function MesoVortexWorkstation() {
               if (key === 'rangeRings') setShowRangeRings(value);
               if (key === 'counties') setShowCounties(value);
               if (key === 'spotters') setShowSpotters(value);
+              if (key === 'cameras') setShowCameras(value);
             }}
             radarFade={radarFade}
             onRadarFade={(value) => setRadarFade(value)}

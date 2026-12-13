@@ -47,8 +47,8 @@ ok('point sounding pick-point affordance intact', () => {
   assert.match(panel, /Click the map…/);
 });
 
-ok('cameras remain honestly NOT_IMPLEMENTED (roadmap only)', () => {
-  assert.match(dataSources, /id: 'live-cameras',[\s\S]{0,600}status: 'NOT_IMPLEMENTED'/);
+ok('cameras: DOT pilot PARTIAL, broader sources honestly pending', () => {
+  assert.match(dataSources, /id: 'live-cameras',[\s\S]{0,900}status: 'PARTIAL'/, 'Phase 30: DOT pilot wired (Travel Midwest), broader camera sources still pending');
 });
 
 ok('blank-screen hydration gate still present', () => {

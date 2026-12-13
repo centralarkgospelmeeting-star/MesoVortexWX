@@ -130,6 +130,8 @@ export interface RadarMapProps {
   /** Independent workstation surface layers. */
   surfaceLayers?: Partial<Record<SurfaceLayerId, boolean>>;
   surfaceGeoJson?: any;
+  /** Phase 30 DOT camera pilot: UDOT camera GeoJSON (undefined = layer off). */
+  cameraGeoJson?: any;
   /** Fires on camera settle so panels can query stations near the current view. */
   onCameraChange?: (center: { lat: number; lon: number; zoom: number }) => void;
   showWatches?: boolean;
@@ -489,6 +491,7 @@ export function RadarMap({
   showMetars = false,
   surfaceLayers,
   surfaceGeoJson = { type: 'FeatureCollection', features: [] },
+  cameraGeoJson,
   onCameraChange,
   spotterData = [],
   alertFeatures = { type: 'FeatureCollection', features: [] },
@@ -1360,6 +1363,55 @@ export function RadarMap({
     if (!map || !mapReady) return;
     void updateOutlook(map);
   }, [mapReady, updateOutlook]);
+
+  // Phase 30 DOT camera pilot (UDOT): opt-in, zoom-gated (>=5.5) camera layer
+  // with attributed image popups. Layer is removed when the overlay is off.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const SRC = 'mv-cameras-source';
+    const LYR = 'mv-cameras-layer';
+    const features = Array.isArray(cameraGeoJson?.features) ? cameraGeoJson.features : [];
+    if (!cameraGeoJson || !features.length) {
+      if (map.getLayer(LYR)) map.removeLayer(LYR);
+      if (map.getSource(SRC)) map.removeSource(SRC);
+      return;
+    }
+    const existing = map.getSource(SRC) as maplibregl.GeoJSONSource | undefined;
+    if (existing) {
+      existing.setData(cameraGeoJson as any);
+    } else {
+      map.addSource(SRC, { type: 'geojson', data: cameraGeoJson as any });
+      map.addLayer({
+        id: LYR,
+        type: 'circle',
+        minzoom: 5.5,
+        source: SRC,
+        paint: {
+          'circle-radius': 5,
+          'circle-color': '#38bdf8',
+          'circle-opacity': 0.9,
+          'circle-stroke-width': 1.5,
+          'circle-stroke-color': '#ffffff',
+        },
+      });
+    }
+    const onClick = (e: any) => {
+      const f = e?.features?.[0];
+      if (!f) return;
+      const p = f.properties || {};
+      const esc = (s: unknown) => String(s ?? '').replace(/[<>&"]/g, '');
+      const name = esc(p.name || 'Camera');
+      const img = esc(p.imageUrl || '');
+      const attr = esc(p.attribution || 'Utah DOT (UDOT) CommuterLink');
+      new maplibregl.Popup({ offset: 12, maxWidth: '300px' })
+        .setLngLat(e.lngLat)
+        .setHTML(`<div style="color:#e2e8f0;font:12px system-ui"><b>${name}</b>${img ? `<img src="${img}" alt="" style="display:block;width:260px;border-radius:6px;margin-top:6px"/>` : ''}<div style="font-size:10px;opacity:.75;margin-top:4px">${attr}</div></div>`)
+        .addTo(map);
+    };
+    map.on('click', LYR, onClick);
+    return () => { map.off('click', LYR, onClick); };
+  }, [mapReady, cameraGeoJson]);
 
   const updateMCD = useCallback(async (map: MapLibreMap) => {
     try {
