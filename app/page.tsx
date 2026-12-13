@@ -243,6 +243,9 @@ export type ExpertPaneState = {
   /** Phase 21: an Outlooks pane picks its own outlook product and day. */
   outlookProduct?: string;
   spcDay?: string;
+  /** Phase 30B: per-pane meteorological layering (overrides the globals). */
+  satelliteOverlay?: boolean;
+  modelOverlay?: boolean;
 };
 
 function loadExpertPanes(): ExpertPaneState[] {
@@ -880,17 +883,33 @@ export default function MesoVortexWorkstation() {
   const [surfaceSource, setSurfaceSource] = useState<SurfaceSource>('metar');
   const [surfaceGeoJson, setSurfaceGeoJson] = useState<any>({ type: 'FeatureCollection', features: [] });
 
-  // Phase 30 DOT camera pilot: fetch UDOT cameras only while the opt-in
-  // overlay is on (non-cluttering by default), refreshed every 5 minutes.
+  // Phase 30B regional camera expansion: the original Travel Midwest pilot
+  // remains, merged with AR/TX/TN/MO/OK. Fetch only while the opt-in overlay
+  // is on (non-cluttering by default), refreshed every 5 minutes.
   useEffect(() => {
     if (!showCameras) return;
     let cancelled = false;
     const load = async () => {
       try {
-        const res = await fetch('/api/cameras/midwest', { cache: 'no-store' });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!cancelled && Array.isArray(data?.features)) setCameraGeoJson(data);
+        const [midwest, regional] = await Promise.all([
+          fetch('/api/cameras/midwest', { cache: 'no-store' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+          fetch('/api/cameras/regional', { cache: 'no-store' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+        ]);
+        const features = [
+          ...(Array.isArray(midwest?.features) ? midwest.features : []),
+          ...(Array.isArray(regional?.features) ? regional.features : []),
+        ];
+        if (!cancelled) {
+          setCameraGeoJson({
+            type: 'FeatureCollection',
+            features,
+            meta: {
+              midwest: midwest?.meta ?? null,
+              regional: regional?.meta ?? null,
+              fetchedAt: new Date().toISOString(),
+            },
+          });
+        }
       } catch { /* honest empty layer; panel/API surface the unavailable state */ }
     };
     void load();
@@ -2360,6 +2379,11 @@ export default function MesoVortexWorkstation() {
       spcDay?: string;
       onOutlookProduct?: (id: string) => void;
       onSpcDay?: (day: string) => void;
+      /** Phase 30B: per-pane satellite/model layering. */
+      satelliteOverlay?: boolean;
+      modelOverlay?: boolean;
+      onSatelliteOverlay?: (value: boolean) => void;
+      onModelOverlay?: (value: boolean) => void;
       /** A–D pane label shown on the pane badge. */
       label?: string;
       /** True when this pane is the one the control bar is addressing. */
@@ -2378,6 +2402,8 @@ export default function MesoVortexWorkstation() {
     const paneOutlookProduct = paneLayout?.outlookProduct ?? outlookProduct;
     const paneOutlookOpacity = paneLayout?.outlookOpacity ?? outlookOpacity;
     const paneSpcDay = paneLayout?.spcDay ?? spcDay;
+    const paneSatelliteOverlay = paneLayout?.satelliteOverlay ?? showSatelliteOverlay;
+    const paneModelOverlay = paneLayout?.modelOverlay ?? showModelOverlay;
     const paneLabel = paneLayout?.label ?? paneId;
     return (
     <div className="relative h-full w-full min-h-0 min-w-0 overflow-hidden" data-pane-id={paneId} data-pane-mode={paneMode}>
@@ -2437,6 +2463,31 @@ export default function MesoVortexWorkstation() {
               <option value="ref">REF</option><option value="vel">VEL</option><option value="srvel">SRV</option><option value="cc">CC</option><option value="zdr">ZDR</option><option value="kdp">KDP</option>
             </select>
           )}
+          {/* Phase 30B: independent per-pane meteorological layers. */}
+          {paneMode !== 'Satellite' && paneMode !== 'Models' && (
+            <>
+              <button
+                type="button"
+                data-pane-layer="satellite"
+                aria-pressed={paneSatelliteOverlay}
+                onClick={() => paneLayout?.onSatelliteOverlay?.(!paneSatelliteOverlay)}
+                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold transition ${paneSatelliteOverlay ? 'bg-cyan-500/80 text-slate-950' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}
+                title="Satellite imagery layered over this pane's radar"
+              >
+                SAT
+              </button>
+              <button
+                type="button"
+                data-pane-layer="model"
+                aria-pressed={paneModelOverlay}
+                onClick={() => paneLayout?.onModelOverlay?.(!paneModelOverlay)}
+                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold transition ${paneModelOverlay ? 'bg-cyan-500/80 text-slate-950' : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}
+                title="Current model field layered over this pane's radar"
+              >
+                MDL
+              </button>
+            </>
+          )}
           {/* Phase 21: an Outlooks pane carries its own outlook product and day, so
               Day 1 convective and ERO can sit in two panes without either one
               rewriting the other. */}
@@ -2481,8 +2532,10 @@ export default function MesoVortexWorkstation() {
         mode={paneMode}
         product={effectiveProduct}
         satelliteSelection={paneSatelliteSelection}
-        showSatelliteOverlay={showSatelliteOverlay}
+        showSatelliteOverlay={paneSatelliteOverlay}
         satelliteOverlayOpacity={satelliteOverlayOpacity}
+        modelOverlay={paneModelOverlay}
+        modelOverlayOpacity={modelOverlayOpacityPct / 100}
         syncGroup={syncGroup}
         playbackIndex={playbackIndex}
         playbackActive={isPlaying && timelineLoopAvailable}
@@ -2577,34 +2630,38 @@ export default function MesoVortexWorkstation() {
             <button
               type="button"
               onClick={() => handleSelectBasemap('custom-weather')}
-              className={`rounded-full px-3 py-1 text-xs font-bold transition cursor-pointer ${
+              aria-label="Switch to the custom weather basemap"
+              className={`rounded-full px-3 py-1 text-[10px] font-black tracking-wide transition cursor-pointer ${
                 basemap === 'custom-weather'
                   ? 'bg-sky-600 text-white shadow-sm border border-sky-500'
                   : 'text-slate-400 hover:text-white'
               }`}
-              title="Custom weather basemap"
+              title="Basemap: switch to the custom weather basemap"
             >
-              ◐<span className="hidden min-[640px]:inline"> Custom basemap</span>
+              ◐<span className="hidden min-[800px]:inline"> Basemap</span>
             </button>
           </div>
-          <span
+          <button
+            type="button"
             data-auto-radar-mode={autoRadarMode}
+            onClick={() => { setRadarWorkspaceSection('site'); setRadarWorkspaceOpen(true); setMenuOpen(false); }}
+            aria-label={`Radar mode ${autoRadarMode}. Open radar site controls`}
             title={autoRadarMode === 'LOCKED'
-              ? 'Radar locked: the site will not change while you pan. Unlock in Radar controls to resume auto-follow.'
+              ? 'Radar locked: the site will not change while you pan. Click to open Radar site controls.'
               : autoRadarMode === 'AUTO'
-                ? 'Auto radar: the site follows the nearest NEXRAD to the map center (with metro stability + settle). Lock it in Radar controls to hold a site.'
-                : 'Manual radar: auto-follow is off. Change sites in the radar selector; enable Auto in Radar controls to follow the map center.'}
-            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[10px] font-black tracking-wide shadow-lg ${
+                ? 'Auto radar: the site follows the nearest NEXRAD to the map center. Click to open Radar site controls.'
+                : 'Manual radar: auto-follow is off. Click to choose a site or enable Auto in Radar controls.'}
+            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[10px] font-black tracking-wide shadow-lg transition cursor-pointer ${
               autoRadarMode === 'LOCKED'
-                ? 'border-amber-500/60 bg-amber-950/80 text-amber-200'
+                ? 'border-amber-500/60 bg-amber-950/80 text-amber-200 hover:bg-amber-900/80'
                 : autoRadarMode === 'AUTO'
-                  ? 'border-emerald-500/60 bg-emerald-950/80 text-emerald-200'
-                  : 'border-slate-600 bg-[#181c22] text-slate-300'
+                  ? 'border-emerald-500/60 bg-emerald-950/80 text-emerald-200 hover:bg-emerald-900/80'
+                  : 'border-slate-600 bg-[#181c22] text-slate-300 hover:bg-slate-800'
             }`}
           >
             <span className={`h-1.5 w-1.5 rounded-full ${autoRadarMode === 'LOCKED' ? 'bg-amber-400' : autoRadarMode === 'AUTO' ? 'bg-emerald-400' : 'bg-slate-400'}`} />
             <span className="hidden sm:inline">RADAR · </span>{autoRadarMode}
-          </span>
+          </button>
           <button
             type="button"
             data-sounding-quick="true"
@@ -3301,6 +3358,10 @@ export default function MesoVortexWorkstation() {
                       spcDay: paneState.spcDay,
                       onOutlookProduct: (id: string) => updateExpertPane(paneId, { outlookProduct: id }),
                       onSpcDay: (day: string) => updateExpertPane(paneId, { spcDay: day }),
+                      satelliteOverlay: paneState.satelliteOverlay,
+                      modelOverlay: paneState.modelOverlay,
+                      onSatelliteOverlay: (value: boolean) => updateExpertPane(paneId, { satelliteOverlay: value }),
+                      onModelOverlay: (value: boolean) => updateExpertPane(paneId, { modelOverlay: value }),
                       label: EXPERT_PANE_LABELS[paneId],
                       focused: activeExpertPane === paneId,
                       onFocus: () => setActiveExpertPane(paneId),

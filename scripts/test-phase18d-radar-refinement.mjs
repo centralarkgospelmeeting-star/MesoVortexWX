@@ -54,12 +54,10 @@ assert.match(radarMap, /typeof renderConfig\.maxzoom === 'number' \? \{ maxzoom:
 /* -------------------------------------------------------------------------
  * 4. Lightning verification
  * ----------------------------------------------------------------------- */
-assert.match(glm, /process\.env\.GLM_PYTHON/, 'the GLM interpreter must be configurable');
-assert.match(glm, /process\.env\.GLM_PYTHON_BASE/, 'a venv directory must be an accepted configuration');
-assert.match(glm, /resolvePython\(\)/, 'the interpreter must be resolved, not assumed');
-assert.match(glm, /fs\.statSync\(candidate\)\.isFile\(\)/, 'a candidate must be verified to be a file before spawning');
-assert.match(glm, /resolvedPython = resolvePython\(\)/, 'resolution must be cached');
-assert.doesNotMatch(glm, /\/tmp\/opencode\/glm-venv\/bin\/python'\s*;?\s*\n\s*const SCRIPT/, 'the build-machine path must not be the only option');
+assert.match(glm, /spawn\(process\.execPath/, 'the GLM decoder must spawn with the Node binary, not a Python venv');
+assert.match(glm, /scripts', 'glm_fetch\.mjs/, 'the GLM decoder script path must be scripts/glm_fetch.mjs');
+assert.match(glm, /const PARSE_TIMEOUT_MS = 45_000/, 'the GLM decoder spawn must have a bounded timeout');
+assert.doesNotMatch(glm, /GLM_PYTHON|resolvePython/, 'the Python venv lookup must be removed');
 // No fabricated strikes: an unavailable runtime still yields zero features.
 assert.match(glm, /features: \{ type: 'FeatureCollection', features: \[\] \}/, 'an unavailable runtime must return no flashes');
 

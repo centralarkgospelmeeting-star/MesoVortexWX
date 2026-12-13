@@ -115,10 +115,10 @@ assert.match(page, /id: 'right', mode: 'Radar'/, 'pane defaults keep each pane i
  * Part 3 — Lightning verification and honest status
  * ----------------------------------------------------------------------- */
 // The interpreter must be deployment-configurable and never a build machine.
-assert.match(glm, /process\.env\.GLM_PYTHON/, 'the interpreter must be configurable');
-assert.match(glm, /process\.env\.GLM_PYTHON_BASE/, 'a venv directory must be an accepted configuration');
-assert.doesNotMatch(glm, /\/tmp\/opencode\/glm-venv/, 'the build-machine venv path must be gone');
-assert.match(glm, /fs\.statSync\(candidate\)\.isFile\(\)/, 'a candidate interpreter must be verified before use');
+assert.match(glm, /spawn\(process\.execPath/, 'the GLM decoder must spawn with the Node binary, not a Python venv');
+assert.match(glm, /scripts', 'glm_fetch\.mjs/, 'the GLM decoder script path must be scripts/glm_fetch.mjs');
+assert.match(glm, /const PARSE_TIMEOUT_MS = 45_000/, 'the GLM decoder spawn must have a bounded timeout');
+assert.doesNotMatch(glm, /GLM_PYTHON|resolvePython/, 'the Python venv lookup must be removed');
 // Honest status must be visible, not silent.
 assert.match(radarMap, /data-lightning-status=\{glmStatus\.state\}/, 'lightning status must be observable in the DOM');
 assert.match(radarMap, /LIGHTNING DATA UNAVAILABLE/, 'an unavailable layer must say so');

@@ -244,7 +244,7 @@ export function LightningWorkspace({ open, onClose, showLightning, onShowLightni
   return (
     <div
       data-lightning-workspace="true"
-      className={`pointer-events-auto absolute inset-y-0 right-0 ${PANEL_Z.menu} flex w-[min(24rem,calc(100vw-1rem))] flex-col overflow-hidden border-l border-slate-700 bg-[#0b1220] text-slate-100 shadow-2xl sm:w-[min(28rem,calc(60vw-1rem))]`}
+      className={`pointer-events-auto absolute inset-y-0 right-0 ${PANEL_Z.menu} flex max-h-[100dvh] w-[min(24rem,calc(100vw-0.5rem))] flex-col overflow-hidden border-l border-slate-700 bg-[#0b1220] text-slate-100 shadow-2xl sm:w-[min(28rem,calc(56vw-1rem))] lg:w-[min(30rem,calc(48vw-1rem))]`}
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-3 py-2">
         <div className="min-w-0">

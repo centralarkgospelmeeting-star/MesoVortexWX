@@ -20,8 +20,8 @@ ok('overlay memory persists across reloads (localStorage)', () => {
 });
 
 ok('report clusters + spotters zoom-gated (minzoom 5.5)', () => {
-  assert.match(radarMap, /REPORT_CLUSTER_LAYER_ID, type: 'circle', minzoom: 4\.5/);
-  assert.match(radarMap, /SPOTTER_POSITION_LAYER_ID,\s+type: 'circle',\s+minzoom: 4\.5/);
+  assert.match(radarMap, /REPORT_CLUSTER_LAYER_ID, type: 'circle', minzoom: 3\.5/);
+  assert.match(radarMap, /SPOTTER_POSITION_LAYER_ID,\s+type: 'circle',\s+minzoom: 3\.5/);
 });
 
 ok('live operations report exists', () => {

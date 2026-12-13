@@ -39,10 +39,10 @@ ok('station plots zoom-gated below 5.5', () => {
 });
 
 ok('report cluster layers zoom-gated below 5.5', () => {
-  assert.match(radarMap, /REPORT_CLUSTER_LAYER_ID, type: 'circle', minzoom: 4\.5/);
-  assert.match(radarMap, /REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 4\.5/);
-  assert.match(radarMap, /SPOTTER_POSITION_LAYER_ID,\s+type: 'circle',\s+minzoom: 4\.5/);
-  assert.match(radarMap, /SPOTTER_HALO_LAYER_ID,\s+type: 'circle',\s+minzoom: 4\.5/);
+  assert.match(radarMap, /REPORT_CLUSTER_LAYER_ID, type: 'circle', minzoom: 3\.5/);
+  assert.match(radarMap, /REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 3\.5/);
+  assert.match(radarMap, /SPOTTER_POSITION_LAYER_ID,\s+type: 'circle',\s+minzoom: 3\.5/);
+  assert.match(radarMap, /SPOTTER_HALO_LAYER_ID,\s+type: 'circle',\s+minzoom: 3\.5/);
 });
 
 ok('expanded favorites denser (h-9 preview)', () => {

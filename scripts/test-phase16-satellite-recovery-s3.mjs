@@ -32,10 +32,10 @@ assert.equal(satellite.getSatelliteTileMaxzoom('conus', 'ch13'), 8, 'IEM sector 
 const matrix = fs.readFileSync(path.resolve('lib/satellite/capability-matrix.ts'), 'utf8');
 assert.match(matrix, /\{ id: 'true_color'[\s\S]*?availability: 'UNAVAILABLE'/, 'capability matrix marks True Color UNAVAILABLE');
 assert.match(matrix, /\{ id: 'geocolor'[\s\S]*?GoogleMapsCompatible_Level7/, 'GeoColor evidence records GIBS Level 7');
-assert.match(matrix, /\{ id: 'glm_lightning'[\s\S]*?availability: 'UNAVAILABLE'/, 'GLM map product is UNAVAILABLE');
-for (const id of ['glm_flash_points', 'glm_density_descriptor', 'glm_extent_density']) {
-  assert.match(matrix, new RegExp(`\\{ id: '${id}'[\\s\\S]*?availability: 'UNAVAILABLE'`), `${id} is UNAVAILABLE`);
-}
+assert.match(matrix, /\{ id: 'glm_lightning'[\s\S]*?availability: 'WORKING'/, 'GLM map product is WORKING after the h5wasm decoder');
+assert.match(matrix, /\{ id: 'glm_flash_points'[\s\S]*?availability: 'WORKING'/, 'GLM flash points are WORKING after the h5wasm decoder');
+assert.match(matrix, /\{ id: 'glm_density_descriptor'[\s\S]*?availability: 'WORKING'/, 'GLM density descriptor is WORKING after the h5wasm decoder');
+assert.match(matrix, /\{ id: 'glm_extent_density'[\s\S]*?availability: 'UNAVAILABLE'/, 'Official FED remains UNAVAILABLE');
 assert.match(matrix, /\{ id: 'sat_history'[\s\S]*?On-map satellite frame playback remains UNAVAILABLE/, 'history/playback scope is honest');
 
 // Map wiring must pass the product id when choosing maxzoom.

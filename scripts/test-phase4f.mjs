@@ -14,7 +14,7 @@ for (const id of ['goes_east', 'goes_west', 'himawari', 'meteosat', 'geocolor', 
   assert.ok(entry(id), `satellite inventory must include ${id}`);
 }
 assert.match(entry('geocolor'), /PARTIAL/, 'GeoColor is PARTIAL with verified NASA GIBS GOES-East/West XYZ tiles');
-assert.match(entry('glm_lightning'), /UNAVAILABLE/, 'GLM stays UNAVAILABLE without verified runtime');
+assert.match(entry('glm_lightning'), /availability: 'WORKING'/, 'GLM is WORKING after the h5wasm decoder');
 assert.match(entry('infrared'), /PARTIAL/, 'IR is PARTIAL across verified sources');
 assert.match(entry('water_vapor'), /PARTIAL/, 'water vapor is PARTIAL across verified sources');
 assert.match(entry('meteosat'), /TESTED_LIVE/, 'Meteosat must cite live EUMETSAT probes');

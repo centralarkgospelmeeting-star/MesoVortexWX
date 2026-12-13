@@ -35,13 +35,13 @@ ok('M3 cameras: midwest proxy routes host-restricted, layer zoom-gated', () => {
   assert.match(img, /cctv\.travelmidwest\.com/);
   assert.match(img, /camera image host not allowed/);
   assert.match(read('components/RadarMap.tsx'), /mv-cameras-layer/);
-  assert.match(read('components/RadarMap.tsx'), /minzoom: 4\.5/);
-  assert.match(read('lib/data-sources.ts'), /Travel Midwest traffic cameras \(pilot/);
+  assert.match(read('components/RadarMap.tsx'), /minzoom: 3\.5/);
+  assert.match(read('lib/data-sources.ts'), /Travel Midwest traffic cameras \(IDOT\/ISTHA area\) plus AR iDrive Arkansas/);
 });
 
-ok('M4 SW: network-first fetch handler + v3 cache (no stale bundles)', () => {
+ok('M4 SW: network-first fetch handler + v4 cache (no stale bundles)', () => {
   const sw = read('public/service-worker.js');
-  assert.match(sw, /mesovortexwx-shell-v3/);
+  assert.match(sw, /mesovortexwx-shell-v4/);
   assert.match(sw, /Network-first \(like navigations\)/);
 });
 

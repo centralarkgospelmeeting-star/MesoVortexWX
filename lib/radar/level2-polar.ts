@@ -113,6 +113,194 @@ function clearFailure(key: string): void {
   FAILURES.delete(key);
 }
 
+/**
+ * Phase 30B — Level II feed reliability metrics.
+ *
+ * Operators need to know whether a blank radar pane is their network, the
+ * upstream archive, or the decoder. The route already retries once, but that
+ * behavior was invisible. These counters are process-wide (like the caches)
+ * and only count real load attempts; nothing is estimated.
+ */
+type SiteReliability = {
+  attempts: number;
+  successes: number;
+  failures: number;
+  retries: number;
+  timeouts: number;
+  cacheHits: number;
+  negativeCacheHits: number;
+  latencySamples: number;
+  latencyTotalMs: number;
+  lastLatencyMs: number | null;
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  lastError: string | null;
+};
+
+type ReliabilityStore = {
+  startedAt: number;
+  requests: number;
+  attempts: number;
+  successes: number;
+  failures: number;
+  retries: number;
+  timeouts: number;
+  cacheHits: number;
+  negativeCacheHits: number;
+  sites: Map<string, SiteReliability>;
+};
+
+function reliabilityStore(): ReliabilityStore {
+  const global = globalThis as Record<string, unknown>;
+  let store = global.__mesovortex_level2_reliability as ReliabilityStore | undefined;
+  if (!store) {
+    store = {
+      startedAt: Date.now(),
+      requests: 0,
+      attempts: 0,
+      successes: 0,
+      failures: 0,
+      retries: 0,
+      timeouts: 0,
+      cacheHits: 0,
+      negativeCacheHits: 0,
+      sites: new Map(),
+    };
+    global.__mesovortex_level2_reliability = store;
+  }
+  return store;
+}
+
+function siteReliability(id: string): SiteReliability {
+  const store = reliabilityStore();
+  const key = id.toUpperCase();
+  let entry = store.sites.get(key);
+  if (!entry) {
+    entry = {
+      attempts: 0,
+      successes: 0,
+      failures: 0,
+      retries: 0,
+      timeouts: 0,
+      cacheHits: 0,
+      negativeCacheHits: 0,
+      latencySamples: 0,
+      latencyTotalMs: 0,
+      lastLatencyMs: null,
+      lastSuccessAt: null,
+      lastFailureAt: null,
+      lastError: null,
+    };
+    store.sites.set(key, entry);
+    // Keep the per-site table bounded even after a long road trip.
+    while (store.sites.size > 64) {
+      const oldest = store.sites.keys().next().value;
+      if (oldest === undefined || oldest === key) break;
+      store.sites.delete(oldest);
+    }
+  }
+  return entry;
+}
+
+function isTimeoutError(error: unknown): boolean {
+  const name = (error as { name?: string } | null)?.name || '';
+  if (name === 'TimeoutError' || name === 'AbortError') return true;
+  return /timed? ?out|timeout|aborted/i.test(String((error as Error | null)?.message ?? error));
+}
+
+function recordAttempt(site: RadarSite): number {
+  const store = reliabilityStore();
+  store.attempts += 1;
+  siteReliability(site.id).attempts += 1;
+  return Date.now();
+}
+
+function recordSuccess(site: RadarSite, startedAt: number): void {
+  const store = reliabilityStore();
+  const latency = Math.max(0, Date.now() - startedAt);
+  const entry = siteReliability(site.id);
+  store.successes += 1;
+  entry.successes += 1;
+  entry.latencySamples += 1;
+  entry.latencyTotalMs += latency;
+  entry.lastLatencyMs = latency;
+  entry.lastSuccessAt = new Date().toISOString();
+  entry.lastError = null;
+}
+
+function recordFailure(site: RadarSite, error: unknown): void {
+  const store = reliabilityStore();
+  const entry = siteReliability(site.id);
+  store.failures += 1;
+  entry.failures += 1;
+  entry.lastFailureAt = new Date().toISOString();
+  entry.lastError = String((error as Error | null)?.message ?? error).slice(0, 240);
+  if (isTimeoutError(error)) {
+    store.timeouts += 1;
+    entry.timeouts += 1;
+  }
+}
+
+function recordRetry(site: RadarSite): void {
+  const store = reliabilityStore();
+  store.retries += 1;
+  siteReliability(site.id).retries += 1;
+}
+
+function recordCacheHit(site: RadarSite): void {
+  const store = reliabilityStore();
+  store.cacheHits += 1;
+  siteReliability(site.id).cacheHits += 1;
+}
+
+function recordNegativeCacheHit(site: RadarSite): void {
+  const store = reliabilityStore();
+  store.negativeCacheHits += 1;
+  siteReliability(site.id).negativeCacheHits += 1;
+}
+
+/** Snapshot for /api/radar/level2/metrics and the Radar Workspace health line. */
+export function level2ReliabilitySnapshot() {
+  const store = reliabilityStore();
+  const sites = Array.from(store.sites.entries())
+    .map(([id, entry]) => ({
+      id,
+      attempts: entry.attempts,
+      successes: entry.successes,
+      failures: entry.failures,
+      retries: entry.retries,
+      timeouts: entry.timeouts,
+      cacheHits: entry.cacheHits,
+      negativeCacheHits: entry.negativeCacheHits,
+      avgLatencyMs: entry.latencySamples > 0 ? Math.round(entry.latencyTotalMs / entry.latencySamples) : null,
+      lastLatencyMs: entry.lastLatencyMs,
+      lastSuccessAt: entry.lastSuccessAt,
+      lastFailureAt: entry.lastFailureAt,
+      lastError: entry.lastError,
+    }))
+    .sort((a, b) => b.attempts - a.attempts);
+
+  const finalAttempts = store.successes + store.failures;
+  return {
+    source: 'NOAA NEXRAD Level II (unidata-nexrad-level2 S3)',
+    generatedAt: new Date().toISOString(),
+    uptimeSeconds: Math.round((Date.now() - store.startedAt) / 1000),
+    requests: store.requests,
+    attempts: store.attempts,
+    successes: store.successes,
+    failures: store.failures,
+    retries: store.retries,
+    timeouts: store.timeouts,
+    cacheHits: store.cacheHits,
+    negativeCacheHits: store.negativeCacheHits,
+    successRate: finalAttempts > 0 ? Math.round((store.successes / finalAttempts) * 1000) / 10 : null,
+    avgLatencyMs: store.successes > 0
+      ? Math.round(sites.reduce((sum, site) => sum + (site.avgLatencyMs ?? 0) * site.successes, 0) / store.successes)
+      : null,
+    sites,
+  };
+}
+
 function siteFor(id: string): RadarSite | undefined {
   const key = id.toUpperCase();
   return RADAR_SITES.find((site) => site.network === 'NEXRAD' && (site.id === key || site.radarId === key || site.radarId === key.replace(/^K/, '')));
@@ -166,19 +354,25 @@ async function latestObject(site: RadarSite): Promise<{ key: string; time: Date 
 
 async function loadVolume(site: RadarSite): Promise<PolarTileFrame> {
   const failureKey = `volume|${site.id}`;
+  reliabilityStore().requests += 1;
   const failure = cachedFailure(failureKey);
-  if (failure) throw failure;
+  if (failure) {
+    recordNegativeCacheHit(site);
+    throw failure;
+  }
   const cache = volumeCache();
   const cached = cache.get(site.id);
   if (cached && Date.now() - cached.at < VOLUME_TTL_MS) {
     // Touch the entry so the eviction order is "least recently used".
     cache.delete(site.id);
     cache.set(site.id, cached);
+    recordCacheHit(site);
     return cached.promise;
   }
   if (cached) cache.delete(site.id);
 
   const attemptLoad = async (): Promise<PolarTileFrame> => {
+    const attemptStartedAt = recordAttempt(site);
     const indexStartedAt = Date.now();
     const { key, time } = await latestObject(site);
     const indexMs = Date.now() - indexStartedAt;
@@ -204,6 +398,7 @@ async function loadVolume(site: RadarSite): Promise<PolarTileFrame> {
       const packed: PackedVolume = await level2DecodeWorker.decode(arrayBuffer, time.toISOString());
       const volume = volumeFromPacked(packed) as unknown as Level2Volume;
       if (!volume.listElevations().length) throw new Error('Downloaded Level II volume contains no radar elevations');
+      recordSuccess(site, attemptStartedAt);
       return { volume, time: time.toISOString(), site, timings: { indexMs, downloadMs, decodeMs: Date.now() - decodeStartedAt } };
     }
 
@@ -214,11 +409,13 @@ async function loadVolume(site: RadarSite): Promise<PolarTileFrame> {
     };
     const volume = new Level2Radar(buffer, { logger: false });
     if (!volume.listElevations().length) throw new Error('Downloaded Level II volume contains no radar elevations');
+    recordSuccess(site, attemptStartedAt);
     return { volume, time: time.toISOString(), site, timings: { indexMs, downloadMs, decodeMs: Date.now() - decodeStartedAt } };
   };
   // Phase 30A reliability: one retry for transient index/download failures
   // before the negative cache remembers the failure for 8s.
   const promise = attemptLoad().catch(async (firstError) => {
+    recordRetry(site);
     await new Promise((resolve) => setTimeout(resolve, 750));
     try { return await attemptLoad(); } catch { throw firstError; }
   });
@@ -237,6 +434,7 @@ async function loadVolume(site: RadarSite): Promise<PolarTileFrame> {
     return result;
   } catch (error) {
     cache.delete(site.id);
+    recordFailure(site, error);
     rememberFailure(failureKey, error);
     throw error;
   }

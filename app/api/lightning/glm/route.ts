@@ -7,74 +7,73 @@ import { normalizeGlmResponse } from '../../../../lib/lightning/glm-metrics';
 export const dynamic = 'force-dynamic';
 
 /**
- * Phase 18D lightning verification.
+ * Phase 30B lightning.
  *
- * The interpreter used to be a hard-coded absolute path that existed only on
- * the machine that built the venv, so on any other deployment the route failed
- * open with "GLM parser/runtime not available" — and because lightning is one
- * of the default-on layers, operators saw a permanently unavailable layer.
+ * Phase 30A fixed interpreter PATH lookup, but the decoder still needed a
+ * Python interpreter with netCDF4 installed. That is an operator-managed venv,
+ * so every deployment without one reported "GLM parser/runtime not available"
+ * even though the app was otherwise healthy.
  *
- * The interpreter is now resolved from the environment, in order:
- *   1. GLM_PYTHON         - explicit interpreter for this deployment
- *   2. GLM_PYTHON_BASE    - a venv *directory* (its bin/python is used)
- *   3. the historical build-machine path (harmless: still checked, not used)
- * A working interpreter is verified to exist before it is spawned, so a
- * deployment without one still fails fast and honestly.
+ * The decoder is now `scripts/glm_fetch.mjs`, a self-contained Node program
+ * that reads GLM-L2-LCFA HDF5/netCDF4 scans through the app's own `h5wasm`
+ * dependency. It is spawned with the same Node binary that runs this route, so
+ * there is no interpreter search and no Python dependency to provision.
  */
-const GLM_PYTHON_CANDIDATES: string[] = [
-  process.env.GLM_PYTHON || '',
-  process.env.GLM_PYTHON_BASE ? path.join(process.env.GLM_PYTHON_BASE, 'bin', 'python') : '',
-  'python3',
-].filter((value) => value.length > 0);
+const SCRIPT = path.join(process.cwd(), 'scripts', 'glm_fetch.mjs');
+const PARSE_TIMEOUT_MS = 45_000;
+const MAX_STDOUT_BYTES = 8_000_000;
 
-function resolvePython(): string | null {
-  for (const candidate of GLM_PYTHON_CANDIDATES) {
-    try {
-      if (candidate.includes('/')) {
-        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
-      } else {
-        // Phase 30A reliability: bare names ('python3') are never found by a
-        // cwd-relative existsSync — search PATH like a shell would.
-        for (const dir of (process.env.PATH || '').split(path.delimiter)) {
-          const full = path.join(dir, candidate);
-          if (fs.existsSync(full) && fs.statSync(full).isFile()) return full;
-        }
-      }
-    } catch {
-      // A candidate may be unreadable; try the next one.
-    }
-  }
-  return null;
+function unavailable(reason: string) {
+  return {
+    available: false,
+    source: 'NOAA GOES-R GLM',
+    reason: `DATA UNAVAILABLE - ${reason}`,
+    features: { type: 'FeatureCollection', features: [] },
+  };
 }
-
-let resolvedPython: string | null | undefined;
-
-function glmPython(): string | null {
-  if (resolvedPython === undefined) resolvedPython = resolvePython();
-  return resolvedPython;
-}
-
-const SCRIPT = path.join(process.cwd(), 'scripts', 'glm_fetch.py');
 
 function run(minutes: number): Promise<any> {
   return new Promise((resolve) => {
-    const py = glmPython();
-    if (!py || !fs.existsSync(SCRIPT)) {
-      resolve({ available: false, source: 'NOAA GOES-R GLM', reason: 'DATA UNAVAILABLE - GLM parser/runtime not available', features: { type: 'FeatureCollection', features: [] } });
+    if (!fs.existsSync(SCRIPT)) {
+      resolve(unavailable('GLM decoder script missing'));
       return;
     }
-    const child = spawn(py, [SCRIPT, String(minutes)], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = ''; let err = '';
-    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} }, 45000);
-    child.stdout.on('data', (d) => { out += d.toString(); if (out.length > 5_000_000) { try { child.kill('SIGKILL'); } catch {} } });
-    child.stderr.on('data', (d) => { err += d.toString(); });
-    child.on('close', () => {
+    const child = spawn(process.execPath, [SCRIPT, String(minutes)], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: process.env,
+    });
+    let out = '';
+    let err = '';
+    let settled = false;
+    const finish = (payload: any) => {
+      if (settled) return;
+      settled = true;
+      resolve(payload);
+    };
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch { /* already exited */ }
+      finish(unavailable('GLM decoder timed out after 45s'));
+    }, PARSE_TIMEOUT_MS);
+
+    child.stdout.on('data', (chunk) => {
+      out += chunk.toString();
+      if (out.length > MAX_STDOUT_BYTES) {
+        try { child.kill('SIGKILL'); } catch { /* already exited */ }
+        finish(unavailable('GLM decoder produced an oversized response'));
+      }
+    });
+    child.stderr.on('data', (chunk) => { err += chunk.toString(); });
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      finish(unavailable(`GLM decoder could not start: ${error.message}`));
+    });
+    child.on('close', (code) => {
       clearTimeout(timer);
       try {
-        const parsed = JSON.parse(out);
-        resolve(parsed);
+        finish(JSON.parse(out));
       } catch {
-        resolve({ available: false, source: 'NOAA GOES-R GLM', reason: `DATA UNAVAILABLE - GLM parse failed${err ? ': ' + err.slice(0,200) : ''}`, features: { type: 'FeatureCollection', features: [] } });
+        const detail = err.trim().split('\n').slice(-1)[0] || `exit code ${code}`;
+        finish(unavailable(`GLM parse failed: ${detail.slice(0, 240)}`));
       }
     });
   });

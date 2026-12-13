@@ -17,9 +17,10 @@ ok('Level II load retries once before negative-caching failure', () => {
   assert.match(polar, /attemptLoad\(\)\.catch\(async \(firstError\)/);
 });
 
-ok('GLM python resolves bare names via PATH', () => {
-  assert.match(glm, /search PATH like a shell would/);
-  assert.match(glm, /process\.env\.PATH/);
+ok('GLM decoder is self-contained Node + h5wasm (no Python venv)', () => {
+  assert.match(glm, /spawn\(process\.execPath/);
+  assert.match(glm, /scripts', 'glm_fetch\.mjs/);
+  assert.ok(!/GLM_PYTHON|python3/.test(glm));
 });
 
 ok('Skew-T shades positive-buoyancy (CAPE) area', () => {

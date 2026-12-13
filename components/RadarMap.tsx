@@ -1037,13 +1037,14 @@ export function RadarMap({
       onCameraChangeRef.current?.({ lat: center.lat, lon: center.lng, zoom: map.getZoom() });
       // Phase 18A: optional auto radar selection follows the viewport center.
       onAutoRadarSelectionRef.current?.(center.lat, center.lng);
-      // Phase 26B: toggle tower pills only when crossing the zoom>=6
-      // threshold (see renderTowerPills) — never rebuild 203 markers per pan.
-      const pillsVisible = towerPillMarkersRef.current.length > 0;
-      if (map.getZoom() >= 5 && !pillsVisible && showRadarPillsRef.current) renderTowerPills(map);
-      else if (map.getZoom() < 5 && pillsVisible) clearTowerPills();
-      else if (pillsVisible) {
-        const op = String(Math.min(1, Math.max(0, map.getZoom() - 5)));
+      // Phase 30B: crossing zoom 5 swaps between the national active-site pill
+      // and the full site picker; never rebuild 203 markers per pan.
+      const z = map.getZoom();
+      const pillCount = towerPillMarkersRef.current.length;
+      if (showRadarPillsRef.current && z >= 5 && pillCount <= 1) renderTowerPills(map);
+      else if (showRadarPillsRef.current && z < 5 && pillCount !== 1) renderTowerPills(map);
+      else if (pillCount && z >= 5) {
+        const op = String(Math.min(1, Math.max(0, z - 5)));
         document.querySelectorAll('.ww-radar-pill').forEach((el) => { (el as HTMLElement).style.opacity = op; });
       }
     });
@@ -1391,8 +1392,9 @@ export function RadarMap({
     return () => { map.off('contextmenu', handler); };
   }, [mapReady]);
 
-  // Phase 30 DOT camera pilot (UDOT): opt-in, zoom-gated (>=5.5) camera layer
-  // with attributed image popups. Layer is removed when the overlay is off.
+  // Phase 30B regional camera expansion: opt-in, zoom-faded (visible but
+  // simplified at national zoom), with attributed image popups. AR/TX/TN have
+  // stills; MO/OK publish locations only and link to the official viewer.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -1412,13 +1414,14 @@ export function RadarMap({
       map.addLayer({
         id: LYR,
         type: 'circle',
-        minzoom: 4.5,
+        minzoom: 3.5,
         source: SRC,
         paint: {
-          'circle-radius': 5,
-          'circle-color': '#38bdf8',
-          'circle-opacity': 0.9,
-          'circle-stroke-width': 1.5,
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 2, 7, 5.5],
+          'circle-color': ['case', ['==', ['get', 'stillAvailable'], true], '#38bdf8', '#f59e0b'],
+          'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.1, 5.5, 0.9],
+          'circle-stroke-width': 1,
+          'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.05, 5.5, 0.9],
           'circle-stroke-color': '#ffffff',
         },
       });
@@ -1430,10 +1433,20 @@ export function RadarMap({
       const esc = (s: unknown) => String(s ?? '').replace(/[<>&"]/g, '');
       const name = esc(p.name || 'Camera');
       const img = esc(p.imageUrl || '');
-      const attr = esc(p.attribution || 'Utah DOT (UDOT) CommuterLink');
+      const link = esc(p.externalUrl || '');
+      const attr = esc(p.attribution || 'State DOT camera');
+      const state = esc(p.state || '');
+      const kind = esc(p.status || '');
+      const detail = [state, kind].filter(Boolean).join(' · ');
+      const still = p.stillAvailable === true && img
+        ? `<img src="${img}" alt="" style="display:block;width:260px;border-radius:6px;margin-top:6px"/>`
+        : `<div style="font-size:10px;color:#fbbf24;margin-top:6px">No still image published${link ? ' — open the official viewer for live video.' : '.'}</div>`;
+      const action = link
+        ? `<div style="margin-top:6px"><a href="${link}" target="_blank" rel="noreferrer" style="color:#7dd3fc;font-size:11px">Open official camera viewer</a></div>`
+        : '';
       new maplibregl.Popup({ offset: 12, maxWidth: '300px' })
         .setLngLat(e.lngLat)
-        .setHTML(`<div style="color:#e2e8f0;font:12px system-ui"><b>${name}</b>${img ? `<img src="${img}" alt="" style="display:block;width:260px;border-radius:6px;margin-top:6px"/>` : ''}<div style="font-size:10px;opacity:.75;margin-top:4px">${attr}</div></div>`)
+        .setHTML(`<div style="color:#e2e8f0;font:12px system-ui"><b>${name}</b>${detail ? `<div style="font-size:10px;opacity:.7;margin-top:2px">${detail}</div>` : ''}${still}${action}<div style="font-size:10px;opacity:.75;margin-top:4px">${attr}</div></div>`)
         .addTo(map);
     };
     map.on('click', LYR, onClick);
@@ -2873,18 +2886,17 @@ export function RadarMap({
   const renderTowerPills = useCallback(
     (map: MapLibreMap) => {
       clearTowerPills();
-      // Phase 26B: pills are a weather-zoom site picker. At national zoom
-      // all ~203 DOM markers bury roads/city labels (measured live), so
-      // they only render at zoom >= 5; the moveend handler toggles them
-      // when crossing the threshold.
-      // Phase 29E: fade in over zoom 5-6 instead of vanishing abruptly.
+      // Phase 30B national presentation: never hide the only orientation cue.
+      // Below zoom 5 render just the addressed site; from 5 render the full
+      // site picker, fading in over 5-6 instead of appearing abruptly.
       const pillZoom = map.getZoom();
-      if (pillZoom < 5) return;
-      const pillOpacity = String(Math.min(1, Math.max(0, pillZoom - 5)));
+      const nationalOnly = pillZoom < 5;
+      const pillOpacity = String(nationalOnly ? 0.9 : Math.min(1, Math.max(0, pillZoom - 5)));
       const activeSite = selectedRadarSiteRef.current;
 
       RADAR_SITES.forEach((s) => {
         const isActive = s.id === activeSite || s.radarId === activeSite;
+        if (nationalOnly && !isActive) return;
         const pill = document.createElement('div');
         pill.className = 'ww-radar-pill' + (isActive ? ' active' : '');
         pill.style.opacity = pillOpacity;
@@ -3039,15 +3051,15 @@ export function RadarMap({
         if (repSrc) {
           repSrc.setData(repGeo as any);
           if (!map.getLayer(REPORT_ICON_LAYER_ID) && map.getLayer(REPORT_POINT_LAYER_ID)) {
-            map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 4.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 1], 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
+            map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 5.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 5.5, 0, 6.5, 1], 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
           }
         } else {
           map.addSource(REPORT_SOURCE_ID, { type: 'geojson', data: repGeo as any, cluster: true, clusterMaxZoom: 11, clusterRadius: 48 });
-          map.addLayer({ id: REPORT_CLUSTER_LAYER_ID, type: 'circle', minzoom: 4.5, source: REPORT_SOURCE_ID, filter: ['has', 'point_count'], paint: { 'circle-color': ['step', ['get', 'point_count'], '#7f1d1d', 10, '#991b1b', 25, '#dc2626'], 'circle-radius': ['step', ['get', 'point_count'], 14, 10, 18, 25, 24], 'circle-stroke-width': 2, 'circle-stroke-color': '#fecaca', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 0.92] } }, warningsBefore);
-          map.addLayer({ id: REPORT_CLUSTER_COUNT_ID, type: 'symbol', minzoom: 4.5, source: REPORT_SOURCE_ID, filter: ['has', 'point_count'], layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 11, 'text-font': ['Noto Sans Bold'] }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 1] } }, warningsBefore);
-          map.addLayer({ id: REPORT_HALO_LAYER_ID, type: 'circle', minzoom: 4.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': 12, 'circle-color': '#ef4444', 'circle-opacity': 0.14, 'circle-blur': 0.5 } }, warningsBefore);
-          map.addLayer({ id: REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 4.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': 8, 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 1], 'circle-color': ['match', ['get', 'hazard'], 'Tornado', '#dc2626', 'Funnel Cloud', '#f97316', 'Wall Cloud', '#f59e0b', 'Hail', '#22c55e', 'Wind', '#eab308', 'Flooding', '#3b82f6', '#a855f7'], 'circle-stroke-width': 2, 'circle-stroke-color': '#ffffff' } }, warningsBefore);
-          map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 4.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 1], 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
+          map.addLayer({ id: REPORT_CLUSTER_LAYER_ID, type: 'circle', minzoom: 3.5, source: REPORT_SOURCE_ID, filter: ['has', 'point_count'], paint: { 'circle-color': ['step', ['get', 'point_count'], '#7f1d1d', 10, '#991b1b', 25, '#dc2626'], 'circle-radius': ['step', ['get', 'point_count'], 14, 10, 18, 25, 24], 'circle-stroke-width': 2, 'circle-stroke-color': '#fecaca', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.15, 5.5, 0.92] } }, warningsBefore);
+          map.addLayer({ id: REPORT_CLUSTER_COUNT_ID, type: 'symbol', minzoom: 3.5, source: REPORT_SOURCE_ID, filter: ['has', 'point_count'], layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 11, 'text-font': ['Noto Sans Bold'] }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0, 5.5, 1] } }, warningsBefore);
+          map.addLayer({ id: REPORT_HALO_LAYER_ID, type: 'circle', minzoom: 3.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': 12, 'circle-color': '#ef4444', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0, 5.5, 0.14], 'circle-blur': 0.5 } }, warningsBefore);
+          map.addLayer({ id: REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 3.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 3.5, 7, 8], 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.12, 5.5, 1], 'circle-color': ['match', ['get', 'hazard'], 'Tornado', '#dc2626', 'Funnel Cloud', '#f97316', 'Wall Cloud', '#f59e0b', 'Hail', '#22c55e', 'Wind', '#eab308', 'Flooding', '#3b82f6', '#a855f7'], 'circle-stroke-width': 2, 'circle-stroke-color': '#ffffff' } }, warningsBefore);
+          map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 5.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 5.5, 0, 6.5, 1], 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
         }
       } else {
         removeReportLayers(map);
@@ -3071,7 +3083,7 @@ export function RadarMap({
             {
               id: SPOTTER_TRAIL_LAYER_ID,
               type: 'line',
-              minzoom: 4.5,
+              minzoom: 3.5,
               source: SPOTTER_TRAIL_SOURCE_ID,
               layout: { 'line-cap': 'round', 'line-join': 'round' },
               paint: {
@@ -3089,12 +3101,12 @@ export function RadarMap({
             {
               id: SPOTTER_HALO_LAYER_ID,
               type: 'circle',
-              minzoom: 4.5,
+              minzoom: 3.5,
               source: SPOTTER_SOURCE_ID,
               paint: {
                 'circle-radius': ['case', ['==', ['get', 'mobile'], true], 11, 7],
                 'circle-color': '#ef4444',
-                'circle-opacity': ['*', ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 1], ['case', ['==', ['get', 'mobile'], true], 0.3, 0.16]],
+                'circle-opacity': ['*', ['interpolate', ['linear'], ['zoom'], 3.5, 0.05, 5.5, 1], ['case', ['==', ['get', 'mobile'], true], 0.3, 0.16]],
                 'circle-blur': 0.8,
               },
             },
@@ -3104,7 +3116,7 @@ export function RadarMap({
             {
               id: SPOTTER_PULSE_LAYER_ID,
               type: 'circle',
-              minzoom: 4.5,
+              minzoom: 3.5,
               source: SPOTTER_SOURCE_ID,
               filter: ['==', ['get', 'mobile'], true],
               paint: {
@@ -3112,7 +3124,7 @@ export function RadarMap({
                 'circle-color': 'rgba(255, 45, 45, 0)',
                 'circle-stroke-width': 2,
                 'circle-stroke-color': '#ff3b3b',
-                'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 0.5],
+                'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0, 5.5, 0.5],
               },
             },
             reportLayerBefore
@@ -3121,12 +3133,12 @@ export function RadarMap({
             {
               id: SPOTTER_POSITION_LAYER_ID,
               type: 'circle',
-              minzoom: 4.5,
+              minzoom: 3.5,
               source: SPOTTER_SOURCE_ID,
               paint: {
                 'circle-radius': ['case', ['==', ['get', 'mobile'], true], 5, 3.5],
                 'circle-color': ['case', ['==', ['get', 'mobile'], true], '#ff1f1f', '#dc2626'],
-                'circle-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 0.96],
+                'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.12, 5.5, 0.96],
                 'circle-stroke-width': 1.25,
                 'circle-stroke-color': '#ffffff',
               },

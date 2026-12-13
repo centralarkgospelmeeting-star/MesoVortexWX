@@ -39,8 +39,9 @@ assert.match(entry('meteosat'), /availability: 'PARTIAL'/, 'Meteosat must be PAR
 assert.match(entry('meteosat'), /TESTED_LIVE/, 'Meteosat must cite live WMS probes');
 assert.doesNotMatch(entry('meteosat'), /unavailableReason:/, 'verified Meteosat entry must not claim DATA UNAVAILABLE');
 assert.match(entry('sector_meteosat_fes'), /TESTED_LIVE/, 'Meteosat sector must cite live GetMap evidence');
-assert.match(entry('glm_lightning'), /UNAVAILABLE/, 'GLM must stay UNAVAILABLE without the verified runtime');
-assert.match(entry('glm_lightning'), /glm-venv/, 'GLM reason must name the missing runtime');
+assert.match(entry('glm_lightning'), /availability: 'WORKING'/, 'GLM must be WORKING after the h5wasm decoder');
+assert.match(entry('glm_lightning'), /TESTED_LIVE/, 'GLM must cite live decoder evidence');
+assert.doesNotMatch(entry('glm_lightning'), /unavailableReason:/, 'verified GLM entry must not claim DATA UNAVAILABLE');
 assert.match(entry('geocolor'), /PARTIAL/, 'GeoColor is PARTIAL with verified NASA GIBS GOES-East/West XYZ tiles');
 
 // Real runtime URL mapping for Meteosat products.

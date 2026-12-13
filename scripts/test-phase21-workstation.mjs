@@ -209,8 +209,8 @@ check('Workspace chrome is consistent (one border/width/header recipe)', () => {
   const border = /border-l border-slate-700 bg-\[#0b1220\]/g;
   assert.equal((workspace.match(border) || []).length, 1, 'Radar Workspace chrome must be declared once');
   assert.equal((lightning.match(border) || []).length, 1, 'Lightning Workspace must reuse the same chrome recipe');
-  assert.match(workspace, /sm:w-\[min\(28rem,calc\(60vw-1rem\)\)\]/, 'Radar Workspace width must be viewport-clamped (Phase 29A panel trim)');
-  assert.match(lightning, /sm:w-\[min\(28rem,calc\(60vw-1rem\)\)\]/, 'Lightning Workspace width must match');
+  assert.match(workspace, /sm:w-\[min\(28rem,calc\(56vw-1rem\)\)\]/, 'Radar Workspace width must be viewport-clamped (Phase 29A panel trim)');
+  assert.match(lightning, /sm:w-\[min\(28rem,calc\(56vw-1rem\)\)\]/, 'Lightning Workspace width must match');
 });
 
 check('The embedded control card flows in-panel instead of overlapping it', () => {

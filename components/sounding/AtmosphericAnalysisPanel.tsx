@@ -92,6 +92,52 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
   const skewRef = useRef<HTMLCanvasElement | null>(null);
   const hodoRef = useRef<HTMLCanvasElement | null>(null);
   const resizeRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+  // Phase 30B: side-by-side SPC verification for observed profiles.
+  const [spc, setSpc] = useState<{
+    status: 'idle' | 'loading' | 'ready' | 'unavailable';
+    image: string | null;
+    cycleTime: string | null;
+    sameCycle: boolean;
+    reason: string | null;
+  }>({ status: 'idle', image: null, cycleTime: null, sameCycle: false, reason: null });
+
+  useEffect(() => {
+    if (!open || !loaded || loaded.kind !== 'observed') {
+      setSpc({ status: 'idle', image: null, cycleTime: null, sameCycle: false, reason: null });
+      return;
+    }
+    const station = (loaded.station || '').trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9]{2,3}$/.test(station)) {
+      setSpc({ status: 'unavailable', image: null, cycleTime: null, sameCycle: false, reason: 'No 3-letter RAOB station ID to look up in the SPC archive.' });
+      return;
+    }
+    let cancelled = false;
+    setSpc({ status: 'loading', image: null, cycleTime: null, sameCycle: false, reason: null });
+    const valid = loaded.validAt || loaded.observedAt || '';
+    (async () => {
+      try {
+        const res = await fetch(`/api/sounding/spc?meta=1&station=${encodeURIComponent(station)}&valid=${encodeURIComponent(valid)}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (cancelled) return;
+        if (data?.available && data?.image) {
+          setSpc({
+            status: 'ready',
+            image: data.image,
+            cycleTime: data.cycleTime || null,
+            sameCycle: Boolean(data.sameCycle),
+            reason: null,
+          });
+        } else {
+          setSpc({ status: 'unavailable', image: null, cycleTime: null, sameCycle: false, reason: data?.reason || 'SPC archive image unavailable for this station/cycle.' });
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setSpc({ status: 'unavailable', image: null, cycleTime: null, sameCycle: false, reason: `SPC lookup failed: ${(error as Error)?.message || error}` });
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [open, loaded]);
 
   useEffect(() => { setKind(soundingType); }, [soundingType]);
 
@@ -478,7 +524,47 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
                 <canvas ref={skewRef} width={560} height={560} className="h-auto w-full rounded border border-slate-800" data-skewt-canvas="true" />
               </div>
               <div>
-                <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">Hodograph · 0–1 / 0–3 / 0–6 km</div>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">SPC Skew-T · comparison</div>
+                  {spc.status === 'ready' && !spc.sameCycle && (
+                    <span className="rounded border border-amber-700/70 bg-amber-950/30 px-1 text-[9px] font-bold uppercase tracking-wide text-amber-300">nearest cycle</span>
+                  )}
+                </div>
+                <div data-spc-skewt="true" data-spc-status={spc.status}>
+                  {spc.status === 'loading' && (
+                    <div className="flex h-[220px] items-center justify-center rounded border border-slate-800 bg-[#0f172a] text-[10px] text-slate-500">
+                      Resolving the same SPC archive cycle…
+                    </div>
+                  )}
+                  {spc.status === 'ready' && spc.image && (
+                    <>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={spc.image}
+                        alt="SPC NSHARP skew-T for the nearest observed radiosonde station"
+                        className="h-auto w-full rounded border border-slate-800 bg-white"
+                        onError={() => setSpc((prev) => ({ ...prev, status: 'unavailable', image: null, reason: 'SPC archive image could not be loaded (proxy or upstream error).' }))}
+                      />
+                      <div className="mt-1 text-[10px] leading-snug text-slate-500">
+                        SPC / NWS archive{spc.cycleTime ? ` · ${spc.cycleTime}` : ''}
+                        {spc.sameCycle ? ' · same 00/12Z cycle as the local profile' : ' · closest published cycle; timing may differ from the local profile'}
+                      </div>
+                    </>
+                  )}
+                  {spc.status === 'unavailable' && (
+                    <div className="rounded border border-amber-700/60 bg-amber-950/25 px-2 py-2 text-[10px] leading-snug text-amber-200">
+                      <div className="font-bold">SPC comparison unavailable</div>
+                      <div className="mt-0.5">{spc.reason || 'No archived image for this station/cycle.'}</div>
+                      <a href="https://www.spc.noaa.gov/exper/soundings/" target="_blank" rel="noreferrer" className="mt-1 inline-block underline decoration-dotted">Open the SPC archive</a>
+                    </div>
+                  )}
+                  {spc.status === 'idle' && (
+                    <div className="flex h-[220px] items-center justify-center rounded border border-slate-800 bg-[#0f172a] px-2 text-center text-[10px] text-slate-500">
+                      SPC comparison is shown for observed RAOB profiles.
+                    </div>
+                  )}
+                </div>
+                <div className="mb-1 mt-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">Hodograph · 0–1 / 0–3 / 0–6 km</div>
                 <canvas ref={hodoRef} width={560} height={560} className="h-auto w-full rounded border border-slate-800" data-hodograph-canvas="true" data-hodograph-km="0-1,0-3,0-6" />
                 <div className="mt-1 text-[10px] text-slate-500">
                   {indices.stormMotion ? `Storm motion ${indices.stormMotion.dirDeg}° / ${indices.stormMotion.speedKt} kt (real winds)` : DATA_UNAVAILABLE}

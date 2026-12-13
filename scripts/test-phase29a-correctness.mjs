@@ -47,8 +47,8 @@ ok('per-workspace overlay memory snapshot/restore', () => {
 });
 
 ok('workspace panel width capped (not full-screen at small widths)', () => {
-  assert.match(workspace, /w-\[min\(24rem,calc\(100vw-1rem\)\)\]/);
-  assert.match(workspace, /sm:w-\[min\(28rem,calc\(60vw-1rem\)\)\]/);
+  assert.match(workspace, /w-\[min\(24rem,calc\(100vw-0\.5rem\)\)\]/);
+  assert.match(workspace, /sm:w-\[min\(28rem,calc\(56vw-1rem\)\)\]/);
 });
 
 ok('phase 29a deliverables exist', () => {

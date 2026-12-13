@@ -27,8 +27,19 @@ import type { PaneMode } from '../lib/ui/pane-modes';
 export type { PaneMode } from '../lib/ui/pane-modes';
 export { PANE_MODES, PANE_MODE_LABELS } from '../lib/ui/pane-modes';
 
-export type RadarWorkspaceProps = {
-  open: boolean;
+type Level2FeedHealth = {
+  successRate: number | null;
+  successes: number;
+  failures: number;
+  retries: number;
+  timeouts: number;
+  avgLatencyMs: number | null;
+  negativeCacheHits: number;
+  generatedAt: string;
+  sites: Array<{ id: string; lastError: string | null; lastFailureAt: string | null; avgLatencyMs: number | null }>;
+};
+
+export type RadarWorkspaceProps = {  open: boolean;
   onClose: () => void;
   /** Section to reveal when the workspace opens (Settings deep-links). */
   section?: string | null;
@@ -158,7 +169,34 @@ export function RadarWorkspace({
   children,
 }: RadarWorkspaceProps) {
   const [openSection, setOpenSection] = useState<string | null>(null);
+  const [feedHealth, setFeedHealth] = useState<Level2FeedHealth | null>(null);
+  const [feedHealthError, setFeedHealthError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  // Phase 30B: show whether a blank pane is the upstream feed or this client.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch('/api/radar/level2/metrics', { cache: 'no-store' });
+        if (!res.ok) throw new Error(`metrics route ${res.status}`);
+        const data = (await res.json()) as Level2FeedHealth;
+        if (!cancelled) {
+          setFeedHealth(data);
+          setFeedHealthError(null);
+        }
+      } catch (error) {
+        if (!cancelled) setFeedHealthError(String((error as Error)?.message ?? error).slice(0, 160));
+      }
+    };
+    void load();
+    const timer = setInterval(load, 20_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [open]);
 
   // Settings deep-links ("QPE products" jumps to Color Tables) reveal one
   // section instead of leaving the operator to hunt for it.
@@ -189,10 +227,20 @@ export function RadarWorkspace({
   const sectionStyle = (id: string) =>
     `rounded-lg border p-2.5 ${openSection === id ? 'border-sky-500 bg-sky-950/40' : 'border-slate-700 bg-slate-900/60'}`;
 
+  const feedAttempts = feedHealth ? feedHealth.successes + feedHealth.failures : 0;
+  const feedTone = !feedHealth || feedAttempts === 0
+    ? 'text-slate-400'
+    : (feedHealth.successRate ?? 0) >= 95
+      ? 'text-emerald-300'
+      : (feedHealth.successRate ?? 0) >= 80
+        ? 'text-amber-300'
+        : 'text-rose-300';
+  const failedSite = feedHealth?.sites.find((site) => site.lastFailureAt && site.lastError) ?? null;
+
   return (
     <div
       data-radar-workspace="true"
-      className={`pointer-events-auto absolute inset-y-0 right-0 ${PANEL_Z.menu} flex w-[min(24rem,calc(100vw-1rem))] flex-col overflow-hidden border-l border-slate-700 bg-[#0b1220] text-slate-100 shadow-2xl sm:w-[min(28rem,calc(60vw-1rem))]`}
+      className={`pointer-events-auto absolute inset-y-0 right-0 ${PANEL_Z.menu} flex max-h-[100dvh] w-[min(24rem,calc(100vw-0.5rem))] flex-col overflow-hidden border-l border-slate-700 bg-[#0b1220] text-slate-100 shadow-2xl sm:w-[min(28rem,calc(56vw-1rem))] lg:w-[min(30rem,calc(48vw-1rem))]`}
     >
       {/* Header */}
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-3 py-2">
@@ -248,6 +296,38 @@ export function RadarWorkspace({
             {radarLocked && (
               <div className="rounded border border-amber-600/50 bg-amber-950/30 px-2 py-1 text-[10px] leading-snug text-amber-200" data-radar-lock-note="true">
                 Radar locked on {site.radarId}. The map will keep this radar while you pan; a warning or search still jumps to the radar nearest that event.
+              </div>
+            )}
+          </div>
+          {/* Phase 30B: feed health, so "no radar" is diagnosable. */}
+          <div className="mt-2 rounded border border-slate-700 bg-slate-950/60 px-2 py-1.5" data-level2-feed-health="true">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">Level II feed</span>
+              <span className={`font-mono text-[10px] font-bold ${feedTone}`}>
+                {!feedHealth
+                  ? (feedHealthError ? 'health unavailable' : 'checking…')
+                  : feedAttempts === 0
+                    ? 'no loads yet'
+                    : `${feedHealth.successRate ?? 0}% success`}
+              </span>
+            </div>
+            {feedHealth && feedAttempts > 0 && (
+              <div className="mt-0.5 text-[10px] leading-snug text-slate-400">
+                {feedHealth.successes}/{feedAttempts} loads · avg {feedHealth.avgLatencyMs === null ? '—' : `${(feedHealth.avgLatencyMs / 1000).toFixed(1)}s`}
+                {feedHealth.retries > 0 ? ` · ${feedHealth.retries} retr${feedHealth.retries === 1 ? 'y' : 'ies'}` : ''}
+                {feedHealth.timeouts > 0 ? ` · ${feedHealth.timeouts} timeout${feedHealth.timeouts === 1 ? '' : 's'}` : ''}
+                {feedHealth.negativeCacheHits > 0 ? ` · ${feedHealth.negativeCacheHits} cached fail` : ''}
+              </div>
+            )}
+            {failedSite && (
+              <div className="mt-0.5 truncate text-[10px] text-amber-300" title={failedSite.lastError ?? undefined}>
+                Last error {failedSite.id}: {failedSite.lastError}
+              </div>
+            )}
+            {feedHealthError && <div className="mt-0.5 text-[10px] text-rose-300">{feedHealthError}</div>}
+            {!feedHealthError && (
+              <div className="mt-0.5 text-[10px] leading-snug text-slate-600">
+                Counts reset when the server restarts. Source: NOAA Level II S3.
               </div>
             )}
           </div>

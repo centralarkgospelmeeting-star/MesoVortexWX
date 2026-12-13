@@ -1,0 +1,285 @@
+import { NextResponse } from 'next/server';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * Phase 30B — regional DOT camera expansion (AR / OK / TX / MO / TN).
+ *
+ * Each state publishes a different shape:
+ *   AR  — public GeoJSON, stills at layers.idrivearkansas.com/cameras/<id>.jpg
+ *   TX  — TxDOT ArcGIS service, stills already hosted by Windy
+ *   TN  — TDOT ArcGIS service, thumbnailUrl on tnsnapshots.com
+ *   MO  — MoDOT ArcGIS service: HLS streams only, no still image
+ *   OK  — oktraffic.org MapCameras: pole coordinates, no still image
+ *
+ * The route never invents an image. States with no still publish their camera
+ * locations plus an official viewer link; the map popup says so. Images are
+ * proxied through ./image with a host allowlist, not linked as an open proxy.
+ */
+type CameraFeature = {
+  type: 'Feature';
+  geometry: { type: 'Point'; coordinates: [number, number] };
+  properties: {
+    name: string;
+    state: string;
+    route?: string | null;
+    direction?: string | null;
+    status?: string | null;
+    imageUrl?: string | null;
+    externalUrl?: string | null;
+    attribution: string;
+    stillAvailable: boolean;
+  };
+};
+
+type SourceStatus = { state: string; available: boolean; count: number; reason?: string; source: string };
+type SourceResult = { status: SourceStatus; features: CameraFeature[] };
+
+const UA = 'MesoVortexWX/1.0 (+https://mesovortexwx.app)';
+
+function point(lon: unknown, lat: unknown): [number, number] | null {
+  const x = Number(lon);
+  const y = Number(lat);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  if (x < -180 || x > 180 || y < -90 || y > 90) return null;
+  return [x, y];
+}
+
+function text(value: unknown): string | null {
+  const s = String(value ?? '').trim();
+  return !s || s === '<Null>' || s.toLowerCase() === 'null' ? null : s;
+}
+
+async function fetchJson(url: string): Promise<any> {
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json', 'User-Agent': UA },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(25_000),
+  });
+  if (!res.ok) throw new Error(`upstream ${res.status}`);
+  return res.json();
+}
+
+async function arkansas(): Promise<SourceResult> {
+  const source = 'Arkansas DOT iDrive Arkansas';
+  try {
+    const data = await fetchJson('https://layers.idrivearkansas.com/cameras.geojson');
+    const features: CameraFeature[] = [];
+    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+      const p = raw?.properties || {};
+      const coords = point(raw?.geometry?.coordinates?.[0], raw?.geometry?.coordinates?.[1]);
+      if (!coords || p.primary === false) continue;
+      const id = p.id;
+      if (id === undefined || id === null) continue;
+      const online = String(p.status || '').toLowerCase() === 'online';
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          name: text(p.name) || `Arkansas camera ${id}`,
+          state: 'AR',
+          route: text(p.route),
+          direction: text(p.direction_name) || text(p.default_direction),
+          status: online ? 'online' : text(p.status),
+          imageUrl: online ? `/api/cameras/regional/image?u=${encodeURIComponent(`https://layers.idrivearkansas.com/cameras/${id}.jpg`)}` : null,
+          externalUrl: null,
+          attribution: source,
+          stillAvailable: online,
+        },
+      });
+    }
+    return { status: { state: 'AR', available: true, count: features.length, source }, features };
+  } catch (error) {
+    return { status: { state: 'AR', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
+async function texas(): Promise<SourceResult> {
+  const source = 'Texas DOT (TxDOT) DriveTexas cameras';
+  try {
+    const where = encodeURIComponent("url <> '' AND status = 'Active'");
+    const fields = encodeURIComponent('Equipment_Name,url,roadway,Direction,latitude,longitude,status,city');
+    const data = await fetchJson(`https://services7.arcgis.com/bF49JeI2xZRhCsD9/arcgis/rest/services/TxDoT_Cameras/FeatureServer/0/query?where=${where}&outFields=${fields}&outSR=4326&f=geojson&resultRecordCount=3200`);
+    const features: CameraFeature[] = [];
+    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+      const p = raw?.properties || {};
+      const coords = point(raw?.geometry?.coordinates?.[0] ?? p.longitude, raw?.geometry?.coordinates?.[1] ?? p.latitude);
+      const image = text(p.url);
+      if (!coords || !image) continue;
+      let host = '';
+      try { host = new URL(image).hostname; } catch { continue; }
+      if (host !== 'images-webcams.windy.com') continue;
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          name: text(p.Equipment_Name) || `Texas camera ${p.OBJECTID ?? ''}`.trim(),
+          state: 'TX',
+          route: text(p.roadway),
+          direction: text(p.Direction),
+          status: text(p.status),
+          imageUrl: `/api/cameras/regional/image?u=${encodeURIComponent(image)}`,
+          externalUrl: null,
+          attribution: source,
+          stillAvailable: true,
+        },
+      });
+    }
+    return { status: { state: 'TX', available: true, count: features.length, source }, features };
+  } catch (error) {
+    return { status: { state: 'TX', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
+async function tennessee(): Promise<SourceResult> {
+  const source = 'Tennessee DOT (TDOT) SmartWay cameras';
+  try {
+    const where = encodeURIComponent("active = 'True'");
+    const fields = encodeURIComponent('title,route,thumbnailUrl,active,jurisdiction');
+    const data = await fetchJson(`https://services7.arcgis.com/33Tmvrm3G2UZLFK9/arcgis/rest/services/RoadwayCameras_a4e32ebee5cf40e2b098d810a63fb5eb/FeatureServer/0/query?where=${where}&outFields=${fields}&outSR=4326&f=geojson&resultRecordCount=3000`);
+    const features: CameraFeature[] = [];
+    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+      const p = raw?.properties || {};
+      const coords = point(raw?.geometry?.coordinates?.[0], raw?.geometry?.coordinates?.[1]);
+      const image = text(p.thumbnailUrl);
+      if (!coords || !image) continue;
+      let host = '';
+      try { host = new URL(image).hostname; } catch { continue; }
+      if (host !== 'tnsnapshots.com') continue;
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          name: text(p.title) || 'Tennessee camera',
+          state: 'TN',
+          route: text(p.route),
+          direction: null,
+          status: 'active',
+          imageUrl: `/api/cameras/regional/image?u=${encodeURIComponent(image)}`,
+          externalUrl: null,
+          attribution: source,
+          stillAvailable: true,
+        },
+      });
+    }
+    return { status: { state: 'TN', available: true, count: features.length, source }, features };
+  } catch (error) {
+    return { status: { state: 'TN', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
+async function missouri(): Promise<SourceResult> {
+  const source = 'Missouri DOT (MoDOT) Traveler cameras (HLS video only)';
+  try {
+    const where = encodeURIComponent("STREAM_ERROR = 'N'");
+    const fields = encodeURIComponent('CAM_ID__,DESCRIPTION,X,Y,URL2,STREAM_ERROR');
+    const data = await fetchJson(`https://services2.arcgis.com/jWXb6JPWtBjOCalT/arcgis/rest/services/MODOT_Traffic_Cameras/FeatureServer/1/query?where=${where}&outFields=${fields}&outSR=4326&f=geojson&resultRecordCount=2500`);
+    const features: CameraFeature[] = [];
+    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+      const p = raw?.properties || {};
+      const coords = point(raw?.geometry?.coordinates?.[0] ?? p.X, raw?.geometry?.coordinates?.[1] ?? p.Y);
+      if (!coords) continue;
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          name: text(p.DESCRIPTION) || `Missouri camera ${p.CAM_ID__ ?? ''}`.trim(),
+          state: 'MO',
+          route: null,
+          direction: null,
+          status: 'stream only',
+          imageUrl: null,
+          externalUrl: 'https://traveler.modot.org/mapv3/index.html',
+          attribution: source,
+          stillAvailable: false,
+        },
+      });
+    }
+    return {
+      status: {
+        state: 'MO',
+        available: features.length > 0,
+        count: features.length,
+        source,
+        reason: features.length ? 'MoDOT publishes HLS streams only; no still-image snapshot exists in the public service.' : 'No active MoDOT camera records returned.',
+      },
+      features,
+    };
+  } catch (error) {
+    return { status: { state: 'MO', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
+async function oklahoma(): Promise<SourceResult> {
+  const source = 'Oklahoma DOT (ODOT) oktraffic.org camera poles';
+  try {
+    const data = await fetchJson(`https://oktraffic.org/api/MapCameras?filter=${encodeURIComponent('{"limit":500}')}`);
+    const rows = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
+    const features: CameraFeature[] = [];
+    for (const row of rows) {
+      const coords = point(row?.longitude, row?.latitude);
+      if (!coords) continue;
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          name: text(row.location) || `Oklahoma camera ${row.id ?? ''}`.trim(),
+          state: 'OK',
+          route: null,
+          direction: text(row.direction),
+          status: text(row.status),
+          imageUrl: null,
+          externalUrl: 'https://oktraffic.org/#/map',
+          attribution: source,
+          stillAvailable: false,
+        },
+      });
+    }
+    return {
+      status: {
+        state: 'OK',
+        available: features.length > 0,
+        count: features.length,
+        source,
+        reason: features.length ? 'oktraffic.org publishes camera pole locations; no public still-image URL was found for this build.' : 'No Oklahoma camera poles returned.',
+      },
+      features,
+    };
+  } catch (error) {
+    return { status: { state: 'OK', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
+const SOURCES: Record<string, () => Promise<SourceResult>> = {
+  ar: arkansas,
+  tx: texas,
+  tn: tennessee,
+  mo: missouri,
+  ok: oklahoma,
+};
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const requested = (searchParams.get('states') || 'ar,tx,tn,mo,ok')
+    .split(',')
+    .map((value) => value.trim().toLowerCase())
+    .filter((value) => value in SOURCES);
+  const keys = requested.length ? requested : Object.keys(SOURCES);
+
+  const results = await Promise.all(keys.map((key) => SOURCES[key]()));
+  const features = results.flatMap((result) => result.features);
+  const statuses = results.map((result) => result.status);
+  return NextResponse.json(
+    {
+      type: 'FeatureCollection',
+      features,
+      meta: {
+        count: features.length,
+        fetchedAt: new Date().toISOString(),
+        sources: statuses,
+        attribution: 'State DOT camera services (AR/TX/TN/MO/OK); images remain © their owners.',
+      },
+    },
+    { headers: { 'Cache-Control': 'public, max-age=120, stale-while-revalidate=300' } },
+  );
+}

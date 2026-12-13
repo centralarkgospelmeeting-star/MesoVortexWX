@@ -28,7 +28,7 @@ ok('A3: lightning chip single-line truncated with full title', () => {
 });
 
 ok('A6: service worker cache version bumped (stale shell invalidation)', () => {
-  assert.match(read('public/service-worker.js'), /mesovortexwx-shell-v3/);
+  assert.match(read('public/service-worker.js'), /mesovortexwx-shell-v4/);
 });
 
 ok('session-3 log exists with verbatim entries', () => {
