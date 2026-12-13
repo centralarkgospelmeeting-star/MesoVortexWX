@@ -79,9 +79,9 @@ export const DATA_SOURCES: DataSourceEntry[] = [
     category: 'Radar',
     data: 'HRRR forecast reflectivity (future radar)',
     source: 'Iowa Environmental Mesonet (IEM)',
-    status: 'NOT_IMPLEMENTED',
+    status: 'PARTIAL',
     attribution: 'IEM / NOAA',
-    notes: 'Requested external capability; not verified end-to-end in MesoVortexWX.',
+    notes: 'Phase 30 audit: single verified field wired (HRRR REFD-F0000 IEM tile in Models, tile HTTP 200 verified). Forecast-hour selection is not wired for this layer; broader HRRR field coverage remains incomplete.',
   },
 
   // Warnings / alerts / discussions
@@ -118,10 +118,10 @@ export const DATA_SOURCES: DataSourceEntry[] = [
     category: 'Severe Weather',
     data: 'Convective outlook and hazard probabilities',
     source: 'Storm Prediction Center (SPC)',
-    status: 'PARTIAL',
+    status: 'IMPLEMENTED',
     attribution: 'NOAA/NWS Storm Prediction Center',
     url: 'https://www.spc.noaa.gov/',
-    notes: 'SPC convective Day 1-3 GeoJSON implemented/verified for selected products. Full hazard-probability product coverage is not complete.',
+    notes: 'Phase 30 audit: Day 1-3 categorical + Day 1-2 tornado/wind/hail probabilistic GeoJSON verified end-to-end with UI hazard picker (Day 3 hazards do not exist upstream).',
   },
   {
     id: 'lsr-storm-cells',
@@ -325,10 +325,10 @@ export const DATA_SOURCES: DataSourceEntry[] = [
     category: 'Models & Soundings',
     data: 'RAOB sounding observations (actual MesoVortexWX path)',
     source: 'IEM RAOB JSON',
-    status: 'PARTIAL',
+    status: 'IMPLEMENTED',
     attribution: 'IEM / upstream RAOB providers',
     url: 'https://mesonet.agron.iastate.edu/json/raob.py',
-    notes: 'Verified proxy endpoint exists; full sounding workstation/UI coverage remains incomplete.',
+    notes: 'Phase 30 audit: nearest-station RAOB search + Skew-T/hodograph/indices verified live end-to-end (point-sounding workflow). Forecast-profile parity remains PARTIAL separately (model soundings entry).',
   },
   {
     id: 'soundings-weatherpower',
@@ -481,6 +481,7 @@ export const DATA_SOURCES: DataSourceEntry[] = [
     status: 'PARTIAL',
     attribution: 'NSSL mPING',
     url: 'https://mping.ou.edu/',
+    notes: 'Phase 30 audit: OU API is now token/licence-gated. Route supports MPING_API_KEY (Authorization Token); without a key it returns an honest 503 DATA UNAVAILABLE instead of content.',
   },
 
   // Hydrology / environment / misc
@@ -516,9 +517,10 @@ export const DATA_SOURCES: DataSourceEntry[] = [
     category: 'Forecast Text',
     data: 'Forecaster notes (Area Forecast Discussion)',
     source: 'api.weather.gov',
-    status: 'NOT_IMPLEMENTED',
+    status: 'PARTIAL',
     attribution: 'NOAA/NWS',
     url: 'https://api.weather.gov/',
+    notes: 'Phase 30 audit: /api/afd endpoint + AFD panel verified live (HTTP 200 with product text).',
   },
   {
     id: 'normals-records-acis',

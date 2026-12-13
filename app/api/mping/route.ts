@@ -10,13 +10,25 @@ export async function GET(req: NextRequest) {
   const radiusKm = Number(searchParams.get('radiusKm') || 150);
 
   try {
-    const url = `https://mping.ou.edu/static/mping/api/v2/reports?minutes=${minutes}`;
+    // Phase 30 audit: OU now requires an Authorization token (license-gated
+    // API). Support MPING_API_KEY when configured; without it, fail honestly
+    // with a key-required message instead of an opaque upstream 502.
+    const apiKey = process.env.MPING_API_KEY || '';
+    const url = `https://mping.ou.edu/mping/api/v2/reports?minutes=${minutes}`;
+    const headers: Record<string, string> = { Accept: 'application/json', 'User-Agent': 'MesoVortexWX/1.0' };
+    if (apiKey) headers.Authorization = `Token ${apiKey}`;
     const res = await fetch(url, {
-      headers: { Accept: 'application/json', 'User-Agent': 'MesoVortexWX/1.0' },
+      headers,
       next: { revalidate: 60 },
     });
 
     if (!res.ok) {
+      if (!apiKey && (res.status === 401 || res.status === 403 || res.status === 404)) {
+        return NextResponse.json(
+          { error: 'DATA UNAVAILABLE - mPING API requires a license token (set MPING_API_KEY on the server).', status: res.status, _meta: { ok: false, source: 'NSSL mPING', reason: 'MISSING_ENV' } },
+          { status: 503 }
+        );
+      }
       return NextResponse.json(
         { error: 'mPING upstream unavailable', status: res.status },
         { status: 502 }

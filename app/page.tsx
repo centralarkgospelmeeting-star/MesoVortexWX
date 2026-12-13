@@ -3744,6 +3744,8 @@ export default function MesoVortexWorkstation() {
                   updateExpertPane('right', { mode: 'Models', modelId: 'gdps', modelField: 'sbcape' });
                   updateExpertPane('third', { mode: 'Models', modelId: 'gdps', modelField: 'dewpoint' });
                   updateExpertPane('fourth', { mode: 'Radar', product: 'super_res_ref' });
+                  // Layered prototype: satellite imagery under the radar pane.
+                  setShowSatelliteOverlay(true);
                   setMenuOpen(false);
                 }}
                 className="w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-white"
