@@ -38,7 +38,7 @@ import type { RotationDetectionResult } from '../lib/radar/rotation-detection';
 import { playEmergencyReminder } from '../lib/alerts/audio';
 import { isPageVisible } from '../lib/perf/visibility';
 import { AlertDetailsPanel, buildLocationContext } from '../components/AlertDetailsPanel';
-import { alertFocusTarget, distanceMeters } from '../lib/map-tools/geo';
+import { alertFocusTarget, distanceMeters, pointInGeometry } from '../lib/map-tools/geo';
 import { nearestRadarSite, RADAR_RANGE_KM, haversineKm } from '../lib/radar-utils';
 import { decideAutoRadarSite } from '../lib/radar/auto-radar-policy';
 import { isLevel2Product } from '../lib/radar/level2-product-map';
@@ -675,6 +675,13 @@ export default function MesoVortexWorkstation() {
   const [loopPauseMs, setLoopPauseMs] = useState(initialPrefs.loopPauseMs);
 
   const [expertMode, setExpertMode] = useState(false);
+  // Phase 29E meteorological layering (single-map): satellite + model overlays
+  // on the radar. Expert top-nav toggle now enters THIS mode; split panes
+  // remain via Forecaster Workspace / Quad.
+  const [layeredMode, setLayeredMode] = useState(false);
+  const [showModelOverlay, setShowModelOverlay] = useState(false);
+  const [modelOverlayOpacityPct, setModelOverlayOpacityPct] = useState(45);
+  const [inspectPoint, setInspectPoint] = useState<{ lat: number; lon: number; key: number } | null>(null);
   const [quadMode, setQuadMode] = useState(false);
   const [leftPane, setLeftPane] = useState<PaneMode>('Radar');
   const [rightPane, setRightPane] = useState<PaneMode>('Satellite');
@@ -2165,6 +2172,9 @@ export default function MesoVortexWorkstation() {
       setToolMode('none');
       setSoundingPickArmed(false);
     },
+    onWeatherInspect: (lat: number, lon: number) => setInspectPoint({ lat, lon, key: Date.now() }),
+    modelOverlay: showModelOverlay,
+    modelOverlayOpacity: modelOverlayOpacityPct / 100,
     onSelectMcd: (discussion: { number: string; name: string; issueTime: string | null; url: string | null }) => setSelectedMcd(discussion),
     toolDrawings,
     focusTarget,
@@ -2553,7 +2563,7 @@ export default function MesoVortexWorkstation() {
         />
       </div>
 
-      <div data-top-nav="true" className="pointer-events-none absolute inset-x-0 top-[38px] z-40 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 isolate">
+      <div data-top-nav="true" className="pointer-events-none absolute inset-x-0 top-[38px] z-40 flex flex-nowrap items-center justify-between gap-2 px-3 py-1.5 isolate">
         <div className="pointer-events-auto flex min-w-0 flex-wrap items-center gap-2">
           <button
             data-broadcast-chrome="true"
@@ -2574,7 +2584,7 @@ export default function MesoVortexWorkstation() {
               }`}
               title="Custom weather basemap"
             >
-              Custom basemap
+              ◐<span className="hidden min-[640px]:inline"> Custom basemap</span>
             </button>
           </div>
           <span
@@ -2593,7 +2603,7 @@ export default function MesoVortexWorkstation() {
             }`}
           >
             <span className={`h-1.5 w-1.5 rounded-full ${autoRadarMode === 'LOCKED' ? 'bg-amber-400' : autoRadarMode === 'AUTO' ? 'bg-emerald-400' : 'bg-slate-400'}`} />
-            RADAR · {autoRadarMode}
+            <span className="hidden sm:inline">RADAR · </span>{autoRadarMode}
           </span>
           <button
             type="button"
@@ -2606,7 +2616,7 @@ export default function MesoVortexWorkstation() {
           </button>
         </div>
 
-        <div data-broadcast-chrome="true" className="pointer-events-auto flex min-w-0 max-w-full flex-col items-center">
+        <div data-broadcast-chrome="true" className="pointer-events-auto flex min-w-0 max-w-full flex-1 flex-col items-center">
           <div className="flex max-w-[calc(100vw-1rem)] items-center gap-2 overflow-hidden rounded-full bg-[#181c22]/85 px-3 py-1 shadow-lg border border-slate-700 backdrop-blur-sm">
             <div
               onClick={() => setMenuOpen((v) => !v)}
@@ -2620,7 +2630,7 @@ export default function MesoVortexWorkstation() {
                 className="rounded-full shadow-sm"
                 priority
               />
-              <span>MesoVortex<span className="text-sky-400">WX</span></span>
+              <span className="hidden sm:inline">MesoVortex<span className="text-sky-400">WX</span></span>
               <span className="text-[10px] text-slate-500">▾</span>
             </div>
 
@@ -2635,7 +2645,7 @@ export default function MesoVortexWorkstation() {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
             </button>
 
-            <div className="flex min-w-0 flex-nowrap items-center justify-start gap-1 overflow-x-auto font-bold text-xs [&>*]:shrink-0">
+            <div className="flex min-w-0 flex-nowrap items-center justify-start gap-1 overflow-x-auto font-bold text-xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
               {(['Radar', 'Composite', 'Satellite', 'Outlooks', 'Models'] as ModeTab[]).map((modeTab) => (
                 <button
                   key={modeTab}
@@ -2657,11 +2667,18 @@ export default function MesoVortexWorkstation() {
                 </button>
               ))}
                 <button
-                onClick={() => { setExpertMode((v) => !v); setQuadMode(false); }}
+                onClick={() => {
+                  const next = !layeredMode;
+                  setLayeredMode(next);
+                  setExpertMode(false);
+                  setQuadMode(false);
+                  if (next) { setShowSatelliteOverlay(true); setShowModelOverlay(true); }
+                }}
+                data-layered-expert={layeredMode ? 'true' : 'false'}
                 className={`rounded-full px-3.5 py-1 transition cursor-pointer flex items-center gap-1 border ${
-                  expertMode ? 'bg-cyan-600 border-cyan-500 text-white shadow-sm' : 'border-slate-700 bg-[#111827] text-slate-300 hover:bg-slate-700 hover:text-white'
+                  layeredMode || expertMode ? 'bg-cyan-600 border-cyan-500 text-white shadow-sm' : 'border-slate-700 bg-[#111827] text-slate-300 hover:bg-slate-700 hover:text-white'
                 }`}
-                title="Pair any two modes side-by-side with synchronized camera movement"
+                title="Layered analysis on one map: satellite + model (CAPE/dewpoint) overlays over radar. Split panes remain via Forecaster Workspace."
               >
                 Expert
               </button>
@@ -2911,7 +2928,7 @@ export default function MesoVortexWorkstation() {
               ) : (
                 <>
                   <span>{alerts.length || 0}</span>
-                  <span>alerts</span>
+                  <span className="hidden min-[480px]:inline">alerts</span>
                 </>
               )}
             </button>
@@ -3053,6 +3070,14 @@ export default function MesoVortexWorkstation() {
             onRadarFade={(value) => setRadarFade(value)}
             showFastScan={showFastScan}
             onShowFastScan={(value) => setShowFastScan(value)}
+            showSatelliteOverlay={showSatelliteOverlay}
+            onShowSatelliteOverlay={(value) => setShowSatelliteOverlay(value)}
+            satelliteOverlayOpacityPct={satelliteOverlayOpacity}
+            onSatelliteOverlayOpacityPct={(value) => setSatelliteOverlayOpacity(value)}
+            showModelOverlay={showModelOverlay}
+            onShowModelOverlay={(value) => setShowModelOverlay(value)}
+            modelOverlayOpacityPct={modelOverlayOpacityPct}
+            onModelOverlayOpacityPct={(value) => setModelOverlayOpacityPct(value)}
             colorTable={effectiveColorTable}
             onColorTable={(table) => selectColorTable(table)}
             paletteApplies={isLevel2Product(controlProduct)}
@@ -3511,6 +3536,45 @@ export default function MesoVortexWorkstation() {
 
 
 
+      {inspectPoint && (() => {
+        const near = nearestRadarSite(inspectPoint.lat, inspectPoint.lon);
+        const warns = styledAlerts.filter((a) => a.geometry && pointInGeometry([inspectPoint.lon, inspectPoint.lat] as any, a.geometry));
+        return (
+          <div data-weather-inspect="true" className="absolute left-3 top-40 z-40 w-[min(17rem,calc(100vw-1.5rem))] rounded-xl border border-cyan-700 bg-[#0b1220]/95 p-3 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase tracking-wider text-cyan-300">Right-click inspection</span>
+              <button type="button" onClick={() => setInspectPoint(null)} className="text-slate-400 hover:text-white" aria-label="Close inspection">✕</button>
+            </div>
+            <div className="mt-1 font-mono text-[11px] text-slate-300">{inspectPoint.lat.toFixed(3)}, {inspectPoint.lon.toFixed(3)}</div>
+            {near && (
+              <button
+                type="button"
+                onClick={() => { setRadarSite(near.site.id); setFocusTarget({ lat: near.site.lat, lon: near.site.lon, zoom: 8, ts: Date.now() }); }}
+                className="mt-2 block w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-left text-[11px] text-slate-200 hover:border-sky-500"
+              >
+                <span className="font-black text-white">{near.site.id}</span> · {near.site.name} · {Math.round(near.distanceKm)} km
+                <span className="block text-[10px] text-sky-300">Jump to nearest radar →</span>
+              </button>
+            )}
+            <div className="mt-2">
+              <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Warnings at point ({warns.length})</div>
+              {warns.length ? warns.slice(0, 4).map((a) => (
+                <button key={a.id} type="button" onClick={() => openAlertOnMap(a.id)} className="mt-1 block w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-left text-[11px] text-slate-200 hover:border-amber-500">
+                  <b>{a.event}</b> · {a.wfo || a.senderName || ''}
+                </button>
+              )) : <div className="mt-1 text-[11px] text-slate-400">No active alerts at this point.</div>}
+            </div>
+            <button
+              type="button"
+              onClick={() => { setAnalysisPoint({ lat: inspectPoint.lat, lon: inspectPoint.lon }); setInspectPoint(null); }}
+              className="mt-2 w-full rounded-full border border-cyan-600 bg-cyan-950/60 px-2 py-1.5 text-[11px] font-bold text-cyan-100 hover:bg-cyan-900/60"
+            >
+              Open sounding here →
+            </button>
+          </div>
+        );
+      })()}
+
       {(selectedAlert || alertLocationContext) && (
         <AlertDetailsPanel
           alert={selectedAlert}
@@ -3913,15 +3977,6 @@ export default function MesoVortexWorkstation() {
 
           {openPanel === 'Models' && (
             <div className="space-y-2 text-[11px] text-slate-300">
-              <ForecastWorkspace vtxInputs={{
-                alerts: {
-                  warnings: styledAlerts.filter((a) => a.category === 'warning').length,
-                  watches: styledAlerts.filter((a) => a.category === 'watch').length,
-                  advisories: styledAlerts.filter((a) => a.category === 'advisory' || a.category === 'statement' || a.category === 'other').length,
-                  total: styledAlerts.length,
-                },
-                spc: { label: activeOutlookProduct.label, day: activeOutlookDay, hazard: spcHazard },
-              }} />
               <input value={modelSearch} onChange={(e)=>setModelSearch(e.target.value)} placeholder="Search models..." className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 outline-none placeholder:text-slate-500" />
               <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Model</div>
                 <select value={modelId} onChange={(e)=>{ const id=e.target.value; setModelId(id); setModelField(modelFieldForSelection(id, modelField)); }} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] font-semibold text-slate-200 outline-none">
@@ -3933,7 +3988,11 @@ export default function MesoVortexWorkstation() {
                 </select></label>
               <div className="grid grid-cols-2 gap-2">
                 <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Run</div><select value={modelRun} onChange={(e)=>setModelRun(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px]"><option value="latest">Latest</option></select></label>
-                <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Forecast Hour</div><select value={modelForecastHour} disabled={!/\{(hour|fhour|forecastHour)\}/i.test(activeModelField?.tileUrlTemplate || '')} onChange={(e)=>setModelForecastHour(Number(e.target.value))} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] disabled:opacity-40">{[0,1,3,6,12,24,48].map(h=> <option key={h} value={h}>F{String(h).padStart(3,'0')}</option>)}</select><div className="mt-0.5 text-[10px] text-slate-500">Not wired for this layer — shows latest run (F0). Verified layers carry no forecast-hour parameter in this build.</div></label>
+                {/\{(hour|fhour|forecastHour)\}/i.test(activeModelField?.tileUrlTemplate || '') ? (
+                  <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Forecast Hour</div><select value={modelForecastHour} onChange={(e)=>setModelForecastHour(Number(e.target.value))} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px]">{[0,1,3,6,12,24,48].map(h=> <option key={h} value={h}>F{String(h).padStart(3,'0')}</option>)}</select></label>
+                ) : (
+                  <div><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Forecast Hour</div><div className="rounded-md border border-slate-800 bg-slate-900 px-2 py-1.5 text-[10px] text-slate-500">Latest run (F0) — hour not wired for this layer</div></div>
+                )}
               </div>
               <div className="rounded-lg border border-slate-800 bg-[#111827] p-2 space-y-1 text-[10px]">
                 <div><span className="text-slate-500">Source:</span> {activeModel.source}</div>
@@ -3943,6 +4002,17 @@ export default function MesoVortexWorkstation() {
                 <div><span className="text-slate-500">Availability:</span> {activeModelField.status==='READY_NOW' ? <span className="text-emerald-300">Available</span> : <span className="text-amber-300">DATA UNAVAILABLE — {activeModelField.note || activeModel.status}</span>}</div>
                 <div><span className="text-slate-500">License:</span> {activeModel.license}</div>
               </div>
+              {/* Phase 29E: capability matrix + briefing below the working
+                  selectors (were pushing daily controls down the panel). */}
+              <ForecastWorkspace vtxInputs={{
+                alerts: {
+                  warnings: styledAlerts.filter((a) => a.category === 'warning').length,
+                  watches: styledAlerts.filter((a) => a.category === 'watch').length,
+                  advisories: styledAlerts.filter((a) => a.category === 'advisory' || a.category === 'statement' || a.category === 'other').length,
+                  total: styledAlerts.length,
+                },
+                spc: { label: activeOutlookProduct.label, day: activeOutlookDay, hazard: spcHazard },
+              }} />
             </div>
           )}
 

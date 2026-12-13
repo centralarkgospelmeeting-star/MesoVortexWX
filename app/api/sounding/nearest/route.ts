@@ -69,9 +69,12 @@ export async function GET(req: Request) {
     if (!stations.length) throw new Error('No RAOB stations published');
 
     const ranked = [...stations].sort((a, b) => distanceKm(lat, lon, a) - distanceKm(lat, lon, b)).slice(0, STATION_TRY_COUNT);
-    const tried: string[] = [];
-    for (const station of ranked) {
-      for (const ts of candidateTimestamps()) {
+    const tried: string[] = ranked.map((s) => s.sid);
+    // Phase 29E: freshest cycle first across ALL tried stations (previously
+    // the nearest station's 2-day-old profile beat a fresher profile from
+    // the second station).
+    for (const ts of candidateTimestamps()) {
+      for (const station of ranked) {
         const res = await fetch(`${RAOB_PROFILE}?ts=${ts}&station=${encodeURIComponent(station.sid)}`, {
           cache: 'no-store',
           signal: AbortSignal.timeout(12_000),
@@ -89,11 +92,11 @@ export async function GET(req: Request) {
           stationElevationM: station.elevationM,
           distanceKm: Math.round(distanceKm(lat, lon, station)),
           observedAt: profile.valid || null,
+          ageHours: profile.valid && Number.isFinite(Date.parse(profile.valid)) ? Math.round(((Date.now() - Date.parse(profile.valid)) / 3600000) * 10) / 10 : null,
           levels: profile.profile,
           requested: { lat, lon },
         }, { headers: { 'Cache-Control': 'no-store' } });
       }
-      tried.push(station.sid);
     }
 
     return NextResponse.json({

@@ -48,7 +48,7 @@ assert.match(page, /Network-specific controls \(advanced\)/, 'advanced network c
 assert.match(radarMap, /'light'/, 'light basemap type available');
 assert.match(basemap, /buildLightMapStyle/, 'light basemap style implemented');
 assert.match(page, /\['custom-weather', 'Dark'\], \['light', 'Light'\]/, 'simple map option selector; duplicate Satellite removed');
-assert.match(page, /data-top-nav="true" className="pointer-events-none absolute inset-x-0 top-\[38px\] z-40 flex flex-wrap items-center justify-between gap-2 px-3 py-1\.5 isolate"/, 'Phase 28: header overlays the map (transparent, weather-first) instead of consuming layout height');
+assert.match(page, /data-top-nav="true" className="pointer-events-none absolute inset-x-0 top-\[38px\] z-40 flex flex-nowrap items-center justify-between gap-2 px-3 py-1\.5 isolate"/, 'Phase 28: header overlays the map (transparent, weather-first) instead of consuming layout height');
 // Phase 21C merged the 'Advanced / Tools / Analysis' group into 'Tools & settings'.
 assert.match(page, /label: 'Tools & settings',\s*items: \[\s*\{ id: 'XSEC'/, 'XSEC lives in a Tools group');
 assert.doesNotMatch(page, /className=\{`rounded-full border px-3 py-2 text-\[10px\] font-black tracking-wide transition \$\{crossSectionMode \? 'border-amber-400 bg-amber-500 text-slate-950' : 'border-sky-700 bg-sky-950\/70 text-sky-200 hover:bg-sky-900'\}`\}/, 'XSEC no longer consumes top-level navigation');

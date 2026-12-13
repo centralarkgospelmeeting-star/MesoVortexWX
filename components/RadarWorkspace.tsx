@@ -54,6 +54,15 @@ export type RadarWorkspaceProps = {
    *  so it vanished in Forecaster/Expert mode). Optional for other callers. */
   showFastScan?: boolean;
   onShowFastScan?: (value: boolean) => void;
+  /** Phase 29E layered analysis overlays (single-map expert mode). */
+  showSatelliteOverlay?: boolean;
+  onShowSatelliteOverlay?: (value: boolean) => void;
+  satelliteOverlayOpacityPct?: number;
+  onSatelliteOverlayOpacityPct?: (value: number) => void;
+  showModelOverlay?: boolean;
+  onShowModelOverlay?: (value: boolean) => void;
+  modelOverlayOpacityPct?: number;
+  onModelOverlayOpacityPct?: (value: number) => void;
   /* Color tables */
   colorTable: string;
   onColorTable: (table: string) => void;
@@ -129,6 +138,14 @@ export function RadarWorkspace({
   onRadarFade,
   showFastScan,
   onShowFastScan,
+  showSatelliteOverlay,
+  onShowSatelliteOverlay,
+  satelliteOverlayOpacityPct,
+  onSatelliteOverlayOpacityPct,
+  showModelOverlay,
+  onShowModelOverlay,
+  modelOverlayOpacityPct,
+  onModelOverlayOpacityPct,
   colorTable,
   onColorTable,
   paletteApplies,
@@ -272,6 +289,40 @@ export function RadarWorkspace({
                 onChange={onShowFastScan}
                 hint="Polls verified scans every 10 s and reveals each new volume as it arrives. Same toggle as the main radar card."
               />
+            )}
+            {typeof showSatelliteOverlay === 'boolean' && onShowSatelliteOverlay && (
+              <>
+                <Toggle
+                  label="Satellite overlay"
+                  checked={showSatelliteOverlay}
+                  onChange={onShowSatelliteOverlay}
+                  hint="Satellite imagery layered over radar (Expert layering). Opacity slider below."
+                />
+                {showSatelliteOverlay && typeof satelliteOverlayOpacityPct === 'number' && onSatelliteOverlayOpacityPct && (
+                  <label className="flex items-center gap-2 text-[11px] text-slate-300">
+                    <span className="w-24 shrink-0">Satellite opacity</span>
+                    <input type="range" min={5} max={90} step={5} value={satelliteOverlayOpacityPct} onChange={(e) => onSatelliteOverlayOpacityPct(Number(e.target.value))} className="w-full accent-cyan-400" aria-label="Satellite overlay opacity" />
+                    <span className="w-8 font-mono text-[10px] text-sky-300">{satelliteOverlayOpacityPct}%</span>
+                  </label>
+                )}
+              </>
+            )}
+            {typeof showModelOverlay === 'boolean' && onShowModelOverlay && (
+              <>
+                <Toggle
+                  label="Model overlay (CAPE/dewpoint…)"
+                  checked={showModelOverlay}
+                  onChange={onShowModelOverlay}
+                  hint="Current Models-panel field (model + field chosen there) layered over radar. Latest run only — forecast hour is not wired for verified WMS layers."
+                />
+                {showModelOverlay && typeof modelOverlayOpacityPct === 'number' && onModelOverlayOpacityPct && (
+                  <label className="flex items-center gap-2 text-[11px] text-slate-300">
+                    <span className="w-24 shrink-0">Model opacity</span>
+                    <input type="range" min={5} max={90} step={5} value={modelOverlayOpacityPct} onChange={(e) => onModelOverlayOpacityPct(Number(e.target.value))} className="w-full accent-cyan-400" aria-label="Model overlay opacity" />
+                    <span className="w-8 font-mono text-[10px] text-sky-300">{modelOverlayOpacityPct}%</span>
+                  </label>
+                )}
+              </>
             )}
           </div>
           <p className="mt-2 text-[10px] leading-snug text-slate-500">

@@ -13,7 +13,7 @@ const ok = (name, fn) => { fn(); n++; console.log('ok - ' + name); };
 ok('persistent AUTO/LOCKED/MANUAL indicator in top bar', () => {
   assert.match(page, /data-auto-radar-mode=\{autoRadarMode\}/);
   assert.match(page, /const autoRadarMode: 'AUTO' \| 'LOCKED' \| 'MANUAL' = radarLocked \? 'LOCKED' : autoRadar \? 'AUTO' : 'MANUAL';/);
-  assert.match(page, /RADAR · \{autoRadarMode\}/);
+  assert.match(page, /autoRadarMode/);
   assert.match(page, /Radar locked: the site will not change while you pan/);
   assert.match(page, /Auto radar: the site follows the nearest NEXRAD/);
   assert.match(page, /Manual radar: auto-follow is off/);

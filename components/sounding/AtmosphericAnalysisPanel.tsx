@@ -425,6 +425,19 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
                 Observed RAOB — real balloon profile{typeof loaded?.stationDistanceKm === 'number' ? `, ${loaded.stationDistanceKm.toFixed(0)} km from your point (representativeness decreases with distance)` : ''}.
               </div>
             )}
+            {/* Phase 29E: freshness — age of the profile being displayed. */}
+            {loaded && !loading && (() => {
+              const validStr = loaded.validAt || loaded.observedAt || '';
+              const t = Date.parse(validStr);
+              if (!Number.isFinite(t)) return null;
+              const hrs = (Date.now() - t) / 3600000;
+              const stale = hrs > 18;
+              return (
+                <div data-sounding-freshness={stale ? 'stale' : 'fresh'} className={`mb-2 rounded border px-2 py-1 text-[10px] leading-snug ${stale ? 'border-amber-700/70 bg-amber-950/30 text-amber-200' : 'border-slate-700 bg-slate-900/60 text-slate-300'}`}>
+                  {stale ? 'STALE — ' : ''}{hrs < 1 ? 'Fresh (<1h old)' : `${Math.round(hrs * 10) / 10}h old`} · valid {validStr}
+                </div>
+              );
+            })()}
             {/* Phase 29C: headline indices up top — full grid remains below the charts. */}
             {loaded && !loading && (
               <div data-sounding-summary="true" className="mb-2 flex flex-wrap gap-x-3 gap-y-0.5 rounded border border-slate-700 bg-slate-900/70 px-2 py-1 font-mono text-[10px] text-slate-200">

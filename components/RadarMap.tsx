@@ -182,6 +182,11 @@ export interface RadarMapProps {
   modelField?: string;
   modelRun?: string;
   modelForecastHour?: number;
+  /** Phase 29E layering: render the model raster OVER the radar in Radar mode. */
+  modelOverlay?: boolean;
+  modelOverlayOpacity?: number;
+  /** Phase 29E: right-click weather inspection point callback. */
+  onWeatherInspect?: (lat: number, lon: number) => void;
   onNewScan?: (info: { latencySec: number; timestamp: string; site: string }) => void;
   onSelectSite?: (siteId: string) => void;
   /** Phase 25B: one-click recovery from the tile-error banner (e.g. switch
@@ -509,6 +514,9 @@ export function RadarMap({
   modelField = 'temp',
   modelRun = 'latest',
   modelForecastHour = 0,
+  modelOverlay = false,
+  modelOverlayOpacity = 0.45,
+  onWeatherInspect,
   onNewScan,
   onSelectSite,
   onWarmSite,
@@ -578,6 +586,7 @@ export function RadarMap({
   const onToolDrawingsChangeRef = useRef(onToolDrawingsChange);
   const onToolModeChangeRef = useRef(onToolModeChange);
   const onSoundingPointRef = useRef(onSoundingPoint);
+  const onWeatherInspectRef = useRef(onWeatherInspect);
   const onSelectMcdRef = useRef(onSelectMcd);
   const setToolDrawings = useCallback((updater: MapToolDrawing[] | ((prev: MapToolDrawing[]) => MapToolDrawing[])) => {
     const next = typeof updater === 'function' ? updater(toolDrawingsRef.current) : updater;
@@ -704,6 +713,7 @@ export function RadarMap({
   useEffect(() => { onToolDrawingsChangeRef.current = onToolDrawingsChange; }, [onToolDrawingsChange]);
   useEffect(() => { onToolModeChangeRef.current = onToolModeChange; }, [onToolModeChange]);
   useEffect(() => { onSoundingPointRef.current = onSoundingPoint; }, [onSoundingPoint]);
+  useEffect(() => { onWeatherInspectRef.current = onWeatherInspect; }, [onWeatherInspect]);
   useEffect(() => { onSelectMcdRef.current = onSelectMcd; }, [onSelectMcd]);
   useEffect(() => { toolDrawingsRef.current = toolDrawings; }, [toolDrawings]);
   useEffect(() => {
@@ -1030,8 +1040,12 @@ export function RadarMap({
       // Phase 26B: toggle tower pills only when crossing the zoom>=6
       // threshold (see renderTowerPills) — never rebuild 203 markers per pan.
       const pillsVisible = towerPillMarkersRef.current.length > 0;
-      if (map.getZoom() >= 6 && !pillsVisible && showRadarPillsRef.current) renderTowerPills(map);
-      else if (map.getZoom() < 6 && pillsVisible) clearTowerPills();
+      if (map.getZoom() >= 5 && !pillsVisible && showRadarPillsRef.current) renderTowerPills(map);
+      else if (map.getZoom() < 5 && pillsVisible) clearTowerPills();
+      else if (pillsVisible) {
+        const op = String(Math.min(1, Math.max(0, map.getZoom() - 5)));
+        document.querySelectorAll('.ww-radar-pill').forEach((el) => { (el as HTMLElement).style.opacity = op; });
+      }
     });
 
     // Phase 25A performance: start the first radar fetch as soon as the
@@ -1364,6 +1378,19 @@ export function RadarMap({
     void updateOutlook(map);
   }, [mapReady, updateOutlook]);
 
+  // Phase 29E right-click weather inspection: browser context menu is
+  // suppressed on the map; the point goes to the page's inspect card.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const handler = (e: any) => {
+      e?.originalEvent?.preventDefault?.();
+      onWeatherInspectRef.current?.(e.lngLat.lat, e.lngLat.lng);
+    };
+    map.on('contextmenu', handler);
+    return () => { map.off('contextmenu', handler); };
+  }, [mapReady]);
+
   // Phase 30 DOT camera pilot (UDOT): opt-in, zoom-gated (>=5.5) camera layer
   // with attributed image popups. Layer is removed when the overlay is off.
   useEffect(() => {
@@ -1385,7 +1412,7 @@ export function RadarMap({
       map.addLayer({
         id: LYR,
         type: 'circle',
-        minzoom: 5.5,
+        minzoom: 4.5,
         source: SRC,
         paint: {
           'circle-radius': 5,
@@ -1584,7 +1611,7 @@ export function RadarMap({
     // zoom 5.5 hundreds of plots bury roads/labels at national zoom
     // (measured live) — clear instead of drawing. Repaints on move/zoom
     // bring them back when zooming in.
-    if (zoom < 5.5) {
+    if (zoom < 4.5) {
       canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
       return;
     }
@@ -1641,7 +1668,12 @@ export function RadarMap({
     }
     stationPositionedRef.current = positioned;
     const ctx = canvas.getContext('2d');
-    if (ctx) drawStationModels(ctx, positioned, { width, height, devicePixelRatio: dpr });
+    if (ctx) {
+      // Phase 29E: fade station plots in over zoom 4.5-5.5 instead of vanishing at a hard cutoff.
+      ctx.globalAlpha = Math.min(1, Math.max(0, zoom - 4.5));
+      drawStationModels(ctx, positioned, { width, height, devicePixelRatio: dpr });
+      ctx.globalAlpha = 1;
+    }
   }, []);
 
   const scheduleStationPaint = useCallback(() => {
@@ -2052,7 +2084,7 @@ export function RadarMap({
       if (map.getLayer(MODEL_LAYER_ID)) map.removeLayer(MODEL_LAYER_ID);
       if (map.getSource(MODEL_SOURCE_ID)) map.removeSource(MODEL_SOURCE_ID);
     };
-    if (mode !== 'Models') {
+    if (mode !== 'Models' && !modelOverlay) {
       removeModel();
       setModelStatus({ state: 'idle' });
       return;
@@ -2091,7 +2123,15 @@ export function RadarMap({
       : map.getLayer(SATELLITE_LAYER_ID)
         ? SATELLITE_LAYER_ID
         : undefined;
-    const beforeId = weatherLayerId ?? (map.getLayer(MCD_FILL_ID) ? MCD_FILL_ID : map.getLayer(WARNINGS_FILL_ID) ? WARNINGS_FILL_ID : undefined);
+    // Layering (Phase 29E): in overlay mode the model raster sits ABOVE radar
+    // (below warnings/labels) at the operator opacity; in Models mode it
+    // keeps the legacy under-weather placement at 0.75.
+    const overlayActive = mode !== 'Models' && modelOverlay;
+    const firstLabelId2 = (map.getStyle()?.layers || []).find((l: any) => l.type === 'symbol')?.id;
+    const beforeId = overlayActive
+      ? (firstLabelId2 ?? (map.getLayer(WARNINGS_FILL_ID) ? WARNINGS_FILL_ID : undefined))
+      : weatherLayerId ?? (map.getLayer(MCD_FILL_ID) ? MCD_FILL_ID : map.getLayer(WARNINGS_FILL_ID) ? WARNINGS_FILL_ID : undefined);
+    const layerOpacity = overlayActive ? Math.min(1, Math.max(0.05, modelOverlayOpacity)) : 0.75;
     try {
       const src = map.getSource(MODEL_SOURCE_ID) as maplibregl.RasterTileSource | undefined;
       if (src) {
@@ -2101,14 +2141,16 @@ export function RadarMap({
         map.addSource(MODEL_SOURCE_ID, { type: 'raster', tiles: [tileUrl], tileSize: 256 });
       }
       if (!map.getLayer(MODEL_LAYER_ID)) {
-        map.addLayer({ id: MODEL_LAYER_ID, type: 'raster', source: MODEL_SOURCE_ID, paint: { 'raster-opacity': 0.75 } }, beforeId);
+        map.addLayer({ id: MODEL_LAYER_ID, type: 'raster', source: MODEL_SOURCE_ID, paint: { 'raster-opacity': layerOpacity } }, beforeId);
+      } else {
+        map.setPaintProperty(MODEL_LAYER_ID, 'raster-opacity', layerOpacity);
       }
       setModelStatus({ state: 'ready', ...provenance, availability });
     } catch (e: any) {
       removeModel();
       setModelStatus({ state: 'unavailable', message: String(e?.message || e), ...provenance, availability: 'DATA UNAVAILABLE' });
     }
-  }, [mapReady, mode, modelId, modelField, modelRun, modelForecastHour]);
+  }, [mapReady, mode, modelId, modelField, modelRun, modelForecastHour, modelOverlay, modelOverlayOpacity]);
 
   const updateRadar = useCallback(
     async (map: MapLibreMap) => {
@@ -2833,15 +2875,19 @@ export function RadarMap({
       clearTowerPills();
       // Phase 26B: pills are a weather-zoom site picker. At national zoom
       // all ~203 DOM markers bury roads/city labels (measured live), so
-      // they only render at zoom >= 6; the moveend handler toggles them
+      // they only render at zoom >= 5; the moveend handler toggles them
       // when crossing the threshold.
-      if (map.getZoom() < 6) return;
+      // Phase 29E: fade in over zoom 5-6 instead of vanishing abruptly.
+      const pillZoom = map.getZoom();
+      if (pillZoom < 5) return;
+      const pillOpacity = String(Math.min(1, Math.max(0, pillZoom - 5)));
       const activeSite = selectedRadarSiteRef.current;
 
       RADAR_SITES.forEach((s) => {
         const isActive = s.id === activeSite || s.radarId === activeSite;
         const pill = document.createElement('div');
         pill.className = 'ww-radar-pill' + (isActive ? ' active' : '');
+        pill.style.opacity = pillOpacity;
         pill.title = `${s.name} (${s.id})`;
         pill.innerHTML = `<span class="ww-dot"></span><span>${s.radarId}</span>`;
         pill.onclick = (e) => {
@@ -2990,15 +3036,15 @@ export function RadarMap({
         if (repSrc) {
           repSrc.setData(repGeo as any);
           if (!map.getLayer(REPORT_ICON_LAYER_ID) && map.getLayer(REPORT_POINT_LAYER_ID)) {
-            map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 5.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
+            map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 4.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 1], 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
           }
         } else {
           map.addSource(REPORT_SOURCE_ID, { type: 'geojson', data: repGeo as any, cluster: true, clusterMaxZoom: 11, clusterRadius: 48 });
-          map.addLayer({ id: REPORT_CLUSTER_LAYER_ID, type: 'circle', minzoom: 5.5, source: REPORT_SOURCE_ID, filter: ['has', 'point_count'], paint: { 'circle-color': ['step', ['get', 'point_count'], '#7f1d1d', 10, '#991b1b', 25, '#dc2626'], 'circle-radius': ['step', ['get', 'point_count'], 14, 10, 18, 25, 24], 'circle-stroke-width': 2, 'circle-stroke-color': '#fecaca', 'circle-opacity': 0.92 } }, warningsBefore);
-          map.addLayer({ id: REPORT_CLUSTER_COUNT_ID, type: 'symbol', minzoom: 5.5, source: REPORT_SOURCE_ID, filter: ['has', 'point_count'], layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 11, 'text-font': ['Noto Sans Bold'] }, paint: { 'text-color': '#ffffff' } }, warningsBefore);
-          map.addLayer({ id: REPORT_HALO_LAYER_ID, type: 'circle', minzoom: 5.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': 12, 'circle-color': '#ef4444', 'circle-opacity': 0.14, 'circle-blur': 0.5 } }, warningsBefore);
-          map.addLayer({ id: REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 5.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': 8, 'circle-color': ['match', ['get', 'hazard'], 'Tornado', '#dc2626', 'Funnel Cloud', '#f97316', 'Wall Cloud', '#f59e0b', 'Hail', '#22c55e', 'Wind', '#eab308', 'Flooding', '#3b82f6', '#a855f7'], 'circle-stroke-width': 2, 'circle-stroke-color': '#ffffff' } }, warningsBefore);
-          map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 5.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
+          map.addLayer({ id: REPORT_CLUSTER_LAYER_ID, type: 'circle', minzoom: 4.5, source: REPORT_SOURCE_ID, filter: ['has', 'point_count'], paint: { 'circle-color': ['step', ['get', 'point_count'], '#7f1d1d', 10, '#991b1b', 25, '#dc2626'], 'circle-radius': ['step', ['get', 'point_count'], 14, 10, 18, 25, 24], 'circle-stroke-width': 2, 'circle-stroke-color': '#fecaca', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 0.92] } }, warningsBefore);
+          map.addLayer({ id: REPORT_CLUSTER_COUNT_ID, type: 'symbol', minzoom: 4.5, source: REPORT_SOURCE_ID, filter: ['has', 'point_count'], layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 11, 'text-font': ['Noto Sans Bold'] }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 1] } }, warningsBefore);
+          map.addLayer({ id: REPORT_HALO_LAYER_ID, type: 'circle', minzoom: 4.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': 12, 'circle-color': '#ef4444', 'circle-opacity': 0.14, 'circle-blur': 0.5 } }, warningsBefore);
+          map.addLayer({ id: REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 4.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': 8, 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 1], 'circle-color': ['match', ['get', 'hazard'], 'Tornado', '#dc2626', 'Funnel Cloud', '#f97316', 'Wall Cloud', '#f59e0b', 'Hail', '#22c55e', 'Wind', '#eab308', 'Flooding', '#3b82f6', '#a855f7'], 'circle-stroke-width': 2, 'circle-stroke-color': '#ffffff' } }, warningsBefore);
+          map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 4.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 1], 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
         }
       } else {
         removeReportLayers(map);
@@ -3022,7 +3068,7 @@ export function RadarMap({
             {
               id: SPOTTER_TRAIL_LAYER_ID,
               type: 'line',
-              minzoom: 5.5,
+              minzoom: 4.5,
               source: SPOTTER_TRAIL_SOURCE_ID,
               layout: { 'line-cap': 'round', 'line-join': 'round' },
               paint: {
@@ -3040,12 +3086,12 @@ export function RadarMap({
             {
               id: SPOTTER_HALO_LAYER_ID,
               type: 'circle',
-              minzoom: 5.5,
+              minzoom: 4.5,
               source: SPOTTER_SOURCE_ID,
               paint: {
                 'circle-radius': ['case', ['==', ['get', 'mobile'], true], 11, 7],
                 'circle-color': '#ef4444',
-                'circle-opacity': ['case', ['==', ['get', 'mobile'], true], 0.3, 0.16],
+                'circle-opacity': ['*', ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 1], ['case', ['==', ['get', 'mobile'], true], 0.3, 0.16]],
                 'circle-blur': 0.8,
               },
             },
@@ -3055,7 +3101,7 @@ export function RadarMap({
             {
               id: SPOTTER_PULSE_LAYER_ID,
               type: 'circle',
-              minzoom: 5.5,
+              minzoom: 4.5,
               source: SPOTTER_SOURCE_ID,
               filter: ['==', ['get', 'mobile'], true],
               paint: {
@@ -3063,7 +3109,7 @@ export function RadarMap({
                 'circle-color': 'rgba(255, 45, 45, 0)',
                 'circle-stroke-width': 2,
                 'circle-stroke-color': '#ff3b3b',
-                'circle-stroke-opacity': 0.5,
+                'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 0.5],
               },
             },
             reportLayerBefore
@@ -3072,12 +3118,12 @@ export function RadarMap({
             {
               id: SPOTTER_POSITION_LAYER_ID,
               type: 'circle',
-              minzoom: 5.5,
+              minzoom: 4.5,
               source: SPOTTER_SOURCE_ID,
               paint: {
                 'circle-radius': ['case', ['==', ['get', 'mobile'], true], 5, 3.5],
                 'circle-color': ['case', ['==', ['get', 'mobile'], true], '#ff1f1f', '#dc2626'],
-                'circle-opacity': 0.96,
+                'circle-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0, 6, 0.96],
                 'circle-stroke-width': 1.25,
                 'circle-stroke-color': '#ffffff',
               },

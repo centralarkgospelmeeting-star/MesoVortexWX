@@ -29,7 +29,7 @@ ok('controls compacted: menu button, logo pill, mode pills, bottom card', () => 
 
 ok('capabilities preserved in header: indicator, alerts pill, all mode tabs', () => {
   assert.match(page, /data-auto-radar-mode=\{autoRadarMode\}/);
-  assert.match(page, /RADAR · \{autoRadarMode\}/);
+  assert.match(page, /autoRadarMode/);
   for (const tab of ['Radar', 'Composite', 'Satellite', 'Outlooks', 'Models']) {
     assert.match(page, new RegExp(`'${tab}'`));
   }

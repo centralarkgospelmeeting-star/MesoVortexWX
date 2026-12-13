@@ -9,9 +9,9 @@ let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log('ok - ' + name); };
 
 ok('tower pills are zoom-gated (>=6) with threshold-crossing toggle', () => {
-  assert.match(radarMap, /if \(map\.getZoom\(\) < 6\) return;/);
-  assert.match(radarMap, /map\.getZoom\(\) >= 6 && !pillsVisible && showRadarPillsRef\.current/);
-  assert.match(radarMap, /else if \(map\.getZoom\(\) < 6 && pillsVisible\) clearTowerPills\(\);/);
+  assert.match(radarMap, /pillZoom < 5/);
+  assert.match(radarMap, /map\.getZoom\(\) >= 5 && !pillsVisible && showRadarPillsRef\.current/);
+  assert.match(radarMap, /else if \(map\.getZoom\(\) < 5 && pillsVisible\) clearTowerPills\(\);/);
   // per-site click/warm behavior retained behind the gate
   assert.match(radarMap, /pill\.onmouseenter = \(\) => onWarmSiteRef\.current\?\.\(s\.id\);/);
 });

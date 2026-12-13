@@ -35,7 +35,7 @@ ok('M3 cameras: midwest proxy routes host-restricted, layer zoom-gated', () => {
   assert.match(img, /cctv\.travelmidwest\.com/);
   assert.match(img, /camera image host not allowed/);
   assert.match(read('components/RadarMap.tsx'), /mv-cameras-layer/);
-  assert.match(read('components/RadarMap.tsx'), /minzoom: 5\.5/);
+  assert.match(read('components/RadarMap.tsx'), /minzoom: 4\.5/);
   assert.match(read('lib/data-sources.ts'), /Travel Midwest traffic cameras \(pilot/);
 });
 
