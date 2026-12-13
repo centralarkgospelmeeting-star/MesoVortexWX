@@ -20,7 +20,7 @@ import { MCDModal } from '../components/MCDModal';
 import { SatelliteHistoryPanel } from '../components/satellite/SatelliteHistoryPanel';
 import { AlertSettingsPanel } from '../components/AlertSettingsPanel';
 import { RADAR_SITES } from '../lib/radar-config';
-import { isDaytimeAt } from '../lib/solar';
+import { isDaytimeAt, sunTimes } from '../lib/solar';
 import { getRadarCapability } from '../lib/radar/capability-matrix';
 import { useFastAlerts } from '../lib/alerts/use-fast-alerts';
 import { DATA_SOURCES, DATA_SOURCE_STATUS_LABEL, type DataSourceStatus } from '../lib/data-sources';
@@ -3664,6 +3664,17 @@ export default function MesoVortexWorkstation() {
                 >
                   Adaptive
                 </button>
+                {themeMode === 'adaptive' && (() => {
+                  const now = new Date();
+                  const day = isDaytimeAt(mapCenter.lat, mapCenter.lon, now);
+                  const times = sunTimes(mapCenter.lat, mapCenter.lon, now);
+                  const next = day ? times?.sunset : times?.sunrise;
+                  return (
+                    <div data-adaptive-period="true" className="w-full text-[10px] text-slate-500">
+                      Adaptive: {day ? 'Day' : 'Night'} at map center{next ? ` · switches ${next.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ' (polar)'}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
             <div className="mt-4 border-t border-slate-800 pt-3">
@@ -3902,7 +3913,15 @@ export default function MesoVortexWorkstation() {
 
           {openPanel === 'Models' && (
             <div className="space-y-2 text-[11px] text-slate-300">
-              <ForecastWorkspace />
+              <ForecastWorkspace vtxInputs={{
+                alerts: {
+                  warnings: styledAlerts.filter((a) => a.category === 'warning').length,
+                  watches: styledAlerts.filter((a) => a.category === 'watch').length,
+                  advisories: styledAlerts.filter((a) => a.category === 'advisory' || a.category === 'statement' || a.category === 'other').length,
+                  total: styledAlerts.length,
+                },
+                spc: { label: activeOutlookProduct.label, day: activeOutlookDay, hazard: spcHazard },
+              }} />
               <input value={modelSearch} onChange={(e)=>setModelSearch(e.target.value)} placeholder="Search models..." className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] text-slate-200 outline-none placeholder:text-slate-500" />
               <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Model</div>
                 <select value={modelId} onChange={(e)=>{ const id=e.target.value; setModelId(id); setModelField(modelFieldForSelection(id, modelField)); }} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] font-semibold text-slate-200 outline-none">

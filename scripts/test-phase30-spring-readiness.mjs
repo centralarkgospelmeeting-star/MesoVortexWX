@@ -39,6 +39,25 @@ ok('M3 cameras: midwest proxy routes host-restricted, layer zoom-gated', () => {
   assert.match(read('lib/data-sources.ts'), /Travel Midwest traffic cameras \(pilot/);
 });
 
+ok('M4 SW: network-first fetch handler + v3 cache (no stale bundles)', () => {
+  const sw = read('public/service-worker.js');
+  assert.match(sw, /mesovortexwx-shell-v3/);
+  assert.match(sw, /Network-first \(like navigations\)/);
+});
+
+ok('M4 VTX foundation: deterministic briefing wired into ForecastWorkspace', () => {
+  const vtx = read('lib/vtx-summary.ts');
+  assert.match(vtx, /buildVerifiedBriefing/);
+  assert.match(vtx, /DATA UNAVAILABLE/);
+  assert.match(read('components/model/ForecastWorkspace.tsx'), /data-vtx-briefing="true"/);
+  assert.match(page, /vtxInputs=\{\{/);
+});
+
+ok('M4 adaptive: period label shows current phase at map center', () => {
+  assert.match(page, /data-adaptive-period="true"/);
+  assert.match(page, /sunTimes\(mapCenter\.lat, mapCenter\.lon, now\)/);
+});
+
 ok('phase 30 suite wired into verification', () => {
   assert.match(pkg.scripts['test:verify'], /test-phase30-spring-readiness\.mjs/);
 });

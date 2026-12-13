@@ -1,7 +1,9 @@
 // Phase 28A live fix: bump on every deploy that changes the shell. With a
 // static v1 the browser never saw a SW update, and the offline '/' fallback
 // could serve a previous build's HTML+chunks after a server restart.
-const CACHE_NAME = 'mesovortexwx-shell-v2';
+// Phase 30: bumped again — cache-first static handling served stale dev
+// chunks (stable URLs) indefinitely; fetch handler is now network-first.
+const CACHE_NAME = 'mesovortexwx-shell-v3';
 const APP_SHELL = ['/'];
 
 self.addEventListener('install', (event) => {
@@ -41,13 +43,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Network-first (like navigations): hashed prod chunks still hit the HTTP
+  // cache, while dev/stable URLs and deploys never serve stale bundles.
+  // Offline falls back to cache.
   event.respondWith(
-    caches.match(request).then((cached) => cached || fetch(request).then((response) => {
-      if (response.ok && response.type === 'basic') {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-      }
-      return response;
-    }))
+    fetch(request)
+      .then((response) => {
+        if (response.ok && response.type === 'basic') {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      })
+      .catch(async () => (await caches.match(request)) || Response.error())
   );
 });

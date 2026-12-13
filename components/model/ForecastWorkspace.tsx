@@ -2,6 +2,7 @@
 
 import { releaseTrackDModelMatrix, type ModelCapabilityRow } from '../../lib/model-capability-matrix';
 import { hrrrVsRap, hrrrVsGfs, runToRun } from '../../lib/model-comparison';
+import { buildVerifiedBriefing, type VtxInputs } from '../../lib/vtx-summary';
 
 const STATUS_TONE: Record<string, string> = {
   IMPLEMENTED: 'border-emerald-500 text-emerald-300',
@@ -10,14 +11,22 @@ const STATUS_TONE: Record<string, string> = {
 };
 
 /** Release Track D Forecast Workspace header + Model Capability Matrix. */
-export function ForecastWorkspace() {
+export function ForecastWorkspace({ vtxInputs }: { vtxInputs?: VtxInputs | null } = {}) {
   const matrix: ModelCapabilityRow[] = releaseTrackDModelMatrix();
+  const briefing = buildVerifiedBriefing(vtxInputs ?? { alerts: null, spc: null });
   return (
     <div data-forecast-workspace="true" className="space-y-2">
       <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">Forecast Workspace</div>
       {/* Phase 26: removed four dead label-only boxes that looked like
           controls but did nothing (AI-generated-layout smell). The real
           model/run/hour/product selectors live in the panel below. */}
+      <div data-vtx-briefing="true" className="rounded border border-cyan-900 bg-cyan-950/20 px-2 py-1.5">
+        <div className="text-[10px] font-black uppercase tracking-wider text-cyan-300">Verified-data briefing (VTX foundation)</div>
+        {briefing.lines.map((line) => (
+          <div key={line} className="mt-0.5 text-[10px] leading-snug text-slate-200">{line}</div>
+        ))}
+        <div className="mt-1 text-[9px] text-slate-500">Sources: {briefing.sources.join(' · ') || 'none supplied'} · Deterministic restatement of supplied verified data; no generated meteorology.</div>
+      </div>
       <div className="overflow-x-auto rounded border border-slate-800" data-model-capability-matrix="true">
         <table className="w-full text-[10px]">
           <thead><tr className="border-b border-slate-800 text-slate-500"><th className="px-1.5 py-1 text-left">Model</th><th className="px-1.5 py-1">Status</th><th className="px-1.5 py-1">Fields</th></tr></thead>
