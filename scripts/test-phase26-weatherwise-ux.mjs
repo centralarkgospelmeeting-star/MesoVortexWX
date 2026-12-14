@@ -30,8 +30,7 @@ ok('hamburger drawer and Fast Alerts are mutually exclusive (unless pinned)', ()
   assert.match(page, /if \(!menuOpen\) return;\s*if \(!alertSettings\.sidebarPinned\) setAlertsOpen\(false\);/s);
 });
 
-ok('map-first anchors preserved: auto-radar indicator + alerts pill in top nav', () => {
-  assert.match(page, /data-auto-radar-mode=\{autoRadarMode\}/);
+ok('map-first anchors preserved: alerts pill in top nav', () => {
   assert.match(page, /data-top-nav="true"/);
 });
 

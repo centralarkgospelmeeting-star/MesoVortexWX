@@ -8,10 +8,11 @@ const pkg = JSON.parse(read('package.json'));
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log('ok - ' + name); };
 
-ok('tower pills are zoom-gated (>=6) with threshold-crossing toggle', () => {
-  assert.match(radarMap, /const nationalOnly = pillZoom < 5;/);
-  assert.match(radarMap, /if \(showRadarPillsRef\.current && z >= 5 && pillCount <= 1\) renderTowerPills\(map\);/);
-  assert.match(radarMap, /else if \(showRadarPillsRef\.current && z < 5 && pillCount !== 1\) renderTowerPills\(map\);/);
+ok('tower pills always visible at every zoom (sampled at national zoom)', () => {
+  assert.match(radarMap, /sampleSitesByGrid/);
+  assert.doesNotMatch(radarMap, /nationalOnly = pillZoom < 5;/);
+  assert.doesNotMatch(radarMap, /if \(showRadarPillsRef\.current && z >= 5 && pillCount <= 1\)/);
+  assert.doesNotMatch(radarMap, /else if \(showRadarPillsRef\.current && z < 5 && pillCount !== 1\)/);
   // per-site click/warm behavior retained behind the gate
   assert.match(radarMap, /pill\.onmouseenter = \(\) => onWarmSiteRef\.current\?\.\(s\.id\);/);
 });

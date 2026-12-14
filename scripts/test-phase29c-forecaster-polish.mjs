@@ -9,9 +9,10 @@ const pkg = JSON.parse(read('package.json'));
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log('ok - ' + name); };
 
-ok('quick Sounding button in top bar arms pick mode in 1 click', () => {
-  assert.match(page, /data-sounding-quick="true"/);
-  assert.match(page, /setToolMode\('sounding'\); setSoundingPickArmed\(true\)/);
+ok('quick Sounding button moved to menu (out of top bar)', () => {
+  const page = read('app/page.tsx');
+  assert.doesNotMatch(page, /data-sounding-quick="true"/);
+  assert.match(page, /Point Sounding — Skew-T \+ Hodograph/);
 });
 
 ok('headline indices strip above charts in sounding panel', () => {

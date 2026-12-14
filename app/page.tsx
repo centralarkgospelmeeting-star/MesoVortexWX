@@ -2778,51 +2778,6 @@ export default function MesoVortexWorkstation() {
           >
             ☰
           </button>
-          <div data-broadcast-chrome="true" className="flex items-center rounded-full border border-slate-700 bg-[#181c22]/85 p-0.5 shadow-lg backdrop-blur-sm">
-            <button
-              type="button"
-              onClick={() => handleSelectBasemap('custom-weather')}
-              aria-label="Switch to the custom weather basemap"
-              className={`rounded-full px-3 py-1 text-[10px] font-black tracking-wide transition cursor-pointer ${
-                basemap === 'custom-weather'
-                  ? 'bg-sky-600 text-white shadow-sm border border-sky-500'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-              title="Basemap: switch to the custom weather basemap"
-            >
-              ◐<span className="hidden min-[800px]:inline"> Basemap</span>
-            </button>
-          </div>
-          <button
-            type="button"
-            data-auto-radar-mode={autoRadarMode}
-            onClick={() => { setRadarWorkspaceSection('site'); setRadarWorkspaceOpen(true); setMenuOpen(false); }}
-            aria-label={`Radar mode ${autoRadarMode}. Open radar site controls`}
-            title={autoRadarMode === 'LOCKED'
-              ? 'Radar locked: the site will not change while you pan. Click to open Radar site controls.'
-              : autoRadarMode === 'AUTO'
-                ? 'Auto radar: the site follows the nearest NEXRAD to the map center. Click to open Radar site controls.'
-                : 'Manual radar: auto-follow is off. Click to choose a site or enable Auto in Radar controls.'}
-            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[10px] font-black tracking-wide shadow-lg transition cursor-pointer ${
-              autoRadarMode === 'LOCKED'
-                ? 'border-amber-500/60 bg-amber-950/80 text-amber-200 hover:bg-amber-900/80'
-                : autoRadarMode === 'AUTO'
-                  ? 'border-emerald-500/60 bg-emerald-950/80 text-emerald-200 hover:bg-emerald-900/80'
-                  : 'border-slate-600 bg-[#181c22] text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            <span className={`h-1.5 w-1.5 rounded-full ${autoRadarMode === 'LOCKED' ? 'bg-amber-400' : autoRadarMode === 'AUTO' ? 'bg-emerald-400' : 'bg-slate-400'}`} />
-            <span className="hidden sm:inline">RADAR · </span>{autoRadarMode}
-          </button>
-          <button
-            type="button"
-            data-sounding-quick="true"
-            title="Point sounding: arms the map — click anywhere to place the sounding (Skew-T, hodograph, indices)"
-            onClick={() => { setAnalysisPoint((prev) => prev ?? { lat: mapCenter.lat, lon: mapCenter.lon }); setToolMode('sounding'); setSoundingPickArmed(true); }}
-            className="flex items-center gap-1 rounded-full border border-cyan-700 bg-cyan-950/60 px-2.5 py-1.5 text-[10px] font-black tracking-wide text-cyan-200 shadow-lg hover:bg-cyan-900/60"
-          >
-            ◎<span className="hidden sm:inline">Sounding</span>
-          </button>
         </div>
 
         <div data-broadcast-chrome="true" className="pointer-events-auto flex min-w-0 max-w-full flex-1 flex-col items-center">

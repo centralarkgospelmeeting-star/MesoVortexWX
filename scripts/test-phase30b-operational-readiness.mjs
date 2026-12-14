@@ -70,7 +70,8 @@ ok('National overlay presentation stays visible but simplified', () => {
   assert.match(radarMap, /minzoom: 3\.5/);
   assert.match(radarMap, /'circle-opacity': \['interpolate', \['linear'\], \['zoom'\], 3\.5, 0\.35, 5\.5, 0\.7, 7, 0\.95/);
   assert.match(radarMap, /minzoom: 5\.5[\s\S]{0,400}?'text-opacity': \['interpolate'[\s\S]{0,120}/);
-  assert.match(radarMap, /const nationalOnly = pillZoom < 5;/);
+  assert.match(radarMap, /sampleSitesByGrid/);
+  assert.doesNotMatch(radarMap, /nationalOnly = pillZoom < 5;/);
   assert.match(radarMap, /sampleByGrid|sampleCameras/);
   assert.doesNotMatch(radarMap, /cluster: true/);
   assert.doesNotMatch(radarMap, /point_count/);
@@ -95,12 +96,14 @@ ok('Radar workspace size limits are explicit', () => {
   assert.match(ws, /lg:w-\[min\(30rem,calc\(48vw-1rem\)\)\]/);
 });
 
-ok('Control hierarchy cleanup (Basemap / Radar / Sounding)', () => {
+ok('Control hierarchy cleanup (Basemap / Radar / Sounding moved out of header)', () => {
   const page = read('app/page.tsx');
-  assert.match(page, /aria-label="Switch to the custom weather basemap"/);
-  assert.match(page, /> Basemap<\/span>/);
-  assert.match(page, /onClick=\{\(\) => \{ setRadarWorkspaceSection\('site'\); setRadarWorkspaceOpen\(true\); setMenuOpen\(false\); \}\}/);
-  assert.match(page, /title="Point sounding: arms the map/);
+  // Basemap, Radar chip, Sounding moved out of top header into menu/workspace
+  assert.doesNotMatch(page, /RADAR · /);
+  assert.doesNotMatch(page, /data-sounding-quick/);
+  // Basemap and Sounding still accessible via menu
+  assert.match(page, /handleSelectBasemap/);
+  assert.match(page, /Point Sounding/);
 });
 
 console.log(`Phase 30B operational readiness: ${n} checks passed`);

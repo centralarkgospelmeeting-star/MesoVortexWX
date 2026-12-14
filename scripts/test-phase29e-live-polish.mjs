@@ -13,15 +13,14 @@ const ok = (name, fn) => { fn(); n++; console.log('ok - ' + name); };
 
 ok('1: header does not wrap/grow at narrow widths', () => {
   assert.match(page, /data-top-nav="true" className="pointer-events-none absolute inset-x-0 top-\[38px\] z-40 flex flex-nowrap/);
-  assert.match(page, /hidden min-\[800px\]:inline"> Basemap<\/span>/);
   assert.match(page, /hidden sm:inline">MesoVortex/);
   assert.match(page, /\[scrollbar-width:none\]/);
 });
 
 ok('2: overlays fade by zoom instead of hard disappearance', () => {
-  assert.match(radarMap, /ctx\.globalAlpha = Math\.min\(1, Math\.max\(0, zoom - 3\.5\)\)/);
+  assert.match(radarMap, /ctx\.globalAlpha = Math\.min\(1, Math\.max\(0\.4, zoom - 3\.5\)\)/);
   assert.match(radarMap, /'circle-opacity': \['interpolate', \['linear'\], \['zoom'\], 3\.5, 0\.1, 5\.5, 0\.7, 7, 1\]/);
-  assert.match(radarMap, /pillZoom < 5/);
+  assert.match(radarMap, /pillZoom < 7/);
 });
 
 ok('3: sounding freshness — freshest cycle first + age chip', () => {

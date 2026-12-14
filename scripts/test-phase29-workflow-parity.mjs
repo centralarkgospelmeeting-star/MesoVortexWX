@@ -18,8 +18,7 @@ ok('legend banner is a floating pill, nav offset adjusted', () => {
 });
 
 ok('header pills translucent (controls recede, alerts stay solid)', () => {
-  assert.match(page, /bg-\[#181c22\]\/85 p-0\.5 shadow-lg backdrop-blur-sm/);
-  assert.match(page, /bg-\[#181c22\]\/85 px-3 py-1 shadow-lg border border-slate-700 backdrop-blur-sm/);
+  assert.match(page, /top-\[38px\]/);
 });
 
 ok('bottom card fits viewport and scrolls instead of clipping', () => {

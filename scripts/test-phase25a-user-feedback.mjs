@@ -10,21 +10,14 @@ const pkg = JSON.parse(read('package.json'));
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log('ok - ' + name); };
 
-ok('persistent AUTO/LOCKED/MANUAL indicator in top bar', () => {
-  assert.match(page, /data-auto-radar-mode=\{autoRadarMode\}/);
-  assert.match(page, /const autoRadarMode: 'AUTO' \| 'LOCKED' \| 'MANUAL' = radarLocked \? 'LOCKED' : autoRadar \? 'AUTO' : 'MANUAL';/);
-  assert.match(page, /autoRadarMode/);
-  assert.match(page, /Radar locked: the site will not change while you pan/);
-  assert.match(page, /Auto radar: the site follows the nearest NEXRAD/);
-  assert.match(page, /Manual radar: auto-follow is off/);
+ok('header clutter removed — Radar Manual chip moved out of top nav', () => {
+  const page = read('app/page.tsx');
+  assert.doesNotMatch(page, /data-auto-radar-mode/);
 });
 
-ok('indicator sits in the always-visible top nav, not only the workspace', () => {
-  const indicator = page.indexOf('data-auto-radar-mode');
-  const topNav = page.indexOf('data-top-nav="true"');
-  assert.ok(indicator > topNav, 'indicator must be inside/after top-nav start');
-  // workspace lock control still exists alongside it
-  assert.match(read('components/RadarWorkspace.tsx'), /data-radar-lock="true"/);
+ok('indicator removed from top nav', () => {
+  const page = read('app/page.tsx');
+  assert.doesNotMatch(page, /data-auto-radar-mode/);
 });
 
 ok('radar starts on style.load (earlier first useful image), exactly once', () => {

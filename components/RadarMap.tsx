@@ -397,6 +397,32 @@ function sampleReports(features: any[], zoom: number): any[] {
   return sampleByGrid(features, 3);
 }
 
+/** Sample radar tower sites by zoom: national zoom shows a sparse grid of real
+ *  sites (never zero), regional zoom shows more, local zoom shows all. Sites
+ *  have lon/lat directly (not GeoJSON coordinates). */
+function sampleSitesByGrid(sites: any[], zoom: number): any[] {
+  if (zoom >= 7) return sites;
+  if (zoom >= 5.5) return sampleByGridSites(sites, 0.75);
+  if (zoom >= 4.5) return sampleByGridSites(sites, 2);
+  return sampleByGridSites(sites, 4);
+}
+
+/** Grid-based sampling for plain site objects with lon/lat properties. */
+function sampleByGridSites(sites: any[], cellSizeDegrees: number): any[] {
+  const grid = new Map<string, any>();
+  const result: any[] = [];
+  for (const s of sites) {
+    if (!Number.isFinite(s.lon) || !Number.isFinite(s.lat)) continue;
+    const key = `${Math.floor(s.lon / cellSizeDegrees)},${Math.floor(s.lat / cellSizeDegrees)}`;
+    if (!grid.has(key)) {
+      grid.set(key, s);
+      result.push(s);
+    }
+  }
+  if (result.length === 0 && sites.length > 0) result.push(sites[0]);
+  return result;
+}
+
 /** Escape untrusted upstream text before it reaches MapLibre's setHTML. */
 function escapeHtml(value: unknown): string {
   return String(value ?? '')
@@ -1117,16 +1143,13 @@ export function RadarMap({
       onCameraChangeRef.current?.({ lat: center.lat, lon: center.lng, zoom: map.getZoom() });
       // Phase 18A: optional auto radar selection follows the viewport center.
       onAutoRadarSelectionRef.current?.(center.lat, center.lng);
-      // Phase 30B: crossing zoom 5 swaps between the national active-site pill
-      // and the full site picker; never rebuild 203 markers per pan.
+      // Phase 31 national presence: tower sites always visible at every zoom,
+      // sampled by grid below zoom 5. Never remove entire categories.
       const z = map.getZoom();
-      const pillCount = towerPillMarkersRef.current.length;
-      if (showRadarPillsRef.current && z >= 5 && pillCount <= 1) renderTowerPills(map);
-      else if (showRadarPillsRef.current && z < 5 && pillCount !== 1) renderTowerPills(map);
-      else if (pillCount && z >= 5) {
-        const op = String(Math.min(1, Math.max(0, z - 5)));
-        document.querySelectorAll('.ww-radar-pill').forEach((el) => { (el as HTMLElement).style.opacity = op; });
-      }
+      if (showRadarPillsRef.current) renderTowerPills(map);
+      // Fade pills in from zoom 3.5 to full at zoom 7.
+      const op = String(Math.min(1, Math.max(0.4, z - 3.5)));
+      document.querySelectorAll('.ww-radar-pill').forEach((el) => { (el as HTMLElement).style.opacity = op; });
     });
 
     // Phase 25A performance: start the first radar fetch as soon as the
@@ -1782,9 +1805,11 @@ export function RadarMap({
     stationPositionedRef.current = positioned;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      // Phase 31 national presence: fade station plots in over zoom 3.5-5.5 so
-      // representatives are visible at national zoom instead of disappearing.
-      ctx.globalAlpha = Math.min(1, Math.max(0, zoom - 3.5));
+      // Phase 31 national presence: station models always visible at national
+      // zoom, fading in from zoom 3.5 (0.4 opacity) to full at 4.5.
+      // declusterStationPlots already reduces density; we never clear the
+      // canvas entirely.
+      ctx.globalAlpha = Math.min(1, Math.max(0.4, zoom - 3.5));
       drawStationModels(ctx, positioned, { width, height, devicePixelRatio: dpr });
       ctx.globalAlpha = 1;
     }
@@ -3000,22 +3025,24 @@ export function RadarMap({
   const renderTowerPills = useCallback(
     (map: MapLibreMap) => {
       clearTowerPills();
-      // Phase 30B national presentation: never hide the only orientation cue.
-      // Below zoom 5 render just the addressed site; from 5 render the full
-      // site picker, fading in over 5-6 instead of appearing abruptly.
+      // Phase 31 national presence: radar tower sites always visible at every
+      // zoom. Below zoom 5, show a representative sample (one per 4-degree
+      // cell) instead of only the active site. From zoom 5, show all sites.
+      // Never removes entire categories — density reduces, never hits zero.
       const pillZoom = map.getZoom();
-      const nationalOnly = pillZoom < 5;
-      const pillOpacity = String(nationalOnly ? 0.9 : Math.min(1, Math.max(0, pillZoom - 5)));
+      const pillOpacity = String(Math.min(1, Math.max(0.4, pillZoom - 3.5)));
       const activeSite = selectedRadarSiteRef.current;
 
-      RADAR_SITES.forEach((s) => {
+      const sites = pillZoom < 5
+        ? sampleSitesByGrid(RADAR_SITES, 4)
+        : RADAR_SITES;
+
+      sites.forEach((s) => {
         const isActive = s.id === activeSite || s.radarId === activeSite;
-        if (nationalOnly && !isActive) return;
         const pill = document.createElement('div');
         pill.className = 'ww-radar-pill' + (isActive ? ' active' : '');
         pill.style.opacity = pillOpacity;
-        // Phase 30A pill discipline: compact pills at low zoom so 203 markers
-        // don't bury labels; full size from zoom 7.
+        // Compact pills at low zoom so markers don't bury labels; full size from zoom 7.
         if (pillZoom < 7) { pill.style.fontSize = '8px'; pill.style.padding = '2px 6px'; }
         pill.title = `${s.name} (${s.id})`;
         pill.innerHTML = `<span class="ww-dot"></span><span>${s.radarId}</span>`;
@@ -3023,8 +3050,7 @@ export function RadarMap({
           e.stopPropagation();
           onSelectSiteRef.current?.(s.id);
         };
-        // Phase 22: hovering a tower pill is visible intent — warm that site's
-        // volume before the click so the switch lands on a cached scan.
+        // Hovering a tower pill is visible intent — warm that site's volume.
         pill.onmouseenter = () => onWarmSiteRef.current?.(s.id);
 
         const marker = new maplibregl.Marker({ element: pill })
