@@ -1487,8 +1487,9 @@ export function RadarMap({
       if (map.getSource(SRC)) map.removeSource(SRC);
       return;
     }
-    const existing = map.getSource(SRC) as maplibregl.GeoJSONSource | undefined;
-    if (!existing) {
+    let src = map.getSource(SRC) as maplibregl.GeoJSONSource | undefined;
+    if (!src) {
+      console.warn('[RadarMap] setData guard: source missing, creating', SRC, LYR);
       map.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
         id: LYR,
@@ -1504,13 +1505,22 @@ export function RadarMap({
           'circle-stroke-color': '#ffffff',
         },
       });
+      src = map.getSource(SRC) as maplibregl.GeoJSONSource;
+    }
+    if (!src) {
+      console.error('[RadarMap] setData guard: failed to obtain source', SRC, LYR);
+      return;
     }
     // Resample on every zoom change: national zoom shows a sparse grid of real
     // cameras (never zero), local zoom shows all. No count bubbles, no clusters.
     const refresh = () => {
-      const z = map.getZoom();
-      const sampled = sampleCameras(allFeatures, z);
-      existing!.setData({ type: 'FeatureCollection', features: sampled } as any);
+      try {
+        const z = map.getZoom();
+        const sampled = sampleCameras(allFeatures, z);
+        src.setData({ type: 'FeatureCollection', features: sampled } as any);
+      } catch (err) {
+        console.error('[RadarMap] setData failed for source', SRC, LYR, err);
+      }
     };
     refresh();
     map.on('zoom', refresh);
@@ -3151,15 +3161,9 @@ export function RadarMap({
 
       // Reports layer (events) - above radar, below warnings
       if (showSpotterReportsRef.current) {
-        const repSrc = map.getSource(REPORT_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-        if (repSrc) {
-          // Resample on zoom: always show real reports, never count bubbles.
-          const sampled = sampleReports(reports, map.getZoom());
-          repSrc!.setData({ type: 'FeatureCollection', features: sampled } as any);
-          if (!map.getLayer(REPORT_ICON_LAYER_ID) && map.getLayer(REPORT_POINT_LAYER_ID)) {
-            map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 5.5, source: REPORT_SOURCE_ID, layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 5.5, 0, 6.5, 1], 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
-          }
-        } else {
+        let repSrc = map.getSource(REPORT_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+        if (!repSrc) {
+          console.warn('[RadarMap] setData guard: source missing, creating', REPORT_SOURCE_ID, REPORT_POINT_LAYER_ID);
           map.addSource(REPORT_SOURCE_ID, { type: 'geojson', data: { type: 'FeatureCollection', features: sampleReports(reports, map.getZoom()) } });
           // Halo — faint red glow behind each report, visible from national zoom
           map.addLayer({ id: REPORT_HALO_LAYER_ID, type: 'circle', minzoom: 3.5, source: REPORT_SOURCE_ID, paint: { 'circle-radius': 12, 'circle-color': '#ef4444', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0, 5.5, 0.14], 'circle-blur': 0.5 } }, warningsBefore);
@@ -3167,12 +3171,27 @@ export function RadarMap({
           map.addLayer({ id: REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 3.5, source: REPORT_SOURCE_ID, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 2.5, 5.5, 5, 7, 8], 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.1, 5.5, 0.7, 7, 1], 'circle-color': ['match', ['get', 'hazard'], 'Tornado', '#dc2626', 'Funnel Cloud', '#f97316', 'Wall Cloud', '#f59e0b', 'Hail', '#22c55e', 'Wind', '#eab308', 'Flooding', '#3b82f6', '#a855f7'], 'circle-stroke-width': 1.5, 'circle-stroke-color': '#ffffff' } }, warningsBefore);
           // Hazard icons — fade in from zoom 5.5, full at 6.5+
           map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 5.5, source: REPORT_SOURCE_ID, layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': ['interpolate', ['linear'], ['zoom'], 5.5, 8, 7, 10], 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 5.5, 0, 6.5, 1], 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
+          repSrc = map.getSource(REPORT_SOURCE_ID) as maplibregl.GeoJSONSource;
         }
-        // Re-sample when zoom changes so density adjusts smoothly
-        map.on('zoom', () => {
+        if (!repSrc) {
+          console.error('[RadarMap] setData guard: failed to obtain source', REPORT_SOURCE_ID, REPORT_POINT_LAYER_ID);
+        } else {
+          // Resample on zoom: always show real reports, never count bubbles.
           const sampled = sampleReports(reports, map.getZoom());
-          repSrc!.setData({ type: 'FeatureCollection', features: sampled } as any);
-        });
+          repSrc.setData({ type: 'FeatureCollection', features: sampled } as any);
+          if (!map.getLayer(REPORT_ICON_LAYER_ID) && map.getLayer(REPORT_POINT_LAYER_ID)) {
+            map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 5.5, source: REPORT_SOURCE_ID, layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 5.5, 0, 6.5, 1], 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
+          }
+          // Re-sample when zoom changes so density adjusts smoothly
+          map.on('zoom', () => {
+            try {
+              const sampled = sampleReports(reports, map.getZoom());
+              repSrc.setData({ type: 'FeatureCollection', features: sampled } as any);
+            } catch (err) {
+              console.error('[RadarMap] setData failed for source', REPORT_SOURCE_ID, REPORT_POINT_LAYER_ID, err);
+            }
+          });
+        }
       } else {
         removeReportLayers(map);
       }
