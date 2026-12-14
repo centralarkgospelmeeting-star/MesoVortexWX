@@ -3801,6 +3801,15 @@ export default function MesoVortexWorkstation() {
                   );
                 })()}
               </div>
+              <button
+                key="ToggleCameras"
+                type="button"
+                data-menu-cameras="true"
+                onClick={() => { setShowCameras((v) => !v); setMenuOpen(false); }}
+                className={`w-full rounded-lg px-3 py-2 text-left text-sm font-semibold transition ${showCameras ? 'bg-cyan-900/30 text-cyan-200 border border-cyan-700' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`}
+              >
+                {showCameras ? 'Hide' : 'Show'} Weather &amp; Traffic Cameras
+              </button>
             </div>
             <div className="mt-4 border-t border-slate-800 pt-3">
               <button

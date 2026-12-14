@@ -19,6 +19,7 @@ type Props = {
   onOpenThreatMatrix?: () => void;
   onOpenQuadView?: () => void;
   onOpenMetar?: () => void;
+  onToggleCameras?: () => void;
 };
 
 export function MainMenuDrawer({
@@ -37,6 +38,7 @@ export function MainMenuDrawer({
   onOpenThreatMatrix,
   onOpenQuadView,
   onOpenMetar,
+  onToggleCameras,
 }: Props) {
   if (!isOpen) return null;
 
@@ -93,9 +95,12 @@ export function MainMenuDrawer({
               <span>✈️</span> Aviation Recon Flights (NOAA)
             </div>
 
-            <div className="rounded-xl p-2 hover:bg-slate-900 text-slate-300 font-medium transition cursor-pointer flex items-center gap-2">
+            <button
+              onClick={() => { onToggleCameras?.(); onClose(); }}
+              className="w-full text-left rounded-xl p-2 hover:bg-slate-900 text-slate-300 font-medium transition cursor-pointer flex items-center gap-2 border border-transparent hover:border-cyan-500/30"
+            >
               <span>📹</span> Weather &amp; Traffic Cameras
-            </div>
+            </button>
 
             <div className="rounded-xl p-2 hover:bg-slate-900 text-slate-300 font-medium transition cursor-pointer flex items-center gap-2">
               <span>⚡</span> GLM Optical Lightning (GOES-19)
