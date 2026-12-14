@@ -13,6 +13,8 @@ export type LiveCrossSectionSweep = {
   /** Alias of `values` for reflectivity callers. */
   reflectivityDbz: Array<number | null>;
   beamHeightFtAboveRadar: Array<number | null>;
+  /** Ground distance from the radar to each sampled column, in km. */
+  rangeKm: Array<number | null>;
 };
 
 export type LiveCrossSectionProduct = 'ref' | 'vel' | 'cc' | 'zdr' | 'kdp' | 'phi' | 'sw';

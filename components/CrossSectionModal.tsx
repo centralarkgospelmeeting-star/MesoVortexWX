@@ -135,7 +135,7 @@ const LEGENDS: Record<XsecProduct, { label: string; unit: string; ticks: Array<{
 };
 
 export function CrossSectionModal({ data, onClose }: Props) {
-  const [hover, setHover] = useState<{ distanceKm: number; heightFt: number; heightKm: number; value: number; elevation: number } | null>(null);
+  const [hover, setHover] = useState<{ distanceKm: number; heightFt: number; heightKm: number; rangeKm: number | null; value: number; elevation: number } | null>(null);
   const legend = LEGENDS[data.product] ?? LEGENDS.ref;
   const maxHeightFt = useMemo(
     () => Math.max(1000, ...data.sweeps.flatMap((s) => s.beamHeightFtAboveRadar.filter((v): v is number => v !== null && Number.isFinite(v)))),
@@ -172,6 +172,7 @@ export function CrossSectionModal({ data, onClose }: Props) {
           <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[10px] uppercase text-slate-500">Elevation sweeps</div><div className="text-sm font-bold text-white">{data.sweeps.length}</div></div>
           <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[10px] uppercase text-slate-500">Measured gates</div><div className="text-sm font-bold text-white">{validGates.toLocaleString()}</div></div>
           <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[10px] uppercase text-slate-500">Peak sampled {data.productLabel.toLowerCase()}</div><div className="text-sm font-bold text-white">{Number.isFinite(peak) ? `${peak.toFixed(data.product === 'cc' ? 3 : 1)} ${data.unit}` : 'DATA UNAVAILABLE'}</div></div>
+          <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[10px] uppercase text-slate-500">Beam height at radar</div><div className="text-sm font-bold text-white">{typeof data.radarElevationFt === 'number' ? `${Math.round(data.radarElevationFt).toLocaleString()} ft` : 'DATA UNAVAILABLE'}</div></div>
           <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[10px] uppercase text-slate-500">Transect bearing</div><div className="text-sm font-bold text-white">{typeof data.bearingDegrees === 'number' ? `${data.bearingDegrees.toFixed(0)}°` : 'DATA UNAVAILABLE'}</div></div>
           <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[10px] uppercase text-slate-500">Selected tilt</div><div className="text-sm font-bold text-white">{data.selectedTilt === null ? 'All sweeps' : `${data.selectedTilt}°`}</div></div>
         </div>
@@ -220,11 +221,12 @@ export function CrossSectionModal({ data, onClose }: Props) {
                           distanceKm: data.lengthKm * column / Math.max(1, data.columns - 1),
                           heightFt: height,
                           heightKm: height / 3280.839895,
+                          rangeKm: sweep.rangeKm?.[column] ?? null,
                           value,
                           elevation: sweep.elevationDegrees,
                         })}
                       >
-                        <title>{value.toFixed(data.product === 'cc' ? 3 : 1)} {data.unit} · {Math.round(height).toLocaleString()} ft / ${(height / 3280.839895).toFixed(1)} km above radar level · {sweep.elevationDegrees.toFixed(2)}° elevation{isSelectedTilt ? ' · nearest selected tilt' : ''}</title>
+                        <title>{value.toFixed(data.product === 'cc' ? 3 : 1)} {data.unit} · {Math.round(height).toLocaleString()} ft / ${(height / 3280.839895).toFixed(1)} km above radar level · {sweep.rangeKm?.[column] != null ? sweep.rangeKm[column]!.toFixed(1) + ' km from radar' : 'range n/a'} · {sweep.elevationDegrees.toFixed(2)}° tilt{isSelectedTilt ? ' · nearest selected tilt' : ''}</title>
                       </rect>
                     );
                   }))}
@@ -233,9 +235,10 @@ export function CrossSectionModal({ data, onClose }: Props) {
                 {hover && (
                   <div className="pointer-events-none absolute left-2 top-2 z-10 rounded-lg border border-sky-700 bg-slate-950/95 px-3 py-2 text-[11px] text-white shadow-xl">
                     <div className="font-bold text-sky-300">Measured gate</div>
-                    <div>{hover.distanceKm.toFixed(1)} km along transect</div>
+                    <div>{hover.distanceKm.toFixed(1)} km along transect · {hover.rangeKm != null ? hover.rangeKm.toFixed(1) + ' km from radar' : 'range n/a'}</div>
                     <div>{Math.round(hover.heightFt).toLocaleString()} ft / {hover.heightKm.toFixed(1)} km above radar level</div>
-                    <div>{hover.value.toFixed(data.product === 'cc' ? 3 : 1)} {data.unit} · {hover.elevation.toFixed(2)}° sweep{data.nearestSweepIndex !== null && Math.abs(hover.elevation - data.sweeps[data.nearestSweepIndex].elevationDegrees) < 0.01 ? ' · nearest selected tilt' : ''}</div>
+                    <div>{hover.value.toFixed(data.product === 'cc' ? 3 : 1)} {data.unit} · {hover.elevation.toFixed(2)}° tilt{data.nearestSweepIndex !== null && Math.abs(hover.elevation - data.sweeps[data.nearestSweepIndex].elevationDegrees) < 0.01 ? ' · nearest selected tilt' : ''}</div>
+                    <div className="text-[9px] text-slate-400">{data.site} · {data.source}</div>
                   </div>
                 )}
               </div>

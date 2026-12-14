@@ -232,28 +232,31 @@ export async function POST(request: Request) {
     const grid = sweeps.map((sweep: { radials: Level2Radial[]; elevation: number | null; index: number }) => {
       const values: Array<number | null> = [];
       const heightsFt: Array<number | null> = [];
+      const rangesKm: Array<number | null> = [];
       for (let column = 0; column < columns; column++) {
         const point = interpolatePoint(start, end, column / (columns - 1));
         const { distanceKm, bearing } = inverse({ lon: site.lon, lat: site.lat }, point);
-        if (distanceKm > MAX_RANGE_KM) { values.push(null); heightsFt.push(null); continue; }
+        if (distanceKm > MAX_RANGE_KM) { values.push(null); heightsFt.push(null); rangesKm.push(null); continue; }
         const radial = nearestRadial(sweep.radials, bearing);
-        if (!radial) { values.push(null); heightsFt.push(null); continue; }
+        if (!radial) { values.push(null); heightsFt.push(null); rangesKm.push(null); continue; }
         const angle = radial.elevation_angle ?? sweep.elevation ?? 0;
         // Convert ground distance to beam slant range using the 4/3-earth model.
         const elevationRad = angle * Math.PI / 180;
         const groundAngle = distanceKm / EFFECTIVE_EARTH_KM;
         const denominator = Math.cos(elevationRad + groundAngle);
-        if (denominator <= 0) { values.push(null); heightsFt.push(null); continue; }
+        if (denominator <= 0) { values.push(null); heightsFt.push(null); rangesKm.push(null); continue; }
         const slantRangeKm = EFFECTIVE_EARTH_KM * Math.sin(groundAngle) / denominator;
         const heightM = beamHeightKm(slantRangeKm, angle);
         values.push(momentValue(radial, productKey, slantRangeKm, spec));
         heightsFt.push(Number.isFinite(heightM) ? Math.round(heightM * FT_PER_KM) : null);
+        rangesKm.push(Math.round(distanceKm * 10) / 10);
       }
       return {
         elevationDegrees: Number((sweep.elevation as number).toFixed(2)),
         values,
         reflectivityDbz: values,
         beamHeightFtAboveRadar: heightsFt,
+        rangeKm: rangesKm,
       };
     });
 
