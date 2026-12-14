@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import { RadarMap, BasemapType, ModeTab } from '../components/RadarMap';
 import { CrossSectionModal } from '../components/CrossSectionModal';
+import { VerticalProfileModal } from '../components/VerticalProfileModal';
 import { StormAnalysisPanel } from '../components/radar/StormAnalysisPanel';
 import type { LiveCrossSectionResult } from '../lib/radar/cross-section-types';
 import { VolumeScanInspector } from '../components/radar/VolumeScanInspector';
@@ -962,6 +963,9 @@ export default function MesoVortexWorkstation() {
   const [crossSectionPreviewInfo, setCrossSectionPreviewInfo] = useState<{ lengthKm: number; bearingDegrees: number } | null>(null);
   const [crossSectionLoading, setCrossSectionLoading] = useState(false);
   const [crossSectionError, setCrossSectionError] = useState<string | null>(null);
+  const [verticalProfileData, setVerticalProfileData] = useState<any>(null);
+  const [verticalProfileLoading, setVerticalProfileLoading] = useState(false);
+  const [verticalProfileError, setVerticalProfileError] = useState<string | null>(null);
   const [toolMode, setToolMode] = useState<ToolMode>('none');
   const [toolRevision, setToolRevision] = useState(0);
   const [toolMeasurements, setToolMeasurements] = useState<Array<{id:string;kind:'distance'|'area';label:string;value:string;points:Array<[number,number]>}>>([]);
@@ -1872,6 +1876,28 @@ export default function MesoVortexWorkstation() {
       setCrossSectionError(error instanceof Error ? error.message : 'Unable to load a live radar cross section.');
     } finally {
       setCrossSectionLoading(false);
+    }
+  }, []);
+
+  /** Phase 31C: fetch a vertical profile at a point from the live Level II volume. */
+  const fetchVerticalProfile = useCallback(async (lat: number, lon: number) => {
+    const near = nearestRadarSite(lat, lon);
+    if (!near) {
+      setVerticalProfileError('No nearby NEXRAD radar site for a vertical profile.');
+      return;
+    }
+    setVerticalProfileLoading(true);
+    setVerticalProfileError(null);
+    setVerticalProfileData(null);
+    try {
+      const response = await fetch(`/api/radar/vertical-profile?site=${encodeURIComponent(near.site.radarId || near.site.id)}&lon=${encodeURIComponent(lon.toFixed(4))}&lat=${encodeURIComponent(lat.toFixed(4))}`, { cache: 'no-store' });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload?.error || `Vertical profile request failed (HTTP ${response.status}).`);
+      setVerticalProfileData(payload);
+    } catch (error) {
+      setVerticalProfileError(error instanceof Error ? error.message : 'Unable to load vertical profile.');
+    } finally {
+      setVerticalProfileLoading(false);
     }
   }, []);
 
@@ -3489,6 +3515,7 @@ export default function MesoVortexWorkstation() {
         </div>
       )}
       {crossSectionResult && <CrossSectionModal data={crossSectionResult} onClose={() => setCrossSectionResult(null)} />}
+      {verticalProfileData && <VerticalProfileModal data={verticalProfileData} onClose={() => { setVerticalProfileData(null); setVerticalProfileError(null); }} />}
       {selectedMcd && (
         <MCDModal
           number={selectedMcd.number}
@@ -3690,6 +3717,15 @@ export default function MesoVortexWorkstation() {
             >
               Open sounding here →
             </button>
+            {near && (
+              <button
+                type="button"
+                onClick={() => { void fetchVerticalProfile(inspectPoint.lat, inspectPoint.lon); setInspectPoint(null); }}
+                className="mt-1 w-full rounded-full border border-sky-600 bg-sky-950/60 px-2 py-1.5 text-[11px] font-bold text-sky-100 hover:bg-sky-900/60"
+              >
+                Vertical profile here →
+              </button>
+            )}
           </div>
         );
       })()}
