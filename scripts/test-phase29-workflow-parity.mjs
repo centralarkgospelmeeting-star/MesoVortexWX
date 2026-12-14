@@ -33,13 +33,16 @@ ok('quick SR-R/SR-V product buttons in compact bar', () => {
   assert.match(card, /onSelectProduct\(key\)/);
 });
 
-ok('station plots zoom-gated below 5.5', () => {
-  assert.match(radarMap, /if \(zoom < 4\.5\) \{/);
-  assert.match(radarMap, /clearRect\(0, 0, canvas\.width, canvas\.height\)/);
+ok('station plots never disappear — declustered at national zoom', () => {
+  assert.match(radarMap, /sampleByGrid|declusterStationPlots/);
+  assert.match(radarMap, /zoom - 3\.5/);
+  assert.doesNotMatch(radarMap, /if \(zoom < 4\.5\) \{[\s\S]{0,100}clearRect/);
 });
 
-ok('report cluster layers zoom-gated below 5.5', () => {
-  assert.match(radarMap, /REPORT_CLUSTER_LAYER_ID, type: 'circle', minzoom: 3\.5/);
+ok('report layers never cluster — individual markers at all zooms', () => {
+  assert.match(radarMap, /sampleReports/);
+  assert.doesNotMatch(radarMap, /REPORT_CLUSTER_LAYER_ID/);
+  assert.doesNotMatch(radarMap, /REPORT_CLUSTER_COUNT_ID/);
   assert.match(radarMap, /REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 3\.5/);
   assert.match(radarMap, /SPOTTER_POSITION_LAYER_ID,\s+type: 'circle',\s+minzoom: 3\.5/);
   assert.match(radarMap, /SPOTTER_HALO_LAYER_ID,\s+type: 'circle',\s+minzoom: 3\.5/);

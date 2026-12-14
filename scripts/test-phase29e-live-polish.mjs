@@ -19,8 +19,8 @@ ok('1: header does not wrap/grow at narrow widths', () => {
 });
 
 ok('2: overlays fade by zoom instead of hard disappearance', () => {
-  assert.match(radarMap, /ctx\.globalAlpha = Math\.min\(1, Math\.max\(0, zoom - 4\.5\)\)/);
-  assert.match(radarMap, /'circle-opacity': \['interpolate', \['linear'\], \['zoom'\], 3\.5, 0\.15, 5\.5, 0\.92\]/);
+  assert.match(radarMap, /ctx\.globalAlpha = Math\.min\(1, Math\.max\(0, zoom - 3\.5\)\)/);
+  assert.match(radarMap, /'circle-opacity': \['interpolate', \['linear'\], \['zoom'\], 3\.5, 0\.1, 5\.5, 0\.7, 7, 1\]/);
   assert.match(radarMap, /pillZoom < 5/);
 });
 

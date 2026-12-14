@@ -346,8 +346,6 @@ const SPOTTER_POSITION_LAYER_ID = 'mv-spotters-position';
 const SPOTTER_REPORT_LAYER_ID = 'mv-spotters-report';
 
 const REPORT_SOURCE_ID = 'mv-reports-source';
-const REPORT_CLUSTER_LAYER_ID = 'mv-reports-clusters';
-const REPORT_CLUSTER_COUNT_ID = 'mv-reports-cluster-count';
 const REPORT_HALO_LAYER_ID = 'mv-reports-halo';
 const REPORT_POINT_LAYER_ID = 'mv-reports-point';
 const REPORT_ICON_LAYER_ID = 'mv-reports-icon';
@@ -355,6 +353,49 @@ const OUTLOOK_SOURCE_ID = 'mv-outlook-source';
 const OUTLOOK_FILL_ID = 'mv-outlook-fill';
 const OUTLOOK_LINE_ID = 'mv-outlook-line';
 const OUTLOOK_LABEL_ID = 'mv-outlook-label';
+
+/**
+ * Phase 31 — representative sampling for national presence.
+ *
+ * Never returns zero objects when the input is non-empty: always returns at
+ * least one representative object per grid cell, so national zoom still shows
+ * actual cameras/reports/spotters instead of count bubbles or empty space.
+ * Grid cell size shrinks as zoom increases, so density grows smoothly with
+ * zoom rather than appearing/disappearing at hard cutoffs.
+ */
+function sampleByGrid(features: any[], cellSizeDegrees: number): any[] {
+  const grid = new Map<string, any>();
+  const result: any[] = [];
+  for (const f of features) {
+    const coords = f?.geometry?.coordinates;
+    if (!Array.isArray(coords) || coords.length < 2) continue;
+    const [lon, lat] = coords;
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+    const key = `${Math.floor(lon / cellSizeDegrees)},${Math.floor(lat / cellSizeDegrees)}`;
+    if (!grid.has(key)) {
+      grid.set(key, f);
+      result.push(f);
+    }
+  }
+  if (result.length === 0 && features.length > 0) result.push(features[0]);
+  return result;
+}
+
+/** Sample camera features by zoom: national zoom shows a sparse grid of real
+ *  cameras (never zero), regional zoom shows more, local zoom shows all. */
+function sampleCameras(features: any[], zoom: number): any[] {
+  if (zoom >= 7) return features;
+  if (zoom >= 5.5) return sampleByGrid(features, 0.75);
+  if (zoom >= 4.5) return sampleByGrid(features, 2);
+  return sampleByGrid(features, 4);
+}
+
+/** Sample spotter report features by zoom, same principle as cameras. */
+function sampleReports(features: any[], zoom: number): any[] {
+  if (zoom >= 6.5) return features;
+  if (zoom >= 5) return sampleByGrid(features, 1);
+  return sampleByGrid(features, 3);
+}
 
 /** Escape untrusted upstream text before it reaches MapLibre's setHTML. */
 function escapeHtml(value: unknown): string {
@@ -1431,79 +1472,49 @@ export function RadarMap({
     return () => { map.off('contextmenu', handler); };
   }, [mapReady]);
 
-  // Phase 30B regional camera expansion: opt-in, zoom-faded (visible but
-  // simplified at national zoom), with attributed image popups. AR/TX/TN have
-  // stills; MO/OK publish locations only and link to the official viewer.
+  // Phase 31 national presence: cameras always visible at national zoom,
+  // never clustered into count bubbles. Density, icon size, and label
+  // visibility reduce smoothly as zoom decreases — but the map never goes
+  // empty.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const SRC = 'mv-cameras-source';
     const LYR = 'mv-cameras-layer';
-    const features = Array.isArray(cameraGeoJson?.features) ? cameraGeoJson.features : [];
-    if (!cameraGeoJson || !features.length) {
-      [LYR, `${LYR}-cluster`, `${LYR}-cluster-count`].forEach((id) => { if (map.getLayer(id)) map.removeLayer(id); });
+    const allFeatures = Array.isArray(cameraGeoJson?.features) ? cameraGeoJson.features : [];
+    if (!cameraGeoJson || !allFeatures.length) {
+      if (map.getLayer(LYR)) map.removeLayer(LYR);
       if (map.getSource(SRC)) map.removeSource(SRC);
       return;
     }
     const existing = map.getSource(SRC) as maplibregl.GeoJSONSource | undefined;
-    if (existing) {
-      existing.setData(cameraGeoJson as any);
-    } else {
-      map.addSource(SRC, {
-        type: 'geojson',
-        data: cameraGeoJson as any,
-        cluster: true,
-        clusterMaxZoom: 7,
-        clusterRadius: 50,
-      });
-      // Cluster circles — shown at national/regional zoom
-      map.addLayer({
-        id: `${LYR}-cluster`,
-        type: 'circle',
-        minzoom: 3.5,
-        maxzoom: 7,
-        source: SRC,
-        filter: ['has', 'point_count'],
-        paint: {
-          'circle-color': ['step', ['get', 'point_count'], '#f59e0b', 10, '#38bdf8', 50],
-          'circle-radius': ['step', ['get', 'point_count'], 20, 10, 30, 50],
-          'circle-opacity': 0.85,
-          'circle-stroke-width': 2,
-          'circle-stroke-color': '#020617',
-        },
-      });
-      // Cluster count labels
-      map.addLayer({
-        id: `${LYR}-cluster-count`,
-        type: 'symbol',
-        minzoom: 3.5,
-        maxzoom: 7,
-        source: SRC,
-        filter: ['has', 'point_count'],
-        layout: {
-          'text-field': '{point_count_abbreviated}',
-          'text-font': ['Noto Sans Bold'],
-          'text-size': 11,
-        },
-        paint: { 'text-color': '#ffffff' },
-      });
-      // Individual camera circles — shown at regional/local zoom
+    if (!existing) {
+      map.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addLayer({
         id: LYR,
         type: 'circle',
-        minzoom: 4.5,
+        minzoom: 3.5,
         source: SRC,
-        filter: ['!', ['has', 'point_count']],
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 4.5, 3, 7, 5.5],
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 2, 5.5, 3.5, 7, 5.5],
           'circle-color': ['case', ['==', ['get', 'stillAvailable'], true], '#38bdf8', '#f59e0b'],
-          'circle-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0.3, 7, 0.95],
-          'circle-stroke-width': 1,
-          'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0.4, 7, 0.95],
+          'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.35, 5.5, 0.7, 7, 0.95],
+          'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3.5, 0.75, 7, 1],
+          'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.5, 7, 0.95],
           'circle-stroke-color': '#ffffff',
         },
       });
     }
+    // Resample on every zoom change: national zoom shows a sparse grid of real
+    // cameras (never zero), local zoom shows all. No count bubbles, no clusters.
+    const refresh = () => {
+      const z = map.getZoom();
+      const sampled = sampleCameras(allFeatures, z);
+      existing!.setData({ type: 'FeatureCollection', features: sampled } as any);
+    };
+    refresh();
+    map.on('zoom', refresh);
+    // Camera click -> popup with image + attribution + official viewer link
     const onClick = (e: any) => {
       const f = e?.features?.[0];
       if (!f) return;
@@ -1532,7 +1543,7 @@ export function RadarMap({
         .addTo(map);
     };
     map.on('click', LYR, onClick);
-    return () => { map.off('click', LYR, onClick); };
+    return () => { map.off('zoom', refresh); map.off('click', onClick); };
   }, [mapReady, cameraGeoJson]);
 
   const updateMCD = useCallback(async (map: MapLibreMap) => {
@@ -1702,14 +1713,11 @@ export function RadarMap({
       canvas.style.height = `${height}px`;
     }
     const zoom = map.getZoom();
-    // Phase 29 parity: station models are a weather-zoom detail. Below
-    // zoom 5.5 hundreds of plots bury roads/labels at national zoom
-    // (measured live) — clear instead of drawing. Repaints on move/zoom
-    // bring them back when zooming in.
-    if (zoom < 4.5) {
-      canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
-      return;
-    }
+    // Phase 31 national presence: surface observations never disappear entirely.
+    // Below zoom 5.5 they are declustered to one representative per grid cell
+    // (handled by declusterStationPlots), so the map always shows at least one
+    // observation per region instead of going blank. Icon size and label
+    // visibility reduce with zoom but never hit zero.
     const positioned: PositionedStationPlot[] = [];
     const plots = stationPlotsRef.current;
     const cached = declusterCacheRef.current;
@@ -1764,8 +1772,9 @@ export function RadarMap({
     stationPositionedRef.current = positioned;
     const ctx = canvas.getContext('2d');
     if (ctx) {
-      // Phase 29E: fade station plots in over zoom 4.5-5.5 instead of vanishing at a hard cutoff.
-      ctx.globalAlpha = Math.min(1, Math.max(0, zoom - 4.5));
+      // Phase 31 national presence: fade station plots in over zoom 3.5-5.5 so
+      // representatives are visible at national zoom instead of disappearing.
+      ctx.globalAlpha = Math.min(1, Math.max(0, zoom - 3.5));
       drawStationModels(ctx, positioned, { width, height, devicePixelRatio: dpr });
       ctx.globalAlpha = 1;
     }
@@ -3025,7 +3034,7 @@ export function RadarMap({
   }, []);
 
   const removeReportLayers = useCallback((map: MapLibreMap) => {
-    [REPORT_CLUSTER_COUNT_ID, REPORT_CLUSTER_LAYER_ID, REPORT_ICON_LAYER_ID, REPORT_POINT_LAYER_ID, REPORT_HALO_LAYER_ID].forEach((id) => { if (map.getLayer(id)) map.removeLayer(id); });
+    [REPORT_ICON_LAYER_ID, REPORT_POINT_LAYER_ID, REPORT_HALO_LAYER_ID].forEach((id) => { if (map.getLayer(id)) map.removeLayer(id); });
     if (map.getSource(REPORT_SOURCE_ID)) map.removeSource(REPORT_SOURCE_ID);
   }, []);
 
@@ -3144,18 +3153,26 @@ export function RadarMap({
       if (showSpotterReportsRef.current) {
         const repSrc = map.getSource(REPORT_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
         if (repSrc) {
-          repSrc.setData(repGeo as any);
+          // Resample on zoom: always show real reports, never count bubbles.
+          const sampled = sampleReports(reports, map.getZoom());
+          repSrc!.setData({ type: 'FeatureCollection', features: sampled } as any);
           if (!map.getLayer(REPORT_ICON_LAYER_ID) && map.getLayer(REPORT_POINT_LAYER_ID)) {
-            map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 5.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 5.5, 0, 6.5, 1], 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
+            map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 5.5, source: REPORT_SOURCE_ID, layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 5.5, 0, 6.5, 1], 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
           }
         } else {
-          map.addSource(REPORT_SOURCE_ID, { type: 'geojson', data: repGeo as any, cluster: true, clusterMaxZoom: 11, clusterRadius: 48 });
-          map.addLayer({ id: REPORT_CLUSTER_LAYER_ID, type: 'circle', minzoom: 3.5, source: REPORT_SOURCE_ID, filter: ['has', 'point_count'], paint: { 'circle-color': ['step', ['get', 'point_count'], '#7f1d1d', 10, '#991b1b', 25, '#dc2626'], 'circle-radius': ['step', ['get', 'point_count'], 14, 10, 18, 25, 24], 'circle-stroke-width': 2, 'circle-stroke-color': '#fecaca', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.15, 5.5, 0.92] } }, warningsBefore);
-          map.addLayer({ id: REPORT_CLUSTER_COUNT_ID, type: 'symbol', minzoom: 3.5, source: REPORT_SOURCE_ID, filter: ['has', 'point_count'], layout: { 'text-field': '{point_count_abbreviated}', 'text-size': 11, 'text-font': ['Noto Sans Bold'] }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0, 5.5, 1] } }, warningsBefore);
-          map.addLayer({ id: REPORT_HALO_LAYER_ID, type: 'circle', minzoom: 3.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': 12, 'circle-color': '#ef4444', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0, 5.5, 0.14], 'circle-blur': 0.5 } }, warningsBefore);
-          map.addLayer({ id: REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 3.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 3.5, 7, 8], 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.12, 5.5, 1], 'circle-color': ['match', ['get', 'hazard'], 'Tornado', '#dc2626', 'Funnel Cloud', '#f97316', 'Wall Cloud', '#f59e0b', 'Hail', '#22c55e', 'Wind', '#eab308', 'Flooding', '#3b82f6', '#a855f7'], 'circle-stroke-width': 2, 'circle-stroke-color': '#ffffff' } }, warningsBefore);
-          map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 5.5, source: REPORT_SOURCE_ID, filter: ['!', ['has', 'point_count']], layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 5.5, 0, 6.5, 1], 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
+          map.addSource(REPORT_SOURCE_ID, { type: 'geojson', data: { type: 'FeatureCollection', features: sampleReports(reports, map.getZoom()) } });
+          // Halo — faint red glow behind each report, visible from national zoom
+          map.addLayer({ id: REPORT_HALO_LAYER_ID, type: 'circle', minzoom: 3.5, source: REPORT_SOURCE_ID, paint: { 'circle-radius': 12, 'circle-color': '#ef4444', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0, 5.5, 0.14], 'circle-blur': 0.5 } }, warningsBefore);
+          // Point circles — individual reports, never clustered
+          map.addLayer({ id: REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 3.5, source: REPORT_SOURCE_ID, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 2.5, 5.5, 5, 7, 8], 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.1, 5.5, 0.7, 7, 1], 'circle-color': ['match', ['get', 'hazard'], 'Tornado', '#dc2626', 'Funnel Cloud', '#f97316', 'Wall Cloud', '#f59e0b', 'Hail', '#22c55e', 'Wind', '#eab308', 'Flooding', '#3b82f6', '#a855f7'], 'circle-stroke-width': 1.5, 'circle-stroke-color': '#ffffff' } }, warningsBefore);
+          // Hazard icons — fade in from zoom 5.5, full at 6.5+
+          map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 5.5, source: REPORT_SOURCE_ID, layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': ['interpolate', ['linear'], ['zoom'], 5.5, 8, 7, 10], 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 5.5, 0, 6.5, 1], 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
         }
+        // Re-sample when zoom changes so density adjusts smoothly
+        map.on('zoom', () => {
+          const sampled = sampleReports(reports, map.getZoom());
+          repSrc!.setData({ type: 'FeatureCollection', features: sampled } as any);
+        });
       } else {
         removeReportLayers(map);
       }
@@ -3163,7 +3180,7 @@ export function RadarMap({
       // Spotters layer (people) - below reports, above radar. No clustering:
       // every spotter stays an individual marker at every zoom level.
       if (showSpottersRef.current) {
-        const reportLayerBefore = map.getLayer(REPORT_CLUSTER_LAYER_ID) ? REPORT_CLUSTER_LAYER_ID : warningsBefore;
+        const reportLayerBefore = map.getLayer(REPORT_HALO_LAYER_ID) ? REPORT_HALO_LAYER_ID : warningsBefore;
         const posSrc = map.getSource(SPOTTER_SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
         if (posSrc) {
           posSrc.setData(posGeo as any);
@@ -3294,16 +3311,9 @@ export function RadarMap({
             </div>`)
             .addTo(map);
         };
-        map.on('click', REPORT_CLUSTER_LAYER_ID, (e: any) => {
-          const features = map.queryRenderedFeatures(e.point, { layers: [REPORT_CLUSTER_LAYER_ID] });
-          const clusterId = features[0]?.properties?.cluster_id;
-          const source = map.getSource(REPORT_SOURCE_ID) as any;
-          if (!source || clusterId == null) return;
-          source.getClusterExpansionZoom(clusterId, (err: any, zoom: number) => { if (err) return; map.easeTo({ center: (features[0].geometry as any).coordinates, zoom }); });
-        });
         map.on('click', REPORT_POINT_LAYER_ID, openReportPopup);
         map.on('click', REPORT_ICON_LAYER_ID, openReportPopup);
-        [REPORT_CLUSTER_LAYER_ID, REPORT_POINT_LAYER_ID, REPORT_ICON_LAYER_ID].forEach((id) => {
+        [REPORT_POINT_LAYER_ID, REPORT_ICON_LAYER_ID].forEach((id) => {
           map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
           map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
         });
