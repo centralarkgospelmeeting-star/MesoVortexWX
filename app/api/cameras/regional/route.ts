@@ -29,6 +29,7 @@ type CameraFeature = {
     externalUrl?: string | null;
     attribution: string;
     stillAvailable: boolean;
+    lastUpdated?: string | null;
   };
 };
 
@@ -48,6 +49,36 @@ function point(lon: unknown, lat: unknown): [number, number] | null {
 function text(value: unknown): string | null {
   const s = String(value ?? '').trim();
   return !s || s === '<Null>' || s.toLowerCase() === 'null' ? null : s;
+}
+
+function isoFromMs(ms: unknown): string | null {
+  const v = Number(ms);
+  if (!Number.isFinite(v)) return null;
+  return new Date(v).toISOString();
+}
+
+function parseUsTimestamp(s: string | null): string | null {
+  if (!s) return null;
+  // Formats like "07/20/2026 8:09:58 PM"
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})\s*(AM|PM)$/i);
+  if (!m) return null;
+  let h = parseInt(m[4], 10);
+  const ampm = m[7].toUpperCase();
+  if (ampm === 'PM' && h < 12) h += 12;
+  if (ampm === 'AM' && h === 12) h = 0;
+  const iso = `${m[3]}-${String(m[1]).padStart(2, '0')}-${String(m[2]).padStart(2, '0')}T${String(h).padStart(2, '0')}:${m[5]}:${m[6]}Z`;
+  return Number.isFinite(Date.parse(iso)) ? iso : null;
+}
+
+function isoFromIowa(updateDate: unknown, updateTime: unknown): string | null {
+  const d = String(updateDate ?? '');
+  const t = Number(updateTime);
+  if (!/^\d{8}$/.test(d) || !Number.isFinite(t)) return null;
+  const hh = Math.floor(t / 3600);
+  const mm = Math.floor((t % 3600) / 60);
+  const ss = t % 60;
+  const iso = `${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6,8)}T${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}:${String(ss).padStart(2,'0')}Z`;
+  return Number.isFinite(Date.parse(iso)) ? iso : null;
 }
 
 async function fetchJson(url: string): Promise<any> {
@@ -250,17 +281,170 @@ async function oklahoma(): Promise<SourceResult> {
   }
 }
 
+async function iowa(): Promise<SourceResult> {
+  const source = 'Iowa DOT traffic cameras (CCTV)';
+  // Iowa DOT publishes an ArcGIS FeatureServer with static image URLs and
+  // optional video URLs. Data is CC BY 4.0, refreshed daily.
+  try {
+    const data = await fetchJson('https://services.arcgis.com/8lRhdTsQyJpO52F1/arcgis/rest/services/Traffic_Cameras_View/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson&resultRecordCount=4000');
+    const features: CameraFeature[] = [];
+    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+      const p = raw?.properties || {};
+      const coords = point(p.longitude, p.latitude);
+      const image = text(p.ImageURL);
+      if (!coords || !image) continue;
+      let host = '';
+      try { host = new URL(image).hostname; } catch { continue; }
+      if (host !== 'atmsqf.iowadot.gov') continue;
+      const online = String(p.RECORDED || '').toUpperCase() === 'Y';
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          name: text(p.Desc_) || `Iowa camera ${p.COMMON_ID ?? ''}`.trim(),
+          state: 'IA',
+          route: text(p.Route),
+          direction: null,
+          status: online ? 'online' : 'offline',
+          imageUrl: `/api/cameras/regional/image?u=${encodeURIComponent(image)}`,
+          externalUrl: null,
+          attribution: source,
+          stillAvailable: online,
+          lastUpdated: isoFromIowa(p.UpdateDate, p.UpdateTime),
+        },
+      });
+    }
+    return { status: { state: 'IA', available: true, count: features.length, source }, features };
+  } catch (error) {
+    return { status: { state: 'IA', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
+async function florida(): Promise<SourceResult> {
+  const source = 'Florida DOT (FL511) traffic cameras';
+  // FL511 publishes an ArcGIS FeatureServer with direct image URLs.
+  try {
+    const data = await fetchJson('https://services.arcgis.com/3wFbqsFPLeKqOlIK/arcgis/rest/services/FL511_Traffic_Cameras/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson&resultRecordCount=4000');
+    const features: CameraFeature[] = [];
+    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+      const p = raw?.properties || {};
+      const coords = point(p.LONGITUDE, p.LATITUDE);
+      const image = text(p.IMAGE);
+      if (!coords || !image) continue;
+      let host = '';
+      try { host = new URL(image).hostname; } catch { continue; }
+      if (host !== 'images-dis.divas.cloud') continue;
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          name: text(p.DESCRIPT) || `Florida camera ${p.ID ?? ''}`.trim(),
+          state: 'FL',
+          route: text(p.HIGHWAY),
+          direction: text(p.DIRECTION),
+          status: 'active',
+          imageUrl: `/api/cameras/regional/image?u=${encodeURIComponent(image)}`,
+          externalUrl: null,
+          attribution: source,
+          stillAvailable: true,
+          lastUpdated: parseUsTimestamp(p.TIMESTAMP),
+        },
+      });
+    }
+    return { status: { state: 'FL', available: true, count: features.length, source }, features };
+  } catch (error) {
+    return { status: { state: 'FL', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
+async function kentucky(): Promise<SourceResult> {
+  const source = 'Kentucky Transportation Cabinet (KYTC) traffic cameras';
+  // KYTC publishes an ArcGIS MapServer with snapshot image URLs, refreshed
+  // every few minutes.
+  try {
+    const data = await fetchJson('https://kygisserver.ky.gov/arcgis/rest/services/WGS84WM_Services/Ky_WebCams_WGS84WM/MapServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson&resultRecordCount=1000');
+    const features: CameraFeature[] = [];
+    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+      const p = raw?.properties || {};
+      const coords = point(p.longitude, p.latitude);
+      let image = text(p.snapshot);
+      if (!coords || !image) continue;
+      // KY snapshot URLs serve HTML viewer pages, not direct images.
+      // Treat Kentucky as location-only with an official viewer link.
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          name: text(p.description) || `Kentucky camera ${p.FID ?? ''}`.trim(),
+          state: 'KY',
+          route: null,
+          direction: null,
+          status: 'active',
+          imageUrl: null,
+          externalUrl: 'https://maps.kytc.ky.gov/trafficcameras/',
+          attribution: source,
+          stillAvailable: false,
+          lastUpdated: isoFromMs(p.updateTS),
+        },
+      });
+    }
+    return { status: { state: 'KY', available: true, count: features.length, source }, features };
+  } catch (error) {
+    return { status: { state: 'KY', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
+async function georgia(): Promise<SourceResult> {
+  const source = 'Georgia DOT (NaviGAtor) traffic cameras';
+  // GDOT publishes an ArcGIS MapServer with thumbnail image URLs.
+  try {
+    const data = await fetchJson('https://enterprisegis.dot.ga.gov/hosting/rest/services/web_trafficcameras/MapServer/0/query?where=ACTIVE%3D1&outFields=*&outSR=4326&f=geojson&resultRecordCount=4000');
+    const features: CameraFeature[] = [];
+    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+      const p = raw?.properties || {};
+      const coords = point(p.LONGITUDE, p.LATITUDE);
+      const image = text(p.URL);
+      if (!coords || !image) continue;
+      let host = '';
+      try { host = new URL(image).hostname; } catch { continue; }
+      if (host !== 'snapshot.navigator.dot.ga.gov') continue;
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          name: text(p.DEVICE_NAME) || text(p.PRIMARY_ROAD) || `Georgia camera ${p.DEVICE_ID ?? ''}`.trim(),
+          state: 'GA',
+          route: text(p.PRIMARY_ROAD),
+          direction: text(p.DIRECTION),
+          status: 'active',
+          imageUrl: `/api/cameras/regional/image?u=${encodeURIComponent(image)}`,
+          externalUrl: 'https://511ga.org/',
+          attribution: source,
+          stillAvailable: true,
+        },
+      });
+    }
+    return { status: { state: 'GA', available: true, count: features.length, source }, features };
+  } catch (error) {
+    return { status: { state: 'GA', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
 const SOURCES: Record<string, () => Promise<SourceResult>> = {
   ar: arkansas,
   tx: texas,
   tn: tennessee,
   mo: missouri,
   ok: oklahoma,
+  ia: iowa,
+  fl: florida,
+  ky: kentucky,
+  ga: georgia,
 };
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const requested = (searchParams.get('states') || 'ar,tx,tn,mo,ok')
+  const requested = (searchParams.get('states') || 'ar,tx,tn,mo,ok,ia,fl,ky,ga')
     .split(',')
     .map((value) => value.trim().toLowerCase())
     .filter((value) => value in SOURCES);
@@ -277,7 +461,7 @@ export async function GET(request: Request) {
         count: features.length,
         fetchedAt: new Date().toISOString(),
         sources: statuses,
-        attribution: 'State DOT camera services (AR/TX/TN/MO/OK); images remain © their owners.',
+        attribution: 'State DOT camera services (AR/TX/TN/MO/OK/IA/FL/KY/GA); images remain © their owners.',
       },
     },
     { headers: { 'Cache-Control': 'public, max-age=120, stale-while-revalidate=300' } },

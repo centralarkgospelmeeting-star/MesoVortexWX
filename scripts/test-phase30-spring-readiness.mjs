@@ -36,7 +36,7 @@ ok('M3 cameras: midwest proxy routes host-restricted, layer zoom-gated', () => {
   assert.match(img, /camera image host not allowed/);
   assert.match(read('components/RadarMap.tsx'), /mv-cameras-layer/);
   assert.match(read('components/RadarMap.tsx'), /minzoom: 3\.5/);
-  assert.match(read('lib/data-sources.ts'), /Travel Midwest traffic cameras \(IDOT\/ISTHA area\) plus AR iDrive Arkansas/);
+  assert.match(read('lib/data-sources.ts'), /State DOT camera services: AR iDrive Arkansas, TX TxDOT DriveTexas, TN TDOT SmartWay/);
 });
 
 ok('M4 SW: network-first fetch handler + v4 cache (no stale bundles)', () => {

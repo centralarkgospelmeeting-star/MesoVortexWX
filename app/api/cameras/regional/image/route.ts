@@ -3,12 +3,19 @@ import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 /**
- * Phase 30B — host-restricted snapshot proxy for the regional camera sources.
+ * Phase 30B/31 — host-restricted snapshot proxy for the regional and national
+ * camera sources.
  *
- * Only the three hosts that actually serve still images are accepted:
- *   layers.idrivearkansas.com  (AR, PNG at /cameras/<id>.jpg)
- *   images-webcams.windy.com   (TX, JPEG)
- *   tnsnapshots.com            (TN, PNG; redirects /thumbs/x.flv.png -> /x.png)
+ * Only hosts that actually serve still images are accepted:
+ *   layers.idrivearkansas.com   (AR, PNG at /cameras/<id>.jpg)
+ *   images-webcams.windy.com    (TX, JPEG)
+ *   tnsnapshots.com             (TN, PNG; redirects /thumbs/x.flv.png -> /x.png)
+ *   images-dis.divas.cloud      (FL, JPG at /DGI/chan-<id>_h.jpg)
+ *   pws.trafficwise.org         (KY, JPG at /pullover/<id>.jpg; redirects to 511in.org)
+ *   511in.org                   (KY snapshot mirror, JPG at /pullover/<id>.jpg)
+ *   www.trimarc.org             (KY Memphis-area camera snapshots)
+ *   snapshot.navigator.dot.ga.gov (GA, PNG at /thumbs/GDOT-CCTV-<id>.flv.png)
+ *   atmsqf.iowadot.gov          (IA, JPEG at /SNAPSHOTS/PUBLIC/<region>/<id>.jpeg)
  *
  * The final URL is checked after redirects as well, so a compromised upstream
  * cannot turn this into an open proxy.
@@ -17,6 +24,12 @@ const IMAGE_HOSTS = new Set([
   'layers.idrivearkansas.com',
   'images-webcams.windy.com',
   'tnsnapshots.com',
+  'images-dis.divas.cloud',
+  'pws.trafficwise.org',
+  '511in.org',
+  'www.trimarc.org',
+  'snapshot.navigator.dot.ga.gov',
+  'atmsqf.iowadot.gov',
 ]);
 
 export async function GET(req: NextRequest) {

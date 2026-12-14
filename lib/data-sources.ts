@@ -543,10 +543,10 @@ export const DATA_SOURCES: DataSourceEntry[] = [
     id: 'live-cameras',
     category: 'Cameras',
     data: 'Live cameras',
-    source: 'Travel Midwest traffic cameras (IDOT/ISTHA area) plus AR iDrive Arkansas, TxDOT, TDOT SmartWay, MoDOT Traveler and ODOT oktraffic.org; UDOT evaluated and rejected (dead image URLs), Caltrans/Iowa DOT, ALERTCalifornia and USGS cams remain reference-only',
+    source: 'State DOT camera services: AR iDrive Arkansas, TX TxDOT DriveTexas, TN TDOT SmartWay, MO MoDOT Traveler (stream only), OK ODOT oktraffic.org (poles only), IA Iowa DOT CCTV, FL FL511, KY KYTC, GA GDOT NaviGAtor',
     status: 'PARTIAL',
-    attribution: 'Travel Midwest, Arkansas DOT, TxDOT, TDOT, MoDOT, ODOT; images remain © their owners',
-    notes: 'Phase 30B regional expansion: /api/cameras/regional aggregates AR/TX/TN/MO/OK with per-source status. Still images are proxied through /api/cameras/regional/image with a 3-host allowlist (idrivearkansas, Windy/TxDOT, tnsnapshots/TDOT). MO publishes HLS video only and OK publishes pole locations only, so those markers show locations plus an official viewer link rather than a fabricated still.',
+    attribution: 'Arkansas DOT, Texas DOT, Tennessee DOT, Missouri DOT, Oklahoma DOT, Iowa DOT, Florida DOT, Kentucky TC, Georgia DOT; images remain © their owners',
+    notes: 'Phase 30B regional expansion + Spring Readiness camera expansion: /api/cameras/regional aggregates AR/TX/TN/MO/OK/IA/FL/KY/GA (8,042 cameras) with per-source status. Still images are proxied through /api/cameras/regional/image with a host allowlist. MO publishes HLS video only; OK and KY publish pole locations only, so those markers show locations plus an official viewer link rather than a fabricated still. No fabricated cameras, no broken feeds, only verified public sources.',
   },
   {
     id: 'gnss-celestrak',

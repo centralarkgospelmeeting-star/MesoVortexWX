@@ -1414,7 +1414,7 @@ export function RadarMap({
     const LYR = 'mv-cameras-layer';
     const features = Array.isArray(cameraGeoJson?.features) ? cameraGeoJson.features : [];
     if (!cameraGeoJson || !features.length) {
-      if (map.getLayer(LYR)) map.removeLayer(LYR);
+      [LYR, `${LYR}-cluster`, `${LYR}-cluster-count`].forEach((id) => { if (map.getLayer(id)) map.removeLayer(id); });
       if (map.getSource(SRC)) map.removeSource(SRC);
       return;
     }
@@ -1422,18 +1422,57 @@ export function RadarMap({
     if (existing) {
       existing.setData(cameraGeoJson as any);
     } else {
-      map.addSource(SRC, { type: 'geojson', data: cameraGeoJson as any });
+      map.addSource(SRC, {
+        type: 'geojson',
+        data: cameraGeoJson as any,
+        cluster: true,
+        clusterMaxZoom: 7,
+        clusterRadius: 50,
+      });
+      // Cluster circles — shown at national/regional zoom
+      map.addLayer({
+        id: `${LYR}-cluster`,
+        type: 'circle',
+        minzoom: 3.5,
+        maxzoom: 7,
+        source: SRC,
+        filter: ['has', 'point_count'],
+        paint: {
+          'circle-color': ['step', ['get', 'point_count'], '#f59e0b', 10, '#38bdf8', 50],
+          'circle-radius': ['step', ['get', 'point_count'], 20, 10, 30, 50],
+          'circle-opacity': 0.85,
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#020617',
+        },
+      });
+      // Cluster count labels
+      map.addLayer({
+        id: `${LYR}-cluster-count`,
+        type: 'symbol',
+        minzoom: 3.5,
+        maxzoom: 7,
+        source: SRC,
+        filter: ['has', 'point_count'],
+        layout: {
+          'text-field': '{point_count_abbreviated}',
+          'text-font': ['Noto Sans Bold'],
+          'text-size': 11,
+        },
+        paint: { 'text-color': '#ffffff' },
+      });
+      // Individual camera circles — shown at regional/local zoom
       map.addLayer({
         id: LYR,
         type: 'circle',
-        minzoom: 3.5,
+        minzoom: 5,
         source: SRC,
+        filter: ['!', ['has', 'point_count']],
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 2, 7, 5.5],
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 2, 7, 5.5],
           'circle-color': ['case', ['==', ['get', 'stillAvailable'], true], '#38bdf8', '#f59e0b'],
-          'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.1, 5.5, 0.9],
+          'circle-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.1, 7, 0.9],
           'circle-stroke-width': 1,
-          'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.05, 5.5, 0.9],
+          'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.05, 7, 0.9],
           'circle-stroke-color': '#ffffff',
         },
       });
@@ -1450,15 +1489,19 @@ export function RadarMap({
       const state = esc(p.state || '');
       const kind = esc(p.status || '');
       const detail = [state, kind].filter(Boolean).join(' · ');
+      const direction = esc(p.direction || '');
+      const lastUpdated = p.lastUpdated ? new Date(p.lastUpdated).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
+      const metaLines = [direction ? `Direction: ${direction}` : null, lastUpdated ? `Updated: ${lastUpdated}` : null].filter(Boolean);
       const still = p.stillAvailable === true && img
         ? `<img src="${img}" alt="" style="display:block;width:260px;border-radius:6px;margin-top:6px"/>`
         : `<div style="font-size:10px;color:#fbbf24;margin-top:6px">No still image published${link ? ' — open the official viewer for live video.' : '.'}</div>`;
       const action = link
         ? `<div style="margin-top:6px"><a href="${link}" target="_blank" rel="noreferrer" style="color:#7dd3fc;font-size:11px">Open official camera viewer</a></div>`
         : '';
+      const metaHtml = metaLines.length ? `<div style="font-size:9px;opacity:.65;margin-top:4px">${metaLines.join(' · ')}</div>` : '';
       new maplibregl.Popup({ offset: 12, maxWidth: '300px' })
         .setLngLat(e.lngLat)
-        .setHTML(`<div style="color:#e2e8f0;font:12px system-ui"><b>${name}</b>${detail ? `<div style="font-size:10px;opacity:.7;margin-top:2px">${detail}</div>` : ''}${still}${action}<div style="font-size:10px;opacity:.75;margin-top:4px">${attr}</div></div>`)
+        .setHTML(`<div style="color:#e2e8f0;font:12px system-ui"><b>📹 ${name}</b>${detail ? `<div style="font-size:10px;opacity:.7;margin-top:2px">${detail}</div>` : ''}${still}${action}${metaHtml}<div style="font-size:10px;opacity:.75;margin-top:4px">${attr}</div></div>`)
         .addTo(map);
     };
     map.on('click', LYR, onClick);
