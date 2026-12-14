@@ -943,6 +943,10 @@ export default function MesoVortexWorkstation() {
   const [flashRange, setFlashRange] = useState<[number, number]>([60, 80]);
   const [inspectionMode, setInspectionMode] = useState(false);
   const [crossSectionMode, setCrossSectionMode] = useState(false);
+  const [crossSectionLine, setCrossSectionLine] = useState<{ a: [number, number]; b: [number, number] } | null>(null);
+  const crossSectionDragRef = useRef<{ a: [number, number]; b: [number, number] } | null>(null);
+  const crossSectionFetchRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const crossSectionPendingRef = useRef<{ pointA: [number, number]; pointB: [number, number]; xsecProduct: string; xsecSiteId: string; xsecTilt: string } | null>(null);
   const [crossSectionResult, setCrossSectionResult] = useState<LiveCrossSectionResult | null>(null);
   /**
    * Phase 18E: which XSEC moment a selected radar product maps onto. Products
@@ -1840,8 +1844,9 @@ export default function MesoVortexWorkstation() {
     // product onto it so the transect always matches what the operator sees.
     // Storm-relative velocity samples the radial velocity moment and is labelled
     // as such by the modal, because Level II storm-relative motion is not
-    // decoded here.
-    setCrossSectionMode(false);
+    // decoded here. Cross-section mode stays active so the line remains on the
+    // map and can be dragged for real-time re-fetch (Phase 31A).
+    setCrossSectionLine({ a: pointA, b: pointB });
     setCrossSectionLoading(true);
     setCrossSectionError(null);
     setCrossSectionResult(null);
@@ -1901,8 +1906,59 @@ export default function MesoVortexWorkstation() {
       setCrossSectionMode(true);
       return;
     }
+    setCrossSectionLine({ a: pointA, b: pointB });
     void crossSectionRequest(pointA, pointB, normalized, xsecSite.radarId || xsecSite.id, controlTilt);
   };
+
+  /** Phase 31A: debounced cross-section re-fetch while an endpoint is dragged. */
+  const onCrossSectionDrag = useCallback((endpoint: 'a' | 'b', lon: number, lat: number) => {
+    const line = crossSectionLine;
+    if (!line) return;
+    const next = endpoint === 'a' ? { a: [lon, lat] as [number, number], b: line.b } : { a: line.a, b: [lon, lat] as [number, number] };
+    setCrossSectionLine(next);
+    crossSectionDragRef.current = next;
+    if (crossSectionFetchRef.current) clearTimeout(crossSectionFetchRef.current);
+    crossSectionFetchRef.current = setTimeout(async () => {
+      const pending = crossSectionDragRef.current;
+      if (!pending) return;
+      crossSectionFetchRef.current = null;
+      crossSectionDragRef.current = null;
+      const xsecSite = RADAR_SITES.find((s) => s.id === controlSiteId || s.radarId === controlSiteId) ?? currentSite;
+      const lengthKm = distanceMeters([pending.a[0], pending.a[1]], [pending.b[0], pending.b[1]]) / 1000;
+      if (lengthKm < 0.1 || lengthKm > 300) return;
+      const fromRadarA = distanceMeters([xsecSite.lon, xsecSite.lat], [pending.a[0], pending.a[1]]) / 1000;
+      const fromRadarB = distanceMeters([xsecSite.lon, xsecSite.lat], [pending.b[0], pending.b[1]]) / 1000;
+      if (Math.min(fromRadarA, fromRadarB) > 460 || Math.max(fromRadarA, fromRadarB) > 460 + lengthKm) return;
+      if (xsecSite.network !== 'NEXRAD') return;
+      const normalized = XSEC_PRODUCT_FOR[controlProduct];
+      if (!normalized) return;
+      setCrossSectionLoading(true);
+      setCrossSectionError(null);
+      try {
+        const response = await fetch('/api/radar/cross-section', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
+          body: JSON.stringify({
+            site: xsecSite.radarId || xsecSite.id,
+            product: normalized,
+            tilt: controlTilt,
+            start: { lon: pending.a[0], lat: pending.a[1] },
+            end: { lon: pending.b[0], lat: pending.b[1] },
+            columns: 150,
+          }),
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload?.error || `Cross-section request failed (HTTP ${response.status}).`);
+        if (!Array.isArray(payload?.sweeps) || !payload.sweeps.length) throw new Error('The live radar volume returned no elevation sweeps for this transect.');
+        setCrossSectionResult(payload as LiveCrossSectionResult);
+      } catch (error) {
+        setCrossSectionError(error instanceof Error ? error.message : 'Unable to update cross section.');
+      } finally {
+        setCrossSectionLoading(false);
+      }
+    }, 250);
+  }, [crossSectionLine, controlProduct, controlTilt, controlSiteId, currentSite]);
 
   /** Live transect readout while the operator moves between clicks. */
   const crossSectionPreview = useCallback((point: [number, number] | null, startPoint?: [number, number] | null) => {
@@ -2154,8 +2210,10 @@ export default function MesoVortexWorkstation() {
     inspectionMode,
     compositeSource,
     crossSectionMode: crossSectionMode && !expertMode && !quadMode,
+    crossSectionLine,
     onCrossSectionComplete: handleCrossSectionComplete,
     onCrossSectionPreview: crossSectionPreview,
+    onCrossSectionDrag,
     alertFeatures: mapAlertFeatures,
     alertOutlineThickness: alertSettings.outlineThickness,
     emergencyEffects: alertSettings.emergencyEffects,

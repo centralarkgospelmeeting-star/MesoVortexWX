@@ -135,7 +135,7 @@ const LEGENDS: Record<XsecProduct, { label: string; unit: string; ticks: Array<{
 };
 
 export function CrossSectionModal({ data, onClose }: Props) {
-  const [hover, setHover] = useState<{ distanceKm: number; heightFt: number; value: number; elevation: number } | null>(null);
+  const [hover, setHover] = useState<{ distanceKm: number; heightFt: number; heightKm: number; value: number; elevation: number } | null>(null);
   const legend = LEGENDS[data.product] ?? LEGENDS.ref;
   const maxHeightFt = useMemo(
     () => Math.max(1000, ...data.sweeps.flatMap((s) => s.beamHeightFtAboveRadar.filter((v): v is number => v !== null && Number.isFinite(v)))),
@@ -219,11 +219,12 @@ export function CrossSectionModal({ data, onClose }: Props) {
                         onMouseEnter={() => setHover({
                           distanceKm: data.lengthKm * column / Math.max(1, data.columns - 1),
                           heightFt: height,
+                          heightKm: height / 3280.839895,
                           value,
                           elevation: sweep.elevationDegrees,
                         })}
                       >
-                        <title>{value.toFixed(data.product === 'cc' ? 3 : 1)} {data.unit} · {Math.round(height).toLocaleString()} ft above radar level · {sweep.elevationDegrees.toFixed(2)}° elevation{isSelectedTilt ? ' · nearest selected tilt' : ''}</title>
+                        <title>{value.toFixed(data.product === 'cc' ? 3 : 1)} {data.unit} · {Math.round(height).toLocaleString()} ft / ${(height / 3280.839895).toFixed(1)} km above radar level · {sweep.elevationDegrees.toFixed(2)}° elevation{isSelectedTilt ? ' · nearest selected tilt' : ''}</title>
                       </rect>
                     );
                   }))}
@@ -233,7 +234,7 @@ export function CrossSectionModal({ data, onClose }: Props) {
                   <div className="pointer-events-none absolute left-2 top-2 z-10 rounded-lg border border-sky-700 bg-slate-950/95 px-3 py-2 text-[11px] text-white shadow-xl">
                     <div className="font-bold text-sky-300">Measured gate</div>
                     <div>{hover.distanceKm.toFixed(1)} km along transect</div>
-                    <div>{Math.round(hover.heightFt).toLocaleString()} ft above radar level</div>
+                    <div>{Math.round(hover.heightFt).toLocaleString()} ft / {hover.heightKm.toFixed(1)} km above radar level</div>
                     <div>{hover.value.toFixed(data.product === 'cc' ? 3 : 1)} {data.unit} · {hover.elevation.toFixed(2)}° sweep{data.nearestSweepIndex !== null && Math.abs(hover.elevation - data.sweeps[data.nearestSweepIndex].elevationDegrees) < 0.01 ? ' · nearest selected tilt' : ''}</div>
                   </div>
                 )}

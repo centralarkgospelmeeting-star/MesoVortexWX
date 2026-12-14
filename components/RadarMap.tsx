@@ -217,6 +217,10 @@ export interface RadarMapProps {
   onCrossSectionComplete?: (pointA: [number, number], pointB: [number, number]) => void;
   /** Phase 18E: live cursor position while a cross-section line is being drawn. */
   onCrossSectionPreview?: (point: [number, number] | null, startPoint?: [number, number] | null) => void;
+  /** Phase 31A: controlled cross-section line (A/B endpoints) for drag-to-place editing. */
+  crossSectionLine?: { a: [number, number]; b: [number, number] } | null;
+  /** Phase 31A: fires while an endpoint is being dragged, for real-time re-fetch. */
+  onCrossSectionDrag?: (endpoint: 'a' | 'b', lon: number, lat: number) => void;
   /** Phase 18E: makes this pane the one the control bar addresses. */
   onPaneActivate?: () => void;
   onToolMeasurementsChange?: (items: MapToolMeasurement[]) => void;
@@ -466,6 +470,7 @@ export function RadarMap({
   paletteFamily = 'reflectivity',
   clutterFloorDbz = 0,
   crossSectionMode = false,
+  crossSectionLine = null,
   inspectionMode = false,
   toolMode = 'none',
   toolRevision = 0,
@@ -529,6 +534,7 @@ export function RadarMap({
   emergencyEffects = true,
   onCrossSectionComplete,
   onCrossSectionPreview,
+  onCrossSectionDrag,
   onPaneActivate,
   onToolMeasurementsChange,
   onToolDrawingsChange,
@@ -578,8 +584,11 @@ export function RadarMap({
   const crossSectionStartRef = useRef<LngLat | null>(null);
   const onCrossSectionCompleteRef = useRef(onCrossSectionComplete);
   const onCrossSectionPreviewRef = useRef(onCrossSectionPreview);
+  const onCrossSectionDragRef = useRef(onCrossSectionDrag);
   const onPaneActivateRef = useRef(onPaneActivate);
   const crossSectionCursorRef = useRef<LngLat | null>(null);
+  const crossSectionDragRef = useRef<'a' | 'b' | null>(null);
+  const crossSectionLineRef = useRef<{ a: [number, number]; b: [number, number] } | null>(null);
   const toolModeRef = useRef<MapToolMode>(toolMode);
   const toolRevRef = useRef<number>(toolRevision);
   const onToolMeasurementsChangeRef = useRef(onToolMeasurementsChange);
@@ -636,19 +645,22 @@ export function RadarMap({
   const [liveOnlyDismissed, setLiveOnlyDismissed] = useState(false);
   const [flashDismissed, setFlashDismissed] = useState(false);
   /**
-   * Phase 18E XSEC A/B markers.
+   * Phase 31A XSEC overlay with drag-to-place support.
    *
-   * A cross section is a two-click command with no other feedback, so the map
-   * now shows the A marker, the A→B line, and the A/B labels while the line is
-   * being drawn. Everything drawn here comes from the operator's own clicks and
-   * the live cursor; nothing is synthesized.
+   * Renders either the two-click drawing line (startRef/cursorRef) or the
+   * controlled line (crossSectionLineRef). While an endpoint is being dragged,
+   * the overlay updates live and onCrossSectionDrag fires for real-time re-fetch.
+   * Nothing is synthesized: every point comes from operator input or the live
+   * Level II volume.
    */
   const updateCrossSectionOverlay = useCallback((map: MapLibreMap) => {
-    const a = crossSectionStartRef.current;
-    const b = crossSectionCursorRef.current;
-    const points: Array<{ id: string; label: string; position: [number, number] }> = [];
-    if (a) points.push({ id: 'a', label: 'A', position: [a[0], a[1]] });
-    if (a && b) points.push({ id: 'b', label: 'B', position: [b[0], b[1]] });
+    const controlled = crossSectionLineRef.current;
+    const dragging = crossSectionDragRef.current;
+    const a = controlled?.a ?? crossSectionStartRef.current;
+    const b = controlled?.b ?? crossSectionCursorRef.current;
+    const points: Array<{ id: string; label: string; position: [number, number]; dragged?: boolean }> = [];
+    if (a) points.push({ id: 'a', label: 'A', position: [a[0], a[1]], dragged: dragging === 'a' });
+    if (a && b) points.push({ id: 'b', label: 'B', position: [b[0], b[1]], dragged: dragging === 'b' });
     const line = a && b
       ? { type: 'FeatureCollection' as const, features: [{ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: [[a[0], a[1]], [b[0], b[1]]] } }] }
       : { type: 'FeatureCollection' as const, features: [] };
@@ -657,7 +669,7 @@ export function RadarMap({
     if (existingLine?.setData) existingLine.setData(line);
     else if (!existingLine) map.addSource(XSEC_LINE_SOURCE_ID, { type: 'geojson', data: line });
 
-    const markers = { type: 'FeatureCollection' as const, features: points.map((p) => ({ type: 'Feature' as const, properties: { label: p.label }, geometry: { type: 'Point' as const, coordinates: p.position } })) };
+    const markers = { type: 'FeatureCollection' as const, features: points.map((p) => ({ type: 'Feature' as const, properties: { label: p.label, dragged: p.dragged }, geometry: { type: 'Point' as const, coordinates: p.position } })) };
     const existingMarkers = map.getSource(XSEC_MARKER_SOURCE_ID) as any;
     if (existingMarkers?.setData) existingMarkers.setData(markers);
     else if (!existingMarkers) map.addSource(XSEC_MARKER_SOURCE_ID, { type: 'geojson', data: markers });
@@ -676,8 +688,8 @@ export function RadarMap({
         type: 'circle',
         source: XSEC_MARKER_SOURCE_ID,
         paint: {
-          'circle-radius': 7,
-          'circle-color': '#0ea5e9',
+          'circle-radius': ['case', ['boolean', ['get', 'dragged'], false], 10, 7],
+          'circle-color': ['case', ['boolean', ['get', 'dragged'], false], '#f59e0b', '#0ea5e9'],
           'circle-stroke-color': '#f8fafc',
           'circle-stroke-width': 2,
         },
@@ -1811,6 +1823,19 @@ export function RadarMap({
         .addTo(map);
     };
     const onMove = (event: any) => {
+      // Phase 31A: while an endpoint is being dragged, update its position live.
+      if (crossSectionMode && crossSectionDragRef.current) {
+        const point: LngLat = [event.lngLat.lng, event.lngLat.lat];
+        if (crossSectionDragRef.current === 'a') crossSectionStartRef.current = point;
+        if (crossSectionDragRef.current === 'b') crossSectionCursorRef.current = point;
+        onCrossSectionDragRef.current?.(
+          crossSectionDragRef.current,
+          point[0],
+          point[1],
+        );
+        updateCrossSectionOverlay(map);
+        return;
+      }
       if (crossSectionMode) {
         // Phase 18E: while drawing a cross-section line, the live cursor draws
         // the A→B preview and the page reports the transect length.
@@ -3437,18 +3462,21 @@ export function RadarMap({
   }, [radarOpacity, smoothing, mapReady, mode]);
   useEffect(() => { onCrossSectionCompleteRef.current = onCrossSectionComplete; }, [onCrossSectionComplete]);
   useEffect(() => { onCrossSectionPreviewRef.current = onCrossSectionPreview; }, [onCrossSectionPreview]);
+  useEffect(() => { onCrossSectionDragRef.current = onCrossSectionDrag; }, [onCrossSectionDrag]);
+  useEffect(() => { crossSectionLineRef.current = crossSectionLine ?? null; }, [crossSectionLine]);
   useEffect(() => { onPaneActivateRef.current = onPaneActivate; }, [onPaneActivate]);
   useEffect(() => {
     const map = mapRef.current;
     if (!crossSectionMode) {
       crossSectionStartRef.current = null;
       crossSectionCursorRef.current = null;
+      crossSectionDragRef.current = null;
       onCrossSectionPreviewRef.current?.(null);
       if (map && mapReady) removeCrossSectionOverlay(map);
     } else if (map && mapReady) {
       updateCrossSectionOverlay(map);
     }
-  }, [crossSectionMode, mapReady, updateCrossSectionOverlay, removeCrossSectionOverlay]);
+  }, [crossSectionMode, mapReady, crossSectionLine, updateCrossSectionOverlay, removeCrossSectionOverlay]);
 
 
   useEffect(() => {
@@ -3612,8 +3640,24 @@ export function RadarMap({
       // Phase 18E: any plain click makes this pane the control bar's target.
       onPaneActivateRef.current?.();
       if (crossSectionMode) {
-        const point: LngLat = [e.lngLat.lng, e.lngLat.lat];
         const map = mapRef.current;
+        // Phase 31A: if already dragging an endpoint, this click releases it.
+        if (crossSectionDragRef.current) {
+          crossSectionDragRef.current = null;
+          if (map) {
+            map.getCanvas().style.cursor = '';
+            updateCrossSectionOverlay(map);
+          }
+          return;
+        }
+        // Phase 31A: click on an existing A/B marker to grab it for dragging.
+        if (map && crossSectionStartRef.current && crossSectionCursorRef.current) {
+          const hit = map.queryRenderedFeatures(e.point, { layers: [XSEC_MARKER_LAYER_ID] });
+          const dragged = hit.find((f: any) => f.layer?.id === XSEC_MARKER_LAYER_ID)?.properties?.label;
+          if (dragged === 'A') { crossSectionDragRef.current = 'a'; map.getCanvas().style.cursor = 'grabbing'; return; }
+          if (dragged === 'B') { crossSectionDragRef.current = 'b'; map.getCanvas().style.cursor = 'grabbing'; return; }
+        }
+        const point: LngLat = [e.lngLat.lng, e.lngLat.lat];
         if (!crossSectionStartRef.current) {
           crossSectionStartRef.current = point;
           crossSectionCursorRef.current = point;
@@ -3624,6 +3668,7 @@ export function RadarMap({
         const start = crossSectionStartRef.current;
         crossSectionStartRef.current = null;
         crossSectionCursorRef.current = null;
+        if (map) map.getCanvas().style.cursor = '';
         onCrossSectionPreviewRef.current?.(null);
         if (map) updateCrossSectionOverlay(map);
         onCrossSectionCompleteRef.current?.(start, point);
