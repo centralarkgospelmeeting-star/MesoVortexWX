@@ -644,6 +644,33 @@ export function RadarMap({
   useEffect(() => { if (glmStatus.state === 'ready') setGlmStatusDismissed(false); }, [glmStatus.state]);
   const [liveOnlyDismissed, setLiveOnlyDismissed] = useState(false);
   const [flashDismissed, setFlashDismissed] = useState(false);
+  // Phase 30B/31: Level II feed health visible on the main map (not buried in
+  // the workspace drawer) so operators can see at a glance whether radar is
+  // healthy, degraded, or failing.
+  const [feedHealth, setFeedHealth] = useState<{
+    successRate: number | null;
+    successes: number;
+    failures: number;
+    retries: number;
+    timeouts: number;
+    avgLatencyMs: number | null;
+    negativeCacheHits: number;
+    sites: Array<{ id: string; lastError: string | null; lastFailureAt: string | null; avgLatencyMs: number | null }>;
+  } | null>(null);
+  const feedHealthRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const res = await fetch('/api/radar/level2/metrics', { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+        if (!res.ok) return;
+        const data = await res.json();
+        setFeedHealth(data as any);
+      } catch { /* silent — chart stays, no false alarm */ }
+    };
+    load();
+    feedHealthRef.current = setInterval(load, 20_000);
+    return () => { if (feedHealthRef.current) clearInterval(feedHealthRef.current); };
+  }, []);
   /**
    * Phase 31A XSEC overlay with drag-to-place support.
    *
@@ -1464,15 +1491,15 @@ export function RadarMap({
       map.addLayer({
         id: LYR,
         type: 'circle',
-        minzoom: 5,
+        minzoom: 4.5,
         source: SRC,
         filter: ['!', ['has', 'point_count']],
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 2, 7, 5.5],
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 4.5, 3, 7, 5.5],
           'circle-color': ['case', ['==', ['get', 'stillAvailable'], true], '#38bdf8', '#f59e0b'],
-          'circle-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.1, 7, 0.9],
+          'circle-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0.3, 7, 0.95],
           'circle-stroke-width': 1,
-          'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.05, 7, 0.9],
+          'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 4.5, 0.4, 7, 0.95],
           'circle-stroke-color': '#ffffff',
         },
       });
@@ -1498,10 +1525,10 @@ export function RadarMap({
       const action = link
         ? `<div style="margin-top:6px"><a href="${link}" target="_blank" rel="noreferrer" style="color:#7dd3fc;font-size:11px">Open official camera viewer</a></div>`
         : '';
-      const metaHtml = metaLines.length ? `<div style="font-size:9px;opacity:.65;margin-top:4px">${metaLines.join(' · ')}</div>` : '';
+      const metaHtml = metaLines.length ? `<div style="font-size:10px;opacity:0.9;margin-top:4px">${metaLines.join(' · ')}</div>` : '';
       new maplibregl.Popup({ offset: 12, maxWidth: '300px' })
         .setLngLat(e.lngLat)
-        .setHTML(`<div style="color:#e2e8f0;font:12px system-ui"><b>📹 ${name}</b>${detail ? `<div style="font-size:10px;opacity:.7;margin-top:2px">${detail}</div>` : ''}${still}${action}${metaHtml}<div style="font-size:10px;opacity:.75;margin-top:4px">${attr}</div></div>`)
+        .setHTML(`<div style="color:#e2e8f0;font:12px system-ui"><b>📹 ${name}</b>${detail ? `<div style="font-size:10px;opacity:0.85;margin-top:2px">${detail}</div>` : ''}${still}${action}${metaHtml}<div style="font-size:10px;opacity:0.9;margin-top:4px">${attr}</div></div>`)
         .addTo(map);
     };
     map.on('click', LYR, onClick);
@@ -3950,6 +3977,34 @@ export function RadarMap({
           {glmStatus.state === 'unavailable' && (
             <button type="button" onClick={() => setGlmStatusDismissed(true)} className="text-slate-400 hover:text-white" aria-label="Dismiss lightning status">×</button>
           )}
+        </div>
+      )}
+      {/* Phase 30B/31: Level II feed health visible on the main map, not buried
+          in the workspace drawer. Color-coded by success rate, with retries/
+          timeouts/cached failures shown so operators can diagnose "no radar"
+          without opening the workspace. */}
+      {feedHealth && (
+        <div
+          data-level2-feed-health="true"
+          className={`flex max-w-[min(34rem,calc(100vw-2rem))] items-center gap-1.5 rounded border px-2 py-1 font-mono text-[10px] ${
+            feedHealth.successRate === null
+              ? 'border-slate-500/40 bg-[#0b1220]/90 text-slate-300'
+              : feedHealth.successRate >= 95
+                ? 'border-emerald-500/40 bg-[#0b1220]/90 text-emerald-300'
+                : feedHealth.successRate >= 80
+                  ? 'border-amber-500/40 bg-[#0b1220]/90 text-amber-300'
+                  : 'border-rose-500/40 bg-[#0b1220]/90 text-rose-300'
+          }`}
+        >
+          <span className="min-w-0 truncate">
+            {feedHealth.successes === 0 && feedHealth.failures === 0
+              ? 'LEVEL II FEED · no loads yet'
+              : `LEVEL II FEED · ${feedHealth.successRate?.toFixed(0)}% success · ${feedHealth.successes}/${feedHealth.successes + feedHealth.failures} loads`}
+          </span>
+          {feedHealth.retries > 0 ? ` · ${feedHealth.retries} retr` : ''}
+          {feedHealth.timeouts > 0 ? ` · ${feedHealth.timeouts} timeout` : ''}
+          {feedHealth.negativeCacheHits > 0 ? ` · ${feedHealth.negativeCacheHits} cached fail` : ''}
+          {feedHealth.avgLatencyMs !== null ? ` · avg ${(feedHealth.avgLatencyMs / 1000).toFixed(1)}s` : ''}
         </div>
       )}
       {scanNotice && !tileError && (

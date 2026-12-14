@@ -68,7 +68,7 @@ ok('Regional cameras expand AR/TX/TN/MO/OK with image proxy host allowlist', () 
 ok('National overlay presentation stays visible but simplified', () => {
   const radarMap = read('components/RadarMap.tsx');
   assert.match(radarMap, /minzoom: 3\.5/);
-  assert.match(radarMap, /'circle-opacity': \['interpolate', \['linear'\], \['zoom'\], 5, 0\.1, 7, 0\.9/);
+  assert.match(radarMap, /'circle-opacity': \['interpolate', \['linear'\], \['zoom'\], 4\.5, 0\.3, 7, 0\.95/);
   assert.match(radarMap, /minzoom: 5\.5[\s\S]{0,400}?'text-opacity': \['interpolate'[\s\S]{0,120}/);
   assert.match(radarMap, /const nationalOnly = pillZoom < 5;/);
 });

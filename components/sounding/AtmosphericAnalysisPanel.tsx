@@ -220,13 +220,13 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
     const LOG_MAX = Math.log10(maxP);
     const LOG_MIN = Math.log10(minP);
     const SKEW_K = 40;
-    const y = (p: number) => 12 + ((LOG_MAX - Math.log10(Math.max(20, p))) / (LOG_MAX - LOG_MIN)) * (h - 28);
+    const y = (p: number) => 12 + ((Math.log10(Math.max(20, p)) - LOG_MIN) / (LOG_MAX - LOG_MIN)) * (h - 28);
     const x = (temp: number, p: number) => 30 + (((temp + SKEW_K * Math.log10(maxP / Math.max(20, p))) + 40) / 130) * (w - 50);
     ctx.strokeStyle = '#1e3a5f';
     ctx.lineWidth = 1;
     for (const p of [1000, 850, 700, 500, 400, 300, 200]) {
       ctx.beginPath(); ctx.moveTo(24, y(p)); ctx.lineTo(w - 8, y(p)); ctx.stroke();
-      ctx.fillStyle = '#64748b'; ctx.font = '10px monospace'; ctx.fillText(String(p), 2, y(p) + 3);
+      ctx.fillStyle = '#64748b'; ctx.font = '10px monospace'; ctx.fillText(String(p), 14, y(p) + 3);
     }
     // Isotherm gridlines (sloped on a Skew-T) with top temperature labels —
     // without them there was no temperature scale to read values from.
@@ -307,7 +307,7 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
       for (let i = 0; i < barbCount; i++) { const t = 1 - i * 0.15; ctx.beginPath(); ctx.moveTo(bx + Math.sin(rad) * 8 * t, py - Math.cos(rad) * 8 * t); ctx.lineTo(bx + Math.sin(rad) * 8 * t + Math.cos(rad) * 4, py - Math.cos(rad) * 8 * t + Math.sin(rad) * 4); ctx.stroke(); }
     }
     ctx.fillStyle = '#94a3b8'; ctx.font = '10px monospace';
-    ctx.fillText('T (°C)', x(30, minP), 12);
+    ctx.fillText('T (°C)', x(30, minP), h - 6);
   }, [levels, open, collapsed, size]);
 
   useEffect(() => {
@@ -521,7 +521,9 @@ export function AtmosphericAnalysisPanel({ open, lat, lon, onClose, soundingType
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Skew-T / Log-P</div>
-                <canvas ref={skewRef} width={560} height={560} className="h-auto w-full rounded border border-slate-800" data-skewt-canvas="true" />
+                <div className="aspect-square w-full max-w-[560px]">
+                  <canvas ref={skewRef} width={560} height={560} className="w-full h-full rounded border border-slate-800" data-skewt-canvas="true" />
+                </div>
               </div>
               <div>
                 <div className="mb-1 flex items-center justify-between gap-2">
