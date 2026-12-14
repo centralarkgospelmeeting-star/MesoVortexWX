@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import type { LiveCrossSectionResult } from '../lib/radar/cross-section-types';
 
-type Props = { data: LiveCrossSectionResult; onClose: () => void };
+type Props = { data: LiveCrossSectionResult; onClose: () => void; liveUpdates?: boolean; onToggleLiveUpdates?: (enabled: boolean) => void; }
 
 type XsecProduct = LiveCrossSectionResult['product'];
 
@@ -134,7 +134,7 @@ const LEGENDS: Record<XsecProduct, { label: string; unit: string; ticks: Array<{
   ] },
 };
 
-export function CrossSectionModal({ data, onClose }: Props) {
+export function CrossSectionModal({ data, onClose, liveUpdates = false, onToggleLiveUpdates }: Props) {
   const [hover, setHover] = useState<{ distanceKm: number; heightFt: number; heightKm: number; rangeKm: number | null; value: number; elevation: number } | null>(null);
   const legend = LEGENDS[data.product] ?? LEGENDS.ref;
   const maxHeightFt = useMemo(
@@ -175,6 +175,12 @@ export function CrossSectionModal({ data, onClose }: Props) {
           <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[10px] uppercase text-slate-500">Beam height at radar</div><div className="text-sm font-bold text-white">{typeof data.radarElevationFt === 'number' ? `${Math.round(data.radarElevationFt).toLocaleString()} ft` : 'DATA UNAVAILABLE'}</div></div>
           <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[10px] uppercase text-slate-500">Transect bearing</div><div className="text-sm font-bold text-white">{typeof data.bearingDegrees === 'number' ? `${data.bearingDegrees.toFixed(0)}°` : 'DATA UNAVAILABLE'}</div></div>
           <div className="rounded-lg border border-slate-800 bg-slate-900 p-2"><div className="text-[10px] uppercase text-slate-500">Selected tilt</div><div className="text-sm font-bold text-white">{data.selectedTilt === null ? 'All sweeps' : `${data.selectedTilt}°`}</div></div>
+          <div className="rounded-lg border border-slate-800 bg-slate-900 p-2">
+            <div className="text-[10px] uppercase text-slate-500">Live updates</div>
+            <button type="button" onClick={() => onToggleLiveUpdates?.(!liveUpdates)} className={`w-full rounded border px-2 py-1 text-[10px] font-bold transition ${liveUpdates ? 'border-emerald-500 bg-emerald-950/30 text-emerald-200 hover:border-emerald-400' : 'border-slate-700 text-slate-400 hover:border-slate-400 hover:bg-slate-800'}`}>
+              {liveUpdates ? 'On (60s)' : 'Off'}
+            </button>
+          </div>
         </div>
 
         <div className="min-h-0 flex-1 overflow-auto p-3 sm:p-5">

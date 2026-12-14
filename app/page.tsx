@@ -963,6 +963,9 @@ export default function MesoVortexWorkstation() {
   const [crossSectionPreviewInfo, setCrossSectionPreviewInfo] = useState<{ lengthKm: number; bearingDegrees: number } | null>(null);
   const [crossSectionLoading, setCrossSectionLoading] = useState(false);
   const [crossSectionError, setCrossSectionError] = useState<string | null>(null);
+  const [crossSectionLiveUpdates, setCrossSectionLiveUpdates] = useState(false);
+  const crossSectionLastScanRef = useRef<string | null>(null);
+  const crossSectionPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [verticalProfileData, setVerticalProfileData] = useState<any>(null);
   const [verticalProfileLoading, setVerticalProfileLoading] = useState(false);
   const [verticalProfileError, setVerticalProfileError] = useState<string | null>(null);
@@ -1828,6 +1831,15 @@ export default function MesoVortexWorkstation() {
     return () => window.removeEventListener('keydown', cancelSelection);
   }, [crossSectionMode]);
 
+  useEffect(() => {
+    return () => {
+      if (crossSectionPollRef.current) {
+        clearInterval(crossSectionPollRef.current);
+        crossSectionPollRef.current = null;
+      }
+    };
+  }, []);
+
   /**
    * Phase 18E XSEC restoration.
    *
@@ -1900,6 +1912,62 @@ export default function MesoVortexWorkstation() {
       setVerticalProfileLoading(false);
     }
   }, []);
+
+  /** Phase 31F: refetch the current cross-section with fresh volume data. */
+  const refetchCrossSection = useCallback(async () => {
+    if (!crossSectionLine || !crossSectionResult) return;
+    const xsecSite = RADAR_SITES.find((s) => s.id === controlSiteId || s.radarId === controlSiteId) ?? currentSite;
+    const lengthKm = distanceMeters([crossSectionLine.a[0], crossSectionLine.a[1]], [crossSectionLine.b[0], crossSectionLine.b[1]]) / 1000;
+    if (lengthKm < 0.1 || lengthKm > 300) return;
+    const fromRadarA = distanceMeters([xsecSite.lon, xsecSite.lat], [crossSectionLine.a[0], crossSectionLine.a[1]]) / 1000;
+    const fromRadarB = distanceMeters([xsecSite.lon, xsecSite.lat], [crossSectionLine.b[0], crossSectionLine.b[1]]) / 1000;
+    if (Math.min(fromRadarA, fromRadarB) > 460 || Math.max(fromRadarA, fromRadarB) > 460 + lengthKm) return;
+    if (xsecSite.network !== 'NEXRAD') return;
+    const normalized = XSEC_PRODUCT_FOR[controlProduct];
+    if (!normalized) return;
+    setCrossSectionLoading(true);
+    setCrossSectionError(null);
+    try {
+      const response = await fetch('/api/radar/cross-section', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({
+          site: xsecSite.radarId || xsecSite.id,
+          product: normalized,
+          tilt: controlTilt,
+          start: { lon: crossSectionLine.a[0], lat: crossSectionLine.a[1] },
+          end: { lon: crossSectionLine.b[0], lat: crossSectionLine.b[1] },
+          columns: 150,
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload?.error || `Cross-section refresh failed (HTTP ${response.status}).`);
+      if (!Array.isArray(payload?.sweeps) || !payload.sweeps.length) throw new Error('The live radar volume returned no elevation sweeps for this transect.');
+      setCrossSectionResult(payload as LiveCrossSectionResult);
+      crossSectionLastScanRef.current = payload.scanTime;
+    } catch (error) {
+      setCrossSectionError(error instanceof Error ? error.message : 'Cross-section refresh failed.');
+    } finally {
+      setCrossSectionLoading(false);
+    }
+  }, [crossSectionLine, crossSectionResult, controlProduct, controlTilt, controlSiteId, currentSite]);
+
+  /** Phase 31F: start/stop polling for new volume scans (60s interval). */
+  const toggleCrossSectionLiveUpdates = useCallback((enabled: boolean) => {
+    setCrossSectionLiveUpdates(enabled);
+    if (enabled) {
+      if (crossSectionPollRef.current) clearInterval(crossSectionPollRef.current);
+      crossSectionPollRef.current = setInterval(() => {
+        void refetchCrossSection();
+      }, 60_000);
+    } else {
+      if (crossSectionPollRef.current) {
+        clearInterval(crossSectionPollRef.current);
+        crossSectionPollRef.current = null;
+      }
+    }
+  }, [refetchCrossSection]);
 
   /**
    * Click handler for the map: validates the transect locally, then runs it.
@@ -3514,7 +3582,7 @@ export default function MesoVortexWorkstation() {
           <button type="button" className="mt-2 rounded bg-slate-800 px-2 py-1 text-slate-100" onClick={() => setCrossSectionError(null)}>Dismiss</button>
         </div>
       )}
-      {crossSectionResult && <CrossSectionModal data={crossSectionResult} onClose={() => setCrossSectionResult(null)} />}
+      {crossSectionResult && <CrossSectionModal data={crossSectionResult} onClose={() => setCrossSectionResult(null)} liveUpdates={crossSectionLiveUpdates} onToggleLiveUpdates={toggleCrossSectionLiveUpdates} />}
       {verticalProfileData && <VerticalProfileModal data={verticalProfileData} onClose={() => { setVerticalProfileData(null); setVerticalProfileError(null); }} />}
       {selectedMcd && (
         <MCDModal
