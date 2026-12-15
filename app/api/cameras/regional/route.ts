@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
+import { cachedProxyFetch } from '@/lib/cameras/proxy-cache';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Phase 30B — regional DOT camera expansion (AR / OK / TX / MO / TN).
+ * Phase 30B/34A — regional DOT camera expansion (AR/TX/TN/MO/OK/IA/FL/KY/GA).
  *
  * Each state publishes a different shape:
  *   AR  — public GeoJSON, stills at layers.idrivearkansas.com/cameras/<id>.jpg
@@ -11,10 +12,19 @@ export const dynamic = 'force-dynamic';
  *   TN  — TDOT ArcGIS service, thumbnailUrl on tnsnapshots.com
  *   MO  — MoDOT ArcGIS service: HLS streams only, no still image
  *   OK  — oktraffic.org MapCameras: pole coordinates, no still image
+ *   IA  — Iowa DOT ArcGIS service: stills at atmsqf.iowadot.gov + HLS video
+ *   FL  — FL511 ArcGIS service: stills at images-dis.divas.cloud
+ *   KY  — KYTC ArcGIS service: viewer pages only, no direct still
+ *   GA  — GDOT ArcGIS service: thumbnails at snapshot.navigator.dot.ga.gov
  *
  * The route never invents an image. States with no still publish their camera
  * locations plus an official viewer link; the map popup says so. Images are
  * proxied through ./image with a host allowlist, not linked as an open proxy.
+ *
+ * Phase 34A: each upstream inventory request goes through the shared camera
+ * proxy cache (5 min fresh, 20 min stale-while-revalidate, request dedup). A
+ * 429 from one state no longer forces that state to disappear: the stale
+ * inventory is reused and the state's status reports the rate limit.
  */
 type CameraFeature = {
   type: 'Feature';
@@ -37,8 +47,6 @@ type CameraFeature = {
 
 type SourceStatus = { state: string; available: boolean; count: number; reason?: string; source: string };
 type SourceResult = { status: SourceStatus; features: CameraFeature[] };
-
-const UA = 'MesoVortexWX/1.0 (+https://mesovortexwx.app)';
 
 function point(lon: unknown, lat: unknown): [number, number] | null {
   const x = Number(lon);
@@ -84,13 +92,27 @@ function isoFromIowa(updateDate: unknown, updateTime: unknown): string | null {
 }
 
 async function fetchJson(url: string): Promise<any> {
-  const res = await fetch(url, {
-    headers: { Accept: 'application/json', 'User-Agent': UA },
-    cache: 'no-store',
-    signal: AbortSignal.timeout(25_000),
+  let provider = 'unknown';
+  try { provider = new URL(url).hostname; } catch { /* keep fallback */ }
+  const result = await cachedProxyFetch(url, {
+    provider,
+    ttlMs: 5 * 60_000,
+    staleTtlMs: 20 * 60_000,
+    timeoutMs: 25_000,
+    headers: { Accept: 'application/json' },
+    responseType: 'text',
   });
-  if (!res.ok) throw new Error(`upstream ${res.status}`);
-  return res.json();
+  if (!result.ok) {
+    if (result.rateLimited) {
+      throw new Error(`provider temporarily rate limited (429); retry in ${Math.ceil(result.retryAfterMs / 1000)}s`);
+    }
+    throw new Error(result.error || 'upstream unavailable');
+  }
+  try {
+    return JSON.parse(result.body as string);
+  } catch {
+    throw new Error('upstream returned invalid JSON');
+  }
 }
 
 async function arkansas(): Promise<SourceResult> {

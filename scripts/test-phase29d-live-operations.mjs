@@ -19,10 +19,10 @@ ok('overlay memory persists across reloads (localStorage)', () => {
   assert.match(page, /mesovortex_overlay_memory_v1/);
 });
 
-ok('report layers + spotters zoom-gated (minzoom 3.5)', () => {
-  assert.match(radarMap, /REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 3\.5/);
-  assert.match(radarMap, /SPOTTER_POSITION_LAYER_ID,\s+type: 'circle',\s+minzoom: 3\.5/);
-  assert.match(radarMap, /SPOTTER_HALO_LAYER_ID,\s+type: 'circle',\s+minzoom: 3\.5/);
+ok('report layers + spotters stay visible at every zoom (minzoom 0)', () => {
+  assert.match(radarMap, /REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 0/);
+  assert.match(radarMap, /SPOTTER_POSITION_LAYER_ID,\s+type: 'circle',\s+minzoom: 0/);
+  assert.match(radarMap, /SPOTTER_HALO_LAYER_ID,\s+type: 'circle',\s+minzoom: 0/);
   assert.doesNotMatch(radarMap, /REPORT_CLUSTER_LAYER_ID/);
   assert.doesNotMatch(radarMap, /REPORT_CLUSTER_COUNT_ID/);
 });

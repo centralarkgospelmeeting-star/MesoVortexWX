@@ -18,11 +18,15 @@
   (documented limitation; bbox filtering is future work).
 - `GET /api/cameras/midwest/image?u=…` — host-restricted proxy
   (only `cctv.travelmidwest.com` JPEG/PNG), 60s cache.
-- Map layer: opt-in **DOT Cameras** workspace overlay (default OFF,
-  non-cluttering), `minzoom 5.5` like reports/spotters, circle markers;
-  click popup shows snapshot, camera name, and
-  "Travel Midwest" attribution. Overlay state participates in
-  per-workspace memory + persisted prefs like other overlays.
+- Map layer: **DOT Cameras** workspace overlay, **ON by default** and
+  visible from national zoom (`minzoom 0`) with grid sampling; circle
+  markers never cluster into count bubbles; click popup shows snapshot,
+ camera name, and "Travel Midwest" attribution. Overlay state
+  participates in per-workspace memory + persisted prefs like other
+  overlays. (Phase 34 changed this from the original opt-in/zoomed-gated
+  pilot: the layer must be present at every zoom. Existing installations
+  migrate to cameras-on once; the operator's later on/off choice is
+  respected.)
 - Registry: `live-cameras` PARTIAL with pilot scope noted; other
   DOT/weather/tower sources remain unwired pending per-source terms.
 

@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
+import {
+  cachedProxyFetch,
+  proxyInstrumentationHeaders,
+  rateLimitedImageSvg,
+} from '@/lib/cameras/proxy-cache';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Phase 30B/31 — host-restricted snapshot proxy for the regional and national
- * camera sources.
+ * Phase 30B/31/34A — host-restricted snapshot proxy for the regional and
+ * national camera sources.
  *
  * Only hosts that actually serve still images are accepted:
  *   layers.idrivearkansas.com   (AR, PNG at /cameras/<id>.jpg)
@@ -19,6 +24,12 @@ export const dynamic = 'force-dynamic';
  *
  * The final URL is checked after redirects as well, so a compromised upstream
  * cannot turn this into an open proxy.
+ *
+ * Phase 34A: snapshots flow through the shared camera proxy cache. Fresh copies
+ * are served from memory, concurrent requests share one upstream call, stale
+ * copies are served while one background refresh runs, and a 429 never breaks
+ * the modal — the provider is put in exponential backoff and the last cached
+ * copy (or an honest "Provider temporarily rate limited" card) is returned.
  */
 const IMAGE_HOSTS = new Set([
   'layers.idrivearkansas.com',
@@ -32,6 +43,18 @@ const IMAGE_HOSTS = new Set([
   'atmsqf.iowadot.gov',
 ]);
 
+const PROVIDER_BY_HOST: Record<string, string> = {
+  'layers.idrivearkansas.com': 'AR iDrive Arkansas',
+  'images-webcams.windy.com': 'TX DriveTexas (Windy)',
+  'tnsnapshots.com': 'TN SmartWay',
+  'images-dis.divas.cloud': 'FL511',
+  'pws.trafficwise.org': 'KYTC Trafficwise',
+  '511in.org': 'KY 511',
+  'www.trimarc.org': 'KY Trimarc',
+  'snapshot.navigator.dot.ga.gov': 'GA NaviGAtor',
+  'atmsqf.iowadot.gov': 'IA DOT',
+};
+
 export async function GET(req: NextRequest) {
   const target = req.nextUrl.searchParams.get('u') || '';
   let url: URL;
@@ -43,27 +66,48 @@ export async function GET(req: NextRequest) {
   if (url.protocol !== 'https:' || !IMAGE_HOSTS.has(url.hostname) || !/\.(jpe?g|png)$/i.test(url.pathname)) {
     return NextResponse.json({ error: 'DATA UNAVAILABLE - camera image host not allowed' }, { status: 403 });
   }
-  try {
-    const upstream = await fetch(url.toString(), {
-      headers: { 'User-Agent': 'MesoVortexWX/1.0', Accept: 'image/*' },
-      redirect: 'follow',
-      cache: 'no-store',
-      signal: AbortSignal.timeout(15_000),
-    });
-    let finalHost = '';
-    try { finalHost = new URL(upstream.url).hostname; } catch { finalHost = ''; }
-    const type = upstream.headers.get('content-type') || '';
-    if (!upstream.ok || !type.startsWith('image/') || !IMAGE_HOSTS.has(finalHost)) {
-      return NextResponse.json({ error: 'DATA UNAVAILABLE - camera image unavailable' }, { status: 502 });
+
+  const provider = PROVIDER_BY_HOST[url.hostname] || url.hostname;
+  const result = await cachedProxyFetch(url.toString(), {
+    provider,
+    ttlMs: 30_000,
+    staleTtlMs: 10 * 60_000,
+    timeoutMs: 12_000,
+    headers: { Accept: 'image/*' },
+    validateFinalUrl: (finalUrl) => finalUrl.protocol === 'https:' && IMAGE_HOSTS.has(finalUrl.hostname),
+  });
+  const headers = proxyInstrumentationHeaders(result);
+
+  if (!result.ok) {
+    // Never fail hard on rate limiting: show an honest placeholder that the
+    // <img> element can actually render. Other failures keep the JSON error.
+    if (result.rateLimited) {
+      return new Response(rateLimitedImageSvg(provider), {
+        status: 200,
+        headers: {
+          ...headers,
+          'Content-Type': 'image/svg+xml; charset=utf-8',
+          'Cache-Control': 'no-store',
+        },
+      });
     }
-    return new Response(await upstream.arrayBuffer(), {
-      headers: {
-        'Content-Type': type,
-        'Cache-Control': 'public, max-age=60, stale-while-revalidate=120',
-        'X-MesoVortex-Camera-Source': finalHost,
-      },
-    });
-  } catch {
-    return NextResponse.json({ error: 'DATA UNAVAILABLE - camera image unreachable' }, { status: 502 });
+    return NextResponse.json({ error: 'DATA UNAVAILABLE - camera image unavailable' }, { status: 502, headers });
   }
+
+  const type = result.contentType || '';
+  if (!type.startsWith('image/')) {
+    return NextResponse.json({ error: 'DATA UNAVAILABLE - camera image unavailable' }, { status: 502, headers });
+  }
+
+  return new Response(result.body as ArrayBuffer, {
+    status: 200,
+    headers: {
+      ...headers,
+      'Content-Type': type,
+      'Cache-Control': result.cacheState === 'fresh'
+        ? 'public, max-age=60, stale-while-revalidate=120'
+        : 'public, max-age=15, stale-while-revalidate=60',
+      'X-MesoVortex-Camera-Source': result.host,
+    },
+  });
 }

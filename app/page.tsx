@@ -228,6 +228,13 @@ type FrameMetadata = {
 const BASEMAP_STORAGE_KEY = 'mesovortex_basemap_preference';
 const PROJECTION_STORAGE_KEY = 'mesovortex_projection_mode';
 const PREFS_STORAGE_KEY = 'mesovortex_preferences_v1';
+/**
+ * Phase 34 national-presence migration: cameras used to default off, and the
+ * saved preference blob persisted that `false` for every existing user. This
+ * marker enables the camera layer exactly once on upgrade. After that the
+ * operator's own on/off choice is persisted and respected.
+ */
+const CAMERA_DEFAULT_MIGRATION_KEY = 'mesovortex_cameras_default_on_v1';
 /** Phase 18E: expert pane layout is its own key so the pref blob stops growing. */
 const EXPERT_PANES_KEY = 'mesovortex_expert_panes_v1';
 
@@ -416,7 +423,7 @@ type UserPrefs = {
   showLSR: boolean;
   showWatches: boolean;
   showWarnings: boolean;
-  /** Phase 30 DOT camera pilot (UDOT). Default off — opt-in overlay. */
+  /** Phase 30 DOT camera pilot. On by default so cameras are visible at national zoom. */
   showCameras: boolean;
   showMCD: boolean;
   showSpotters: boolean;
@@ -470,7 +477,7 @@ const DEFAULT_PREFS: UserPrefs = {
   showLSR: false,
   showWatches: true,
   showWarnings: true,
-  showCameras: false,
+  showCameras: true,
   showMCD: true,
   showSpotters: true,
   showSpotterReports: true,
@@ -505,6 +512,8 @@ function loadUserPrefs(): UserPrefs {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return DEFAULT_PREFS;
     const p = parsed as Partial<UserPrefs>;
+    let migrationPending = false;
+    try { migrationPending = !localStorage.getItem(CAMERA_DEFAULT_MIGRATION_KEY); } catch { migrationPending = false; }
     const speed = p.playbackSpeed === 0.5 || p.playbackSpeed === 1 || p.playbackSpeed === 2 ? p.playbackSpeed : DEFAULT_PREFS.playbackSpeed;
     const dir = p.playbackDirection === 'backward' ? 'backward' : 'forward';
     const loopPauseMs = Number.isFinite(p.loopPauseMs) ? Math.max(0, Math.min(5000, Number(p.loopPauseMs))) : DEFAULT_PREFS.loopPauseMs;
@@ -529,7 +538,7 @@ function loadUserPrefs(): UserPrefs {
       autoRadar: typeof p.autoRadar === 'boolean' ? p.autoRadar : DEFAULT_PREFS.autoRadar,
       radarLocked: typeof p.radarLocked === 'boolean' ? p.radarLocked : false,
       themeMode: (p.themeMode === 'day' || p.themeMode === 'adaptive' ? p.themeMode : 'night') as UserPrefs['themeMode'],
-      showCameras: typeof p.showCameras === 'boolean' ? p.showCameras : false,
+      showCameras: migrationPending ? true : (typeof p.showCameras === 'boolean' ? p.showCameras : DEFAULT_PREFS.showCameras),
       clutterFloorDbz: typeof p.clutterFloorDbz === 'number' && Number.isFinite(p.clutterFloorDbz)
         ? Math.max(0, Math.min(45, Math.round(p.clutterFloorDbz)))
         : DEFAULT_PREFS.clutterFloorDbz,
@@ -568,6 +577,11 @@ export default function MesoVortexWorkstation() {
   // an identical shell until mounted, then render the workspace with prefs.
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => { setHydrated(true); }, []);
+  // Complete the one-time camera-default migration after the first client
+  // render. From now on the persisted showCameras value wins.
+  useEffect(() => {
+    try { localStorage.setItem(CAMERA_DEFAULT_MIGRATION_KEY, '1'); } catch {}
+  }, []);
   const [toolDrawings, setToolDrawings] = useState<Array<{id:string;kind:'point'|'line'|'polygon'|'annotation';label?:string;points:Array<[number,number]>;color:string}>>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -917,8 +931,8 @@ export default function MesoVortexWorkstation() {
   const [surfaceGeoJson, setSurfaceGeoJson] = useState<any>({ type: 'FeatureCollection', features: [] });
 
   // Phase 30B regional camera expansion: the original Travel Midwest pilot
-  // remains, merged with AR/TX/TN/MO/OK. Fetch only while the opt-in overlay
-  // is on (non-cluttering by default), refreshed every 5 minutes.
+  // remains, merged with AR/TX/TN/MO/OK/IA/FL/KY/GA. Cameras are on by
+  // default so they are visible at national zoom; refreshed every 5 minutes.
   useEffect(() => {
     if (!showCameras) return;
     let cancelled = false;
@@ -2498,25 +2512,44 @@ export default function MesoVortexWorkstation() {
         if (results.length >= 8) break;
       }
       const token = process.env.NEXT_PUBLIC_MAPBOX_TOKEN || (window as any).__MAPBOX_TOKEN__ || '';
+      let placeResults = 0;
       if (token && query.length >= 2) {
-        const types = 'place,postcode,address,poi,district,region,locality';
-        const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json?access_token=${token}&autocomplete=true&limit=6&types=${types}&country=US,CA,MX`;
-        const res = await fetch(url);
-        if (res.ok) {
-          const data = await res.json();
-          for (const f of (data.features || [])) {
-            const placeType = Array.isArray(f.place_type) ? f.place_type[0] : 'place';
-            const typeLabel = placeType === 'postcode' ? 'ZIP/Postal'
-              : placeType === 'poi' ? 'Airport/POI'
-              : placeType === 'region' ? 'State/Region'
-              : placeType === 'district' || placeType === 'locality' ? 'County/Locality'
-              : 'City/Place';
-            const [lon, lat] = f.center || [];
-            if (typeof lat === 'number' && typeof lon === 'number') {
-              results.push({ label: f.place_name || f.text || query, type: typeLabel, lat, lon });
+        try {
+          const types = 'place,postcode,address,poi,district,region,locality';
+          const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json?access_token=${token}&autocomplete=true&limit=6&types=${types}&country=US,CA,MX`;
+          const res = await fetch(url);
+          if (res.ok) {
+            const data = await res.json();
+            for (const f of (data.features || [])) {
+              const placeType = Array.isArray(f.place_type) ? f.place_type[0] : 'place';
+              const typeLabel = placeType === 'postcode' ? 'ZIP/Postal'
+                : placeType === 'poi' ? 'Airport/POI'
+                : placeType === 'region' ? 'State/Region'
+                : placeType === 'district' || placeType === 'locality' ? 'County/Locality'
+                : 'City/Place';
+              const [lon, lat] = f.center || [];
+              if (typeof lat === 'number' && typeof lon === 'number') {
+                results.push({ label: f.place_name || f.text || query, type: typeLabel, lat, lon });
+                placeResults += 1;
+              }
             }
           }
-        }
+        } catch { /* fall through to the keyless geocoder */ }
+      }
+      // Phase 34: keyless fallback so ZIP / city / county / airport searches
+      // resolve with no Mapbox token (and when a configured token fails).
+      if (placeResults === 0 && query.length >= 2) {
+        try {
+          const res = await fetch(`/api/geocode?q=${encodeURIComponent(query)}`, { cache: 'no-store' });
+          if (res.ok) {
+            const data = await res.json();
+            for (const r of (data.results || [])) {
+              if (typeof r?.lat === 'number' && typeof r?.lon === 'number') {
+                results.push({ label: r.label, type: r.type || 'City/Place', lat: r.lat, lon: r.lon });
+              }
+            }
+          }
+        } catch { /* radar-site matches still render */ }
       }
       const seen = new Set<string>();
       const deduped = results.filter(r => { const k = `${r.type}|${r.label}`; if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 12);

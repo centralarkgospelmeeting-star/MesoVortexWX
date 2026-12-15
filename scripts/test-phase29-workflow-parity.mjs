@@ -42,9 +42,9 @@ ok('report layers never cluster — individual markers at all zooms', () => {
   assert.match(radarMap, /sampleReports/);
   assert.doesNotMatch(radarMap, /REPORT_CLUSTER_LAYER_ID/);
   assert.doesNotMatch(radarMap, /REPORT_CLUSTER_COUNT_ID/);
-  assert.match(radarMap, /REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 3\.5/);
-  assert.match(radarMap, /SPOTTER_POSITION_LAYER_ID,\s+type: 'circle',\s+minzoom: 3\.5/);
-  assert.match(radarMap, /SPOTTER_HALO_LAYER_ID,\s+type: 'circle',\s+minzoom: 3\.5/);
+  assert.match(radarMap, /REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 0/);
+  assert.match(radarMap, /SPOTTER_POSITION_LAYER_ID,\s+type: 'circle',\s+minzoom: 0/);
+  assert.match(radarMap, /SPOTTER_HALO_LAYER_ID,\s+type: 'circle',\s+minzoom: 0/);
 });
 
 ok('expanded favorites denser (h-9 preview)', () => {

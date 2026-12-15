@@ -240,7 +240,7 @@ export function RadarWorkspace({
   return (
     <div
       data-radar-workspace="true"
-      className={`pointer-events-auto absolute inset-y-0 right-0 ${PANEL_Z.menu} flex max-h-[100dvh] w-[min(24rem,calc(100vw-0.5rem))] flex-col overflow-hidden border-l border-slate-700 bg-[#0b1220] text-slate-100 shadow-2xl sm:w-[min(28rem,calc(56vw-1rem))] lg:w-[min(30rem,calc(48vw-1rem))]`}
+      className={`pointer-events-auto absolute inset-y-0 right-0 ${PANEL_Z.menu} flex max-h-[100dvh] w-[min(22rem,calc(100vw-0.5rem))] flex-col overflow-hidden border-l border-slate-700 bg-[#0b1220] text-slate-100 shadow-2xl sm:w-[min(24rem,calc(48vw-1rem))] lg:w-[min(26rem,calc(42vw-1rem))]`}
     >
       {/* Header */}
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-3 py-2">
@@ -331,6 +331,16 @@ export function RadarWorkspace({
               </div>
             )}
           </div>
+        </section>
+
+        {/* PRODUCTS / TILTS / PLAYBACK --------------------------------
+            Phase 34: weather decisions come first. Products, tilts and
+            playback sit directly under the site identity, ahead of layer
+            and display controls, so the operator never scrolls past
+            chrome to change what the radar is showing. */}
+        <section className={`mt-2 ${sectionStyle('products')}`} data-radar-workspace-section="products">
+          <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">Products · Tilts · Playback</div>
+          <div className="mt-2">{children}</div>
         </section>
 
         {/* OVERLAYS ------------------------------------------------------ */}
@@ -518,12 +528,6 @@ export function RadarWorkspace({
               <span className="ml-1 text-[10px] text-slate-400">{importedPal.name}</span>
             </div>
           )}
-        </section>
-
-        {/* PRODUCTS / TILTS / PLAYBACK (verified existing surface) ------ */}
-        <section className={`mt-2 ${sectionStyle('products')}`} data-radar-workspace-section="products">
-          <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">Products · Tilts · Playback</div>
-          <div className="mt-2">{children}</div>
         </section>
 
         <section className={sectionStyle('scope')} data-radar-workspace-section="scope">

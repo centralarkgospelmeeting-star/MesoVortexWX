@@ -67,7 +67,9 @@ ok('Regional cameras expand AR/TX/TN/MO/OK with image proxy host allowlist', () 
 
 ok('National overlay presentation stays visible but simplified', () => {
   const radarMap = read('components/RadarMap.tsx');
-  assert.match(radarMap, /minzoom: 3\.5/);
+  // Phase 34: national layers start at minzoom 0 so globe/continental zoom
+  // never hides cameras, reports, spotters or radar sites.
+  assert.match(radarMap, /minzoom: 0/);
   assert.match(radarMap, /'circle-opacity': \['interpolate', \['linear'\], \['zoom'\], 3\.5, 0\.6, 5\.5, 0\.8, 7, 0\.95/);
   assert.match(radarMap, /minzoom: 5\.5[\s\S]{0,400}?'text-opacity': \['interpolate'[\s\S]{0,120}/);
   assert.match(radarMap, /sampleSitesByGrid/);
@@ -92,8 +94,8 @@ ok('Expert-mode meteorological layering is per pane', () => {
 ok('Radar workspace size limits are explicit', () => {
   const ws = read('components/RadarWorkspace.tsx');
   assert.match(ws, /max-h-\[100dvh\]/);
-  assert.match(ws, /w-\[min\(24rem,calc\(100vw-0\.5rem\)\)\]/);
-  assert.match(ws, /lg:w-\[min\(30rem,calc\(48vw-1rem\)\)\]/);
+  assert.match(ws, /w-\[min\(22rem,calc\(100vw-0\.5rem\)\)\]/);
+  assert.match(ws, /lg:w-\[min\(26rem,calc\(42vw-1rem\)\)\]/);
 });
 
 ok('Control hierarchy cleanup (Basemap / Radar / Sounding moved out of header)', () => {

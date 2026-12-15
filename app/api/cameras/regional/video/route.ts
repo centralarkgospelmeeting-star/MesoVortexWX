@@ -1,21 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
+import {
+  cachedProxyFetch,
+  noteProviderRateLimit,
+  providerBackoffRemaining,
+  proxyInstrumentationHeaders,
+} from '@/lib/cameras/proxy-cache';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Phase 31 — host-restricted video stream proxy for DOT camera feeds.
+ * Phase 31/34A — host-restricted video stream proxy for DOT camera feeds.
  *
- * Proxies HLS (.m3u8), DASH (.mpd), MP4, and Axis MJPEG (.amp) video streams
+ * Proxies HLS (.m3u8), DASH (.mpd), MP4 and Axis MJPEG (.amp) video streams
  * from verified DOT camera sources. Unlike still images, video manifests contain
  * relative URLs for segments that must be rewritten to flow through this proxy.
  *
  * Only hosts that are known to serve video streams are accepted:
- *   video.iowadot.gov          (IA, HLS .m3u8 playlists)
- *   video.iowadot.gov:80       (IA, HLS alternate port)
- *   oklahomacity:6969          (OK, Axis MJPEG via urlVar)
+ *   video.iowadot.gov              (IA, HLS playlists + segments)
+ *   oktraffic.org                  (OK, Axis MJPEG via urlVar)
+ *   s2.ozarkstrafficoneview.com    (MO, HLS playlists + segments)
  *
- * The proxy rewrites relative segment URLs in HLS/DASH manifests to go through
- * this proxy rather than hitting the origin directly (which would fail due to CORS).
+ * The proxy rewrites every URI in HLS manifests (master playlists, variant
+ * playlists, segment lines, EXT-X-KEY/MEDIA/MAP attributes) so the browser never
+ * contacts the origin directly.
+ *
+ * Phase 34A: manifests and segments use the shared camera proxy cache with
+ * stale-while-revalidate and request dedup. A 429 no longer fails hard — the
+ * cached manifest/segment is served when available and the host enters
+ * exponential backoff. MJPEG remains a live passthrough and is never cached.
  *
  * No video is fabricated: only real upstream URLs from verified DOT sources
  * are proxied. If a source doesn't publish video, no video URL is provided.
@@ -23,24 +35,64 @@ export const dynamic = 'force-dynamic';
 const VIDEO_HOSTS = new Set([
   'video.iowadot.gov',
   'oktraffic.org',
+  's2.ozarkstrafficoneview.com',
 ]);
 
-function parseManifest(url: string, baseUrl: string): string {
-  // Rewrite relative URLs in HLS/DASH manifests to go through this proxy
-  const base = new URL(baseUrl);
-  return url
-    .replace(/#EXT-X-MEDIA:.*URI="([^"]+)"/g, (match, uri) => {
-      try {
-        const abs = new URL(uri, baseUrl).toString();
-        return match.replace(uri, `/api/cameras/regional/video?u=${encodeURIComponent(abs)}`);
-      } catch { return match; }
+function rewriteUri(uri: string, baseUrl: string): string {
+  const abs = new URL(uri, baseUrl).toString();
+  return `/api/cameras/regional/video?u=${encodeURIComponent(abs)}`;
+}
+
+/**
+ * Rewrite every URI-bearing line in an HLS manifest. This includes master
+ * playlist variant lines (plain URLs, not comments) as well as EXTINF segment
+ * lines and URI="..." attributes on EXT-X-MEDIA/KEY/MAP tags.
+ */
+function parseManifest(text: string, baseUrl: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return line;
+      if (trimmed.startsWith('#')) {
+        return line.replace(/URI="([^"]+)"/g, (match, uri) => {
+          try { return `URI="${rewriteUri(uri, baseUrl)}"`; } catch { return match; }
+        });
+      }
+      try { return rewriteUri(trimmed, baseUrl); } catch { return line; }
     })
-    .replace(/#EXTINF:[^\n]*\n([^\n]+)/g, (match, line) => {
-      try {
-        const abs = new URL(line.trim(), baseUrl).toString();
-        return match.replace(line.trim(), `/api/cameras/regional/video?u=${encodeURIComponent(abs)}`);
-      } catch { return match; }
-    });
+    .join('\n');
+}
+
+function isAllowedFormat(pathname: string): boolean {
+  const p = pathname.toLowerCase();
+  if (p.endsWith('.m3u8') || p.endsWith('.mpd') || p.endsWith('.amp')) return true;
+  if (p.includes('media.amp')) return true;
+  // HLS/DASH media playlists and segment files.
+  return /\.(mp4|webm|ogg|ts|m4s|m4v|aac|key|vtt|cmfv|cmfa)$/i.test(p);
+}
+
+function rateLimitedJson(provider: string, host: string, retryAfterMs: number, retryCount: number) {
+  return NextResponse.json(
+    {
+      error: 'Provider temporarily rate limited',
+      provider,
+      host,
+      retryAfterMs,
+      retryCount,
+    },
+    {
+      status: 429,
+      headers: {
+        'Cache-Control': 'no-store',
+        'X-MesoVortex-Provider': provider,
+        'X-MesoVortex-Cache': 'rate-limited',
+        'X-MesoVortex-Rate-Limited': '1',
+        'X-MesoVortex-Retry-Count': String(retryCount),
+        ...(retryAfterMs > 0 ? { 'Retry-After': String(Math.max(1, Math.ceil(retryAfterMs / 1000))) } : {}),
+      },
+    },
+  );
 }
 
 export async function GET(req: NextRequest) {
@@ -52,7 +104,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'DATA UNAVAILABLE - invalid video URL' }, { status: 400 });
   }
 
-  // Check hostname (without port) and host (with port) for flexibility
+  // Check hostname (without port) and host (with port) for flexibility.
   const hostname = url.hostname;
   const host = url.host;
   if (url.protocol !== 'https:' || (!VIDEO_HOSTS.has(hostname) && !VIDEO_HOSTS.has(host))) {
@@ -62,52 +114,105 @@ export async function GET(req: NextRequest) {
   const pathname = url.pathname.toLowerCase();
   const isHls = pathname.endsWith('.m3u8');
   const isDash = pathname.endsWith('.mpd');
-  const isMp4 = pathname.match(/\.(mp4|webm|ogg)(\?|$)/i);
-  // Axis MJPEG streams use .amp extension
   const isMjpeg = pathname.endsWith('.amp') || pathname.includes('media.amp');
 
-  if (!isHls && !isDash && !isMp4 && !isMjpeg) {
+  if (!isAllowedFormat(url.pathname)) {
     return NextResponse.json({ error: 'DATA UNAVAILABLE - unsupported video format' }, { status: 400 });
   }
 
-  try {
-    const upstream = await fetch(url.toString(), {
-      headers: { 'User-Agent': 'MesoVortexWX/1.0', Accept: '*/*' },
-      redirect: 'follow',
-      cache: 'no-store',
-      signal: AbortSignal.timeout(15_000),
-    });
+  const provider = hostname === 'video.iowadot.gov'
+    ? 'IA DOT'
+    : hostname === 's2.ozarkstrafficoneview.com'
+      ? 'MoDOT'
+      : 'ODOT oktraffic';
 
-    if (!upstream.ok) {
-      return NextResponse.json({ error: 'DATA UNAVAILABLE - video unavailable' }, { status: 502 });
-    }
+  // MJPEG is a live, unbounded stream: pass it through, never cache it.
+  if (isMjpeg) {
+    const remaining = providerBackoffRemaining(host);
+    if (remaining > 0) return rateLimitedJson(provider, host, remaining, 1);
 
-    const contentType = upstream.headers.get('content-type') || '';
-
-    // For HLS/DASH manifests, rewrite relative segment URLs
-    if (isHls || isDash) {
-      const text = await upstream.text();
-      const rewritten = parseManifest(text, url.toString());
-      return new Response(rewritten, {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15_000);
+    try {
+      const upstream = await fetch(url.toString(), {
+        headers: { 'User-Agent': 'MesoVortexWX/1.0', Accept: '*/*' },
+        redirect: 'follow',
+        cache: 'no-store',
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      if (upstream.status === 429) {
+        const backoff = noteProviderRateLimit(host, Number(upstream.headers.get('retry-after') || '0'));
+        return rateLimitedJson(provider, host, backoff.retryAfterMs, backoff.retryCount);
+      }
+      if (!upstream.ok || !upstream.body) {
+        return NextResponse.json({ error: 'DATA UNAVAILABLE - video unavailable' }, { status: 502 });
+      }
+      return new Response(upstream.body, {
         headers: {
-          'Content-Type': contentType,
-          'Cache-Control': 'public, max-age=30, stale-while-revalidate=60',
-          'X-MesoVortex-Camera-Source': url.hostname,
+          'Content-Type': upstream.headers.get('content-type') || 'multipart/x-mixed-replace',
+          'Cache-Control': 'no-store',
+          'X-MesoVortex-Provider': provider,
+          'X-MesoVortex-Camera-Source': hostname,
           'Access-Control-Allow-Origin': '*',
         },
       });
+    } catch {
+      clearTimeout(timer);
+      return NextResponse.json({ error: 'DATA UNAVAILABLE - video unreachable' }, { status: 502 });
     }
+  }
 
-    // For MP4 and other direct video files (including Axis MJPEG), proxy the body
-    const buffer = await upstream.arrayBuffer();
-    return new Response(buffer, {
+  const isManifest = isHls || isDash;
+
+  const result = await cachedProxyFetch(url.toString(), {
+    provider,
+    ttlMs: isManifest ? 10_000 : 5 * 60_000,
+    staleTtlMs: isManifest ? 60_000 : 15 * 60_000,
+    timeoutMs: 15_000,
+    headers: { Accept: '*/*' },
+    responseType: isManifest ? 'text' : 'buffer',
+    validateFinalUrl: (finalUrl) => finalUrl.protocol === 'https:' && VIDEO_HOSTS.has(finalUrl.hostname),
+  });
+  const headers = proxyInstrumentationHeaders(result);
+
+  if (!result.ok) {
+    if (result.rateLimited) {
+      return NextResponse.json(
+        { error: 'Provider temporarily rate limited', provider, host, retryAfterMs: result.retryAfterMs, retryCount: result.retryCount },
+        { status: 429, headers: { ...headers, 'Cache-Control': 'no-store' } },
+      );
+    }
+    return NextResponse.json({ error: 'DATA UNAVAILABLE - video unavailable' }, { status: 502, headers });
+  }
+
+  if (isManifest) {
+    const text = typeof result.body === 'string' ? result.body : '';
+    const rewritten = parseManifest(text, url.toString());
+    return new Response(rewritten, {
       headers: {
-        'Content-Type': contentType,
-        'Cache-Control': 'public, max-age=60, stale-while-revalidate=120',
-        'X-MesoVortex-Camera-Source': url.hostname,
+        ...headers,
+        'Content-Type': result.contentType || (isHls ? 'application/vnd.apple.mpegurl' : 'application/dash+xml'),
+        'Cache-Control': 'public, max-age=10, stale-while-revalidate=60',
+        'X-MesoVortex-Camera-Source': hostname,
+        'Access-Control-Allow-Origin': '*',
       },
     });
-  } catch {
-    return NextResponse.json({ error: 'DATA UNAVAILABLE - video unreachable' }, { status: 502 });
   }
+
+  // HLS/DASH segment or direct media file.
+  const fallbackType = pathname.endsWith('.ts')
+    ? 'video/mp2t'
+    : pathname.endsWith('.m4s')
+      ? 'video/iso.segment'
+      : 'application/octet-stream';
+  return new Response(result.body as ArrayBuffer, {
+    headers: {
+      ...headers,
+      'Content-Type': result.contentType || fallbackType,
+      'Cache-Control': 'public, max-age=300, stale-while-revalidate=900',
+      'X-MesoVortex-Camera-Source': hostname,
+      'Access-Control-Allow-Origin': '*',
+    },
+  });
 }

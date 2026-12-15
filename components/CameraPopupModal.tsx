@@ -30,20 +30,136 @@ export function CameraPopupModal({ data, onClose }: Props) {
   const [pipSupported, setPipSupported] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
+  const hlsRef = useRef<any>(null);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isError, setIsError] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [rateLimited, setRateLimited] = useState(false);
+  const [retryAttempt, setRetryAttempt] = useState(0);
 
-  // Priority: live video stream first, then still image
+  // Priority: live video stream first, then still image.
   const hasVideo = Boolean(data.videoUrl);
   const hasImage = Boolean(data.imageUrl);
   const hasAny = hasVideo || hasImage;
   const showVideo = hasVideo; // Prefer video over still image
+  // Axis MJPEG (.amp) is a multipart stream that <video> cannot play in
+  // Chromium/Electron. It is rendered as a live <img> instead.
+  const isMjpeg = Boolean(data.videoUrl && /\.amp(\?|$)|media\.amp/i.test(data.videoUrl));
+  const isHls = Boolean(data.videoUrl && (data.videoType === 'hls' || /\.m3u8(\?|$)/i.test(data.videoUrl)));
+
+  // A retry nonce is appended to media URLs so a retry re-requests the proxy
+  // (the proxy ignores it and still reads ?u=). The proxy cache then decides
+  // whether to serve memory, stale, or go upstream again.
+  const withNonce = (src: string | null | undefined): string | undefined => {
+    if (!src) return undefined;
+    return `${src}${src.includes('?') ? '&' : '?'}_r=${retryAttempt}`;
+  };
+  const videoSrc = withNonce(data.videoUrl);
+  const imageSrc = withNonce(data.imageUrl);
+
+  // Reset transient media state when the selected camera changes.
+  useEffect(() => {
+    setIsLoaded(false);
+    setIsError(false);
+    setRateLimited(false);
+    setRetryAttempt(0);
+    setIsPlaying(false);
+  }, [data.videoUrl, data.imageUrl]);
+
+  // Phase 34A: probe video manifests once. This detects provider rate limiting
+  // before the <video> element swallows the HTTP status, and warms the proxy
+  // cache so playback does not hit the provider cold.
+  useEffect(() => {
+    if (!data.videoUrl) return;
+    const isManifest = data.videoType === 'hls' || data.videoType === 'dash'
+      || /\.(m3u8|mpd)(\?|$)/i.test(data.videoUrl);
+    if (!isManifest) return;
+    let cancelled = false;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8_000);
+    fetch(data.videoUrl, { cache: 'no-store', signal: ctrl.signal })
+      .then((res) => {
+        if (cancelled) return;
+        if (res.status === 429 || res.headers.get('x-mesovortex-rate-limited') === '1') setRateLimited(true);
+        void res.body?.cancel().catch(() => {});
+      })
+      .catch(() => { /* probe failure is non-fatal */ })
+      .finally(() => clearTimeout(timer));
+    return () => { cancelled = true; ctrl.abort(); clearTimeout(timer); };
+  }, [data.videoUrl, data.videoType]);
+
+  // Phase 34A: automatic retry with exponential backoff (3s, 6s, 12s). Never
+  // leaves the user on a hard-failed player if the provider recovers.
+  useEffect(() => {
+    if (!isError || !(hasVideo || hasImage)) return;
+    if (retryAttempt >= 3) return;
+    const delay = Math.min(30_000, 3_000 * 2 ** retryAttempt);
+    const timer = setTimeout(() => {
+      setRetryAttempt((n) => n + 1);
+      setIsError(false);
+      setIsLoaded(false);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [isError, hasVideo, hasImage, retryAttempt]);
 
   // Check Picture-in-Picture support
   useEffect(() => {
     setPipSupported(typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && document.pictureInPictureEnabled);
   }, []);
+
+  // Phase 34A: attach the live video source. Chromium/Electron has no native
+  // HLS support, so MO/IA playlists are played through dynamically-imported
+  // hls.js (loaded only when a camera modal is open). Native HLS (Safari) and
+  // direct MP4 use the element's own src. MJPEG is rendered as an <img>.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !data.videoUrl || isMjpeg) return;
+    let disposed = false;
+    let hls: any = null;
+    const canNativeHls = video.canPlayType('application/vnd.apple.mpegurl') !== '';
+
+    if (isHls && !canNativeHls) {
+      import('hls.js')
+        .then((mod) => {
+          if (disposed) return;
+          const Hls = mod.default;
+          if (!Hls || typeof Hls.isSupported !== 'function' || !Hls.isSupported()) {
+            setIsError(true);
+            return;
+          }
+          hls = new Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            manifestLoadingTimeOut: 12_000,
+            manifestLoadingMaxRetry: 2,
+            levelLoadingTimeOut: 12_000,
+            fragLoadingTimeOut: 15_000,
+            fragLoadingMaxRetry: 3,
+          });
+          hlsRef.current = hls;
+          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (disposed) return;
+            video.play().then(() => setIsPlaying(true)).catch(() => { /* autoplay may be blocked */ });
+          });
+          hls.on(Hls.Events.ERROR, (_event: unknown, detail: any) => {
+            if (detail?.fatal) setIsError(true);
+          });
+          hls.attachMedia(video);
+          hls.loadSource(videoSrc!);
+        })
+        .catch(() => setIsError(true));
+    } else {
+      video.src = videoSrc!;
+      video.load();
+      video.play().then(() => setIsPlaying(true)).catch(() => { /* autoplay may be blocked */ });
+    }
+
+    return () => {
+      disposed = true;
+      try { hls?.destroy(); } catch { /* ignore teardown errors */ }
+      if (hlsRef.current === hls) hlsRef.current = null;
+    };
+  }, [videoSrc, data.videoUrl, data.videoType, retryAttempt, isHls, isMjpeg]);
 
   // Auto-play video when it loads
   useEffect(() => {
@@ -75,6 +191,7 @@ export function CameraPopupModal({ data, onClose }: Props) {
   const handleError = () => setIsError(true);
 
   const streamTypeLabel = () => {
+    if (hasVideo && isMjpeg) return 'Live Stream (MJPEG)';
     if (hasVideo && data.videoType) {
       switch (data.videoType) {
         case 'hls': return 'HLS Live Stream';
@@ -112,7 +229,7 @@ export function CameraPopupModal({ data, onClose }: Props) {
             )}
           </div>
           <div className="flex items-center gap-1.5">
-            {hasVideo && (
+            {hasVideo && !isMjpeg && (
               <>
                 <button
                   type="button"
@@ -156,9 +273,10 @@ export function CameraPopupModal({ data, onClose }: Props) {
 
         {/* Media content */}
         <div className="flex-1 flex items-center justify-center bg-[#020617] relative p-4 sm:p-6 overflow-hidden">
-          {hasVideo && data.videoUrl && (
+          {hasVideo && !isMjpeg && data.videoUrl && (
             <div className="relative w-full max-w-full aspect-video overflow-hidden bg-black rounded-lg">
               <video
+                key={retryAttempt}
                 ref={videoRef}
                 className="w-full h-full object-contain bg-black"
                 onLoadedData={handleLoad}
@@ -167,13 +285,18 @@ export function CameraPopupModal({ data, onClose }: Props) {
                 muted
                 poster={data.imageUrl || undefined}
               >
-                <source src={data.videoUrl} type={data.videoType === 'hls' ? 'application/vnd.apple.mpegurl' : data.videoType === 'dash' ? 'application/dash+xml' : 'video/mp4'} />
                 Your browser does not support the video tag.
               </video>
               {isError && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 text-slate-300">
-                  <span className="text-[10px] font-bold">Video stream unavailable</span>
-                  <span className="text-[9px] text-slate-500 mt-1">The live feed could not be loaded.</span>
+                  <span className="text-[10px] font-bold">
+                    {rateLimited ? 'Provider temporarily rate limited' : 'Video stream unavailable'}
+                  </span>
+                  <span className="text-[9px] text-slate-500 mt-1">
+                    {rateLimited
+                      ? 'Serving cached frames when available. Retrying automatically…'
+                      : retryAttempt < 3 ? `Retrying automatically (attempt ${retryAttempt + 1}/3)…` : 'The live feed could not be loaded.'}
+                  </span>
                   {data.imageUrl && (
                     <button
                       type="button"
@@ -192,10 +315,43 @@ export function CameraPopupModal({ data, onClose }: Props) {
               )}
             </div>
           )}
+          {hasVideo && isMjpeg && videoSrc && (
+            <div className="relative w-full max-w-full aspect-video overflow-hidden bg-black rounded-lg">
+              <img
+                key={retryAttempt}
+                src={videoSrc}
+                alt={`${data.name} live MJPEG stream`}
+                className="w-full h-full object-contain bg-black"
+                onLoad={handleLoad}
+                onError={handleError}
+              />
+              <span className="absolute left-2 top-2 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-bold text-red-400">● LIVE</span>
+              {isError && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 text-slate-300">
+                  <span className="text-[10px] font-bold">
+                    {rateLimited ? 'Provider temporarily rate limited' : 'Live stream unavailable'}
+                  </span>
+                  <span className="text-[9px] text-slate-500 mt-1">
+                    {retryAttempt < 3 ? `Retrying automatically (attempt ${retryAttempt + 1}/3)…` : 'The live feed could not be loaded.'}
+                  </span>
+                  {data.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setIsError(false)}
+                      className="mt-2 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-200 hover:bg-slate-700"
+                    >
+                      Show still image instead
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {hasImage && !showVideo && (
             <img
+              key={retryAttempt}
               ref={imgRef}
-              src={data.imageUrl || undefined}
+              src={imageSrc}
               alt={data.name}
               className="w-full h-full max-w-full max-h-[80vh] object-contain bg-black rounded-lg"
               onLoad={handleLoad}

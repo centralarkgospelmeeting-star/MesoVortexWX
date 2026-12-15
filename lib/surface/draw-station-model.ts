@@ -170,21 +170,9 @@ export function drawStationModels(
     ctx.save();
     ctx.translate(Math.round(plot.x), Math.round(plot.y));
 
-    // Zoomed-out density marker: one compact, honest count per screen-space
-    // cell instead of dozens of overlapping full station models.
-    if ((plot.clusterCount ?? 1) > 1) {
-      ctx.beginPath();
-      ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(2,6,23,0.88)';
-      ctx.fill();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-      label(ctx, String(plot.clusterCount), 0, 0.5, 'center', color);
-      ctx.restore();
-      continue;
-    }
-
+    // Phase 34: a clustered cell is represented by the best real station's
+    // full workstation model, never by a numeric count badge. Declustering
+    // already guarantees ~96 px separation, so the model stays readable.
     if (plot.quality === 'stale') {
       ctx.beginPath();
       ctx.arc(0, 0, 9, 0, Math.PI * 2);

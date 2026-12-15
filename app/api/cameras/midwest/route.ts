@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cachedProxyFetch } from '@/lib/cameras/proxy-cache';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,17 +18,26 @@ const TM_QUERY = 'https://services2.arcgis.com/aIrBD8yn1TDTEXoz/arcgis/rest/serv
 
 export async function GET() {
   try {
-    const res = await fetch(TM_QUERY, {
-      headers: { Accept: 'application/json', 'User-Agent': 'MesoVortexWX/1.0' },
-      next: { revalidate: 120 },
+    const result = await cachedProxyFetch(TM_QUERY, {
+      provider: 'Travel Midwest',
+      ttlMs: 2 * 60_000,
+      staleTtlMs: 10 * 60_000,
+      timeoutMs: 20_000,
+      headers: { Accept: 'application/json' },
+      responseType: 'text',
     });
-    if (!res.ok) {
+    if (!result.ok) {
       return NextResponse.json(
-        { error: 'DATA UNAVAILABLE - Travel Midwest camera service unavailable', _meta: { ok: false, source: 'TrafficCamerasTM_Public', status: res.status } },
-        { status: 502, headers: { 'Cache-Control': 'no-store' } },
+        {
+          error: result.rateLimited
+            ? 'DATA UNAVAILABLE - Travel Midwest camera service is rate limiting requests'
+            : 'DATA UNAVAILABLE - Travel Midwest camera service unavailable',
+          _meta: { ok: false, source: 'TrafficCamerasTM_Public', status: result.upstreamStatus, rateLimited: result.rateLimited, retryAfterMs: result.retryAfterMs },
+        },
+        { status: result.rateLimited ? 429 : 502, headers: { 'Cache-Control': 'no-store' } },
       );
     }
-    const payload = (await res.json()) as { features?: unknown[] };
+    const payload = JSON.parse(result.body as string) as { features?: unknown[] };
     const raw = Array.isArray(payload?.features) ? payload.features : [];
     const features = raw.flatMap((f: any) => {
       const loc = String(f?.properties?.CameraLocation || '').trim();

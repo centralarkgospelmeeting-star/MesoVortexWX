@@ -97,6 +97,7 @@ assert.match(page, /Network-specific controls \(advanced\)/, 'settings must expo
 assert.match(page, /observationBbox\(mapCenter\.lat/, 'observation feed must scale its bbox with zoom for worldwide display');
 assert.match(page, /mapCenter\.zoom/, 'zoom-scaled observation bbox must refetch when the camera zoom changes');
 assert.match(radarMap, /declusterStationPlots/, 'canvas must decluster station models by zoom');
-assert.match(draw, /clusterCount/, 'canvas must draw compact density markers for clusters');
+assert.match(draw, /clusterCount/, 'declustered plots still carry the real station count');
+assert.doesNotMatch(draw, /String\(plot\.clusterCount\)/, 'national zoom must draw a real station model, not a count badge');
 
 console.log('PASS: Phase 4C surface station network and workstation model contracts');

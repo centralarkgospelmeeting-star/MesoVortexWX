@@ -3,7 +3,7 @@
 // could serve a previous build's HTML+chunks after a server restart.
 // Phase 30: bumped again — cache-first static handling served stale dev
 // chunks (stable URLs) indefinitely; fetch handler is now network-first.
-const CACHE_NAME = 'mesovortexwx-shell-v4';
+const CACHE_NAME = 'mesovortexwx-shell-v5';
 const APP_SHELL = ['/'];
 
 self.addEventListener('install', (event) => {
