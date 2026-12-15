@@ -24,6 +24,7 @@ import { fetchSharedJson } from '../lib/perf/shared-fetch';
 import { getRadarRasterRenderConfig } from '../lib/radar/render-config';
 import { level2MomentForProduct } from '../lib/radar/level2-product-map';
 import { encodePaletteStops, type PaletteFamily, type TransferredStop } from '../lib/radar/palette-transfer';
+import { CameraPopupModal } from './CameraPopupModal';
 import { distanceMeters, formatArea, formatDistance, polygonAreaMeters2, polylineMeters, type LngLat } from '../lib/map-tools/geo';
 
 /**
@@ -518,6 +519,22 @@ function distanceMiles(lat1: number, lon1: number, lat2: number, lon2: number): 
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 0.621371;
 }
 
+export type CameraProperties = {
+  station?: string | null;
+  name: string;
+  state: string;
+  route?: string | null;
+  direction?: string | null;
+  status?: string | null;
+  imageUrl?: string | null;
+  videoUrl?: string | null;
+  videoType?: 'hls' | 'dash' | 'mp4' | null;
+  externalUrl?: string | null;
+  attribution: string;
+  stillAvailable: boolean;
+  lastUpdated?: string | null;
+};
+
 export function RadarMap({
   product = 'ref',
   radarSite = 'KLZK',
@@ -645,6 +662,7 @@ export function RadarMap({
   const [inspectionResult, setInspectionResult] = useState<{ lat: number; lon: number; product: string; site: string; tilt: string; time: string; value: string; note?: string } | null>(null);
   const [toolMeasurements, setToolMeasurements] = useState<MapToolMeasurement[]>([]);
   const [localToolDrawings, setLocalToolDrawings] = useState<MapToolDrawing[]>([]);
+  const [cameraModal, setCameraModal] = useState<CameraProperties | null>(null);
   const toolDrawings = controlledToolDrawings ?? localToolDrawings;
   const toolDrawingsRef = useRef<MapToolDrawing[]>(toolDrawings);
   const toolDraftRef = useRef<LngLat[]>([]);
@@ -1547,33 +1565,26 @@ export function RadarMap({
     };
     refresh();
     map.on('zoom', refresh);
-    // Camera click -> popup with image + attribution + official viewer link
+    // Camera click -> open camera modal with image/video + attribution
     const onClick = (e: any) => {
       const f = e?.features?.[0];
       if (!f) return;
       const p = f.properties || {};
-      const esc = (s: unknown) => String(s ?? '').replace(/[<>&"]/g, '');
-      const name = esc(p.name || 'Camera');
-      const img = esc(p.imageUrl || '');
-      const link = esc(p.externalUrl || '');
-      const attr = esc(p.attribution || 'State DOT camera');
-      const state = esc(p.state || '');
-      const kind = esc(p.status || '');
-      const detail = [state, kind].filter(Boolean).join(' · ');
-      const direction = esc(p.direction || '');
-      const lastUpdated = p.lastUpdated ? new Date(p.lastUpdated).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
-      const metaLines = [direction ? `Direction: ${direction}` : null, lastUpdated ? `Updated: ${lastUpdated}` : null].filter(Boolean);
-      const still = p.stillAvailable === true && img
-        ? `<img src="${img}" alt="" style="display:block;width:260px;border-radius:6px;margin-top:6px"/>`
-        : `<div style="font-size:10px;color:#fbbf24;margin-top:6px">No still image published${link ? ' — open the official viewer for live video.' : '.'}</div>`;
-      const action = link
-        ? `<div style="margin-top:6px"><a href="${link}" target="_blank" rel="noreferrer" style="color:#7dd3fc;font-size:11px">Open official camera viewer</a></div>`
-        : '';
-      const metaHtml = metaLines.length ? `<div style="font-size:10px;opacity:0.9;margin-top:4px">${metaLines.join(' · ')}</div>` : '';
-      new maplibregl.Popup({ offset: 12, maxWidth: '300px' })
-        .setLngLat(e.lngLat)
-        .setHTML(`<div style="color:#e2e8f0;font:12px system-ui"><b>📹 ${name}</b>${detail ? `<div style="font-size:10px;opacity:0.85;margin-top:2px">${detail}</div>` : ''}${still}${action}${metaHtml}<div style="font-size:10px;opacity:0.9;margin-top:4px">${attr}</div></div>`)
-        .addTo(map);
+      setCameraModal({
+        station: null,
+        name: p.name || 'Camera',
+        state: p.state || '',
+        route: p.route || null,
+        direction: p.direction || null,
+        status: p.status || null,
+        imageUrl: p.imageUrl || null,
+        videoUrl: p.videoUrl || null,
+        videoType: p.videoType || null,
+        externalUrl: p.externalUrl || null,
+        attribution: p.attribution || 'State DOT camera',
+        stillAvailable: p.stillAvailable === true,
+        lastUpdated: p.lastUpdated || null,
+      });
     };
     map.on('click', LYR, onClick);
     return () => { map.off('zoom', refresh); map.off('click', onClick); };
@@ -4091,6 +4102,9 @@ export function RadarMap({
             </div>
           )}
         </div>
+      )}
+      {cameraModal && (
+        <CameraPopupModal data={cameraModal} onClose={() => setCameraModal(null)} />
       )}
     </div>
   );

@@ -26,6 +26,8 @@ type CameraFeature = {
     direction?: string | null;
     status?: string | null;
     imageUrl?: string | null;
+    videoUrl?: string | null;
+    videoType?: 'hls' | 'dash' | 'mp4' | null;
     externalUrl?: string | null;
     attribution: string;
     stillAvailable: boolean;
@@ -210,6 +212,20 @@ async function missouri(): Promise<SourceResult> {
       const p = raw?.properties || {};
       const coords = point(raw?.geometry?.coordinates?.[0] ?? p.X, raw?.geometry?.coordinates?.[1] ?? p.Y);
       if (!coords) continue;
+      const video = text(p.URL2);
+      let videoUrl: string | null = null;
+      let videoType: 'hls' | 'dash' | 'mp4' | null = null;
+      if (video) {
+        try {
+          const vu = new URL(video);
+          if (vu.protocol === 'https:') {
+            if (video.toLowerCase().endsWith('.m3u8')) videoType = 'hls';
+            else if (video.toLowerCase().endsWith('.mpd')) videoType = 'dash';
+            else if (video.toLowerCase().match(/\.(mp4|webm|ogg)(\?|$)/i)) videoType = 'mp4';
+            videoUrl = `/api/cameras/regional/video?u=${encodeURIComponent(video)}`;
+          }
+        } catch { /* ignore invalid URL */ }
+      }
       features.push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: coords },
@@ -220,6 +236,8 @@ async function missouri(): Promise<SourceResult> {
           direction: null,
           status: 'stream only',
           imageUrl: null,
+          videoUrl,
+          videoType,
           externalUrl: 'https://traveler.modot.org/mapv3/index.html',
           attribution: source,
           stillAvailable: false,
@@ -250,6 +268,24 @@ async function oklahoma(): Promise<SourceResult> {
     for (const row of rows) {
       const coords = point(row?.longitude, row?.latitude);
       if (!coords) continue;
+      const urlVar = text(row.urlVar);
+      let videoUrl: string | null = null;
+      let videoType: 'hls' | 'dash' | 'mp4' | null = null;
+      if (urlVar) {
+        try {
+          const port = Number(row.port);
+          const base = port ? `https://oktraffic.org:${port}` : 'https://oktraffic.org';
+          const fullUrl = `${base}/${urlVar}`;
+          const vu = new URL(fullUrl);
+          if (vu.protocol === 'https:') {
+            if (urlVar.toLowerCase().endsWith('.m3u8')) videoType = 'hls';
+            else if (urlVar.toLowerCase().endsWith('.mpd')) videoType = 'dash';
+            else if (urlVar.toLowerCase().match(/\.(mp4|webm|ogg)(\?|$)/i)) videoType = 'mp4';
+            else videoType = 'mp4'; // Axis media.amp is typically MJPEG
+            videoUrl = `/api/cameras/regional/video?u=${encodeURIComponent(fullUrl)}`;
+          }
+        } catch { /* ignore invalid URL */ }
+      }
       features.push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: coords },
@@ -260,6 +296,8 @@ async function oklahoma(): Promise<SourceResult> {
           direction: text(row.direction),
           status: text(row.status),
           imageUrl: null,
+          videoUrl,
+          videoType,
           externalUrl: 'https://oktraffic.org/#/map',
           attribution: source,
           stillAvailable: false,
@@ -297,6 +335,20 @@ async function iowa(): Promise<SourceResult> {
       try { host = new URL(image).hostname; } catch { continue; }
       if (host !== 'atmsqf.iowadot.gov') continue;
       const online = String(p.RECORDED || '').toUpperCase() === 'Y';
+      const video = text(p.VideoURL);
+      let videoUrl: string | null = null;
+      let videoType: 'hls' | 'dash' | 'mp4' | null = null;
+      if (video) {
+        try {
+          const vu = new URL(video);
+          if (vu.protocol === 'https:') {
+            if (video.toLowerCase().endsWith('.m3u8')) videoType = 'hls';
+            else if (video.toLowerCase().endsWith('.mpd')) videoType = 'dash';
+            else if (video.toLowerCase().match(/\.(mp4|webm|ogg)(\?|$)/i)) videoType = 'mp4';
+            videoUrl = `/api/cameras/regional/video?u=${encodeURIComponent(video)}`;
+          }
+        } catch { /* ignore invalid URL */ }
+      }
       features.push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: coords },
@@ -307,6 +359,8 @@ async function iowa(): Promise<SourceResult> {
           direction: null,
           status: online ? 'online' : 'offline',
           imageUrl: `/api/cameras/regional/image?u=${encodeURIComponent(image)}`,
+          videoUrl,
+          videoType,
           externalUrl: null,
           attribution: source,
           stillAvailable: online,
