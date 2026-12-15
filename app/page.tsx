@@ -1819,7 +1819,7 @@ export default function MesoVortexWorkstation() {
 
   const alertLocationContext = useMemo(() => {
     if (!locationContext) return null;
-    return buildLocationContext(locationContext.lat, locationContext.lon, visibleMapAlerts, RADAR_SITES as any, spotterReportsForContext, mcdFeaturesForContext);
+    return buildLocationContext(locationContext.lat, locationContext.lon, visibleMapAlerts, RADAR_SITES as any, spotterReportsForContext, mcdFeaturesForContext, cameraGeoJson);
   }, [locationContext, visibleMapAlerts, spotterReportsForContext, mcdFeaturesForContext]);
 
   useEffect(() => {

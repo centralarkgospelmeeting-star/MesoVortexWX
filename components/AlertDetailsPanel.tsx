@@ -21,6 +21,24 @@ type LocationContext = {
   lsrNearby: NearbyReport[];
   mcdNearby: NearbyMcd[];
   spcProducts: Array<{ label: string; status: 'Available' | 'Unavailable'; detail?: string }>;
+  camerasNearby: CameraNearby[];
+};
+
+type CameraNearby = {
+  id: string;
+  name: string;
+  state: string;
+  route?: string | null;
+  direction?: string | null;
+  status?: string | null;
+  imageUrl?: string | null;
+  videoUrl?: string | null;
+  videoType?: string | null;
+  externalUrl?: string | null;
+  attribution: string;
+  stillAvailable: boolean;
+  lastUpdated?: string | null;
+  distanceM: number;
 };
 
 type Props = {
@@ -151,6 +169,7 @@ export function AlertDetailsPanel({ alert, context, onClose, onSelectAlert, onSe
   // Live-session fix: details default OPEN for a newly selected warning —
   // the forecaster clicked it precisely to read it ("Show details" gate removed).
   const [fullAlertOpen, setFullAlertOpen] = useState(true);
+  const [cameraModal, setCameraModal] = useState<CameraNearby | null>(null);
   useEffect(() => { setFullAlertOpen(true); }, [alert?.id]);
   const SESSION_KEY = 'mesovortex_alert_panel_session_v1';
   const [frame, setFrame] = useState<{ x: number; y: number; w: number; h: number }>(() => {
@@ -326,6 +345,25 @@ export function AlertDetailsPanel({ alert, context, onClose, onSelectAlert, onSe
                 </div>
               )}
             </section>
+            {context.camerasNearby.length > 0 && (
+              <section data-section="cameras" aria-label="Weather & traffic cameras" className="rounded-md border border-slate-700 bg-[#0f172a] px-2.5 py-2">
+                <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Weather & Traffic Cameras</div>
+                <div className="mt-1 space-y-1">
+                  {context.camerasNearby.slice(0, 5).map((cam) => (
+                    <>
+                      <button key={cam.id} type="button" onClick={() => setCameraModal(cam)} className="flex items-center gap-2 rounded border border-slate-800 bg-[#0b1220] px-2 py-1.5 text-left text-[11px] text-slate-200 hover:border-sky-500/60">
+                        <span className="text-[10px] font-bold">{cam.state}</span>
+                        <span className="text-[11px] font-bold text-slate-200">{cam.name}</span>
+                      </button>
+                      <div className="text-[10px] text-slate-400">
+                        {cam.distanceM != null ? `${cam.distanceM.toFixed(1)} km` : ''}
+                        {cam.status && ` · ${cam.status}`}
+                      </div>
+                    </>
+                  ))}
+                </div>
+              </section>
+            )}
           </>
         )}
 
@@ -397,7 +435,7 @@ export function AlertDetailsPanel({ alert, context, onClose, onSelectAlert, onSe
   );
 }
 
-export function buildLocationContext(lat: number, lon: number, alerts: WeatherAlert[], radarSites: Array<{id:string;name:string;lat:number;lon:number}>, reports: any[], mcdFeatures: any[]): LocationContext {
+export function buildLocationContext(lat: number, lon: number, alerts: WeatherAlert[], radarSites: Array<{id:string;name:string;lat:number;lon:number}>, reports: any[], mcdFeatures: any[], cameraFeatures: any[] = []): LocationContext {
   const containing = alerts.filter((a) => a.geometry && pointInGeometry([lon, lat], a.geometry));
   const nearestRadarSites = radarSites.map((s) => ({
     id: s.id, name: s.name, lat: s.lat, lon: s.lon,
@@ -424,5 +462,29 @@ export function buildLocationContext(lat: number, lon: number, alerts: WeatherAl
     { label: 'MCDs', status: (mcdFeatures?.length ? 'Available' : 'Unavailable') as 'Available'|'Unavailable', detail: mcdFeatures?.length ? `${mcdFeatures.length} loaded` : 'No MCD features loaded' },
     { label: 'MPDs', status: 'Unavailable' as const, detail: 'No verified MPD feed integrated in this view' },
   ];
-  return { lat, lon, alerts: sortAlertsForContext(containing), nearestRadarSites, reportsNearby, spotterReportsNearby, lsrNearby, mcdNearby, spcProducts };
+  const camerasNearby = (cameraFeatures || []).map((f:any, idx:number) => {
+    const c = f?.geometry?.coordinates;
+    const clon = Array.isArray(c) ? Number(c[0]) : NaN;
+    const clat = Array.isArray(c) ? Number(c[1]) : NaN;
+    const distanceM = Number.isFinite(clat) && Number.isFinite(clon) ? distanceMeters([lon,lat],[clon,clat]) : undefined;
+    if (distanceM == null || distanceM > 160934) return null; // within 100km
+    const p = f?.properties || {};
+    return {
+      id: String(p.station || f?.id || idx),
+      name: p.name || 'Camera',
+      state: p.state || '',
+      route: p.route || null,
+      direction: p.direction || null,
+      status: p.status || null,
+      imageUrl: p.imageUrl || null,
+      videoUrl: p.videoUrl || null,
+      videoType: p.videoType || null,
+      externalUrl: p.externalUrl || null,
+      attribution: p.attribution || 'State DOT camera',
+      stillAvailable: p.stillAvailable === true,
+      lastUpdated: p.lastUpdated || null,
+      distanceM,
+    };
+  }).filter((c:any)=>c!=null).sort((a:any,b:any)=>(a.distanceM||0)-(b.distanceM||0)) as CameraNearby[];
+  return { lat, lon, alerts: sortAlertsForContext(containing), nearestRadarSites, reportsNearby, spotterReportsNearby, lsrNearby, mcdNearby, spcProducts, camerasNearby };
 }
