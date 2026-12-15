@@ -734,6 +734,38 @@ export default function MesoVortexWorkstation() {
       }
     } catch {}
   }, []);
+
+  // Phase 33 P0: Global unhandled-rejection handler so ERR_FAILED (-2) and other
+  // network failures from fetch() do not crash the renderer or leave the app in
+  // a silent broken state. Logs to console and surfaces a non-fatal banner via
+  // the existing error boundary path only when the error is truly unhandled.
+  useEffect(() => {
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason;
+      const msg = reason?.message || String(reason || 'unknown rejection');
+      // Net::ERR_FAILED (-2) and similar network errors are expected in a
+      // desktop app when the local server is briefly unavailable; log and let
+      // the caller's own catch handle it where possible.
+      console.error('[unhandledRejection]', msg, reason?.stack || '');
+      if (typeof msg === 'string' && /ERR_FAILED|net::ERR|Failed to fetch|TypeError: Failed to fetch/i.test(msg)) {
+        event.preventDefault();
+      }
+    };
+    const onError = (event: ErrorEvent) => {
+      console.error('[uncaughtError]', event.message, event.filename, event.lineno);
+      if (/ERR_FAILED|net::ERR|Failed to fetch/i.test(event.message)) {
+        event.preventDefault();
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('unhandledrejection', onUnhandledRejection);
+      window.addEventListener('error', onError);
+      return () => {
+        window.removeEventListener('unhandledrejection', onUnhandledRejection);
+        window.removeEventListener('error', onError);
+      };
+    }
+  }, []);
   useEffect(() => {
     try { localStorage.setItem(PANEL_STATE_KEY, JSON.stringify({ openPanel, bottomBarOpen })); } catch {}
   }, [openPanel, bottomBarOpen]);

@@ -22,7 +22,10 @@ export function fetchSharedJson(url: string, ttlMs = 15_000): Promise<any> {
   const existing = cache.get(url);
   if (existing && existing.expiresAt > now) return existing.promise;
 
-  const promise = fetch(url, { cache: 'no-store' }).then(async (response) => {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 10_000);
+  const promise = fetch(url, { cache: 'no-store', signal: ctrl.signal }).then(async (response) => {
+    clearTimeout(t);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   });
@@ -30,6 +33,7 @@ export function fetchSharedJson(url: string, ttlMs = 15_000): Promise<any> {
   // Evict failed requests so the next poll can retry instead of replaying an
   // error for the full TTL.
   promise.catch(() => {
+    clearTimeout(t);
     if (cache.get(url)?.promise === promise) cache.delete(url);
   });
 
