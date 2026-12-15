@@ -1,5 +1,6 @@
 const { app, BrowserWindow, dialog, shell, utilityProcess } = require('electron');
 const path = require('node:path');
+const { performance } = require('node:perf_hooks');
 
 // 1. Force the computer's graphics card to handle radar loops at 60-120 FPS
 app.commandLine.appendSwitch('enable-gpu-rasterization');
@@ -8,12 +9,19 @@ app.commandLine.appendSwitch('enable-zero-copy');
 
 const PORT = '3217';
 const APP_URL = `http://127.0.0.1:${PORT}`;
+const STARTUP_MARKS = {};
 let serverProcess;
 let mainWindow;
 let serverOutput = '';
 let serverExitDetails = '';
 
 app.setAppUserModelId('org.mesovortexwx.desktop');
+
+function mark(label) {
+  STARTUP_MARKS[label] = performance.now();
+  console.log(`[startup] ${label}: +${(STARTUP_MARKS[label] - (STARTUP_MARKS.previous || 0)).toFixed(0)}ms (total ${STARTUP_MARKS[label].toFixed(0)}ms)`);
+  STARTUP_MARKS.previous = STARTUP_MARKS[label];
+}
 
 function appendServerOutput(source, chunk) {
   const text = chunk.toString().trim();
@@ -64,6 +72,7 @@ async function createWindow() {
 
   try {
     await waitForServer();
+    mark('server-ready');
   } catch (error) {
     dialog.showErrorBox(
       'MesoVortexWX could not start',
@@ -73,6 +82,7 @@ async function createWindow() {
     return;
   }
 
+  const winCreateStart = performance.now();
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 960,
@@ -87,6 +97,7 @@ async function createWindow() {
       sandbox: true
     }
   });
+  mark('window-created');
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (!url.startsWith(APP_URL)) shell.openExternal(url);
@@ -94,9 +105,19 @@ async function createWindow() {
   });
 
   await mainWindow.loadURL(APP_URL);
+  mark('url-loaded');
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    mark('did-finish-load');
+    const total = (STARTUP_MARKS['did-finish-load'] - STARTUP_MARKS['app-ready']).toFixed(0);
+    console.log(`[startup] TOTAL app-ready → did-finish-load: ${total}ms`);
+  });
 }
 
-app.whenReady().then(createWindow).catch((error) => {
+app.whenReady().then(() => {
+  mark('app-ready');
+  createWindow();
+}).catch((error) => {
   dialog.showErrorBox('MesoVortexWX could not start', error.message);
   app.quit();
 });

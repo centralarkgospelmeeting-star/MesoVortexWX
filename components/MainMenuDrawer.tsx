@@ -83,28 +83,14 @@ export function MainMenuDrawer({
               </button>
             )}
 
-            <div className="rounded-xl p-2 hover:bg-slate-900 text-slate-300 font-medium transition cursor-pointer flex items-center gap-2">
-              <span>🌪️</span> Live Storm Chasers (GPS Live)
-            </div>
-
-            <div className="rounded-xl p-2 hover:bg-slate-900 text-slate-300 font-medium transition cursor-pointer flex items-center gap-2">
-              <span>📡</span> Spotter Network Real-Time
-            </div>
-
-            <div className="rounded-xl p-2 hover:bg-slate-900 text-slate-300 font-medium transition cursor-pointer flex items-center gap-2">
-              <span>✈️</span> Aviation Recon Flights (NOAA)
-            </div>
-
-            <button
-              onClick={() => { onToggleCameras?.(); onClose(); }}
-              className="w-full text-left rounded-xl p-2 hover:bg-slate-900 text-slate-300 font-medium transition cursor-pointer flex items-center gap-2 border border-transparent hover:border-cyan-500/30"
-            >
-              <span>📹</span> Weather &amp; Traffic Cameras
-            </button>
-
-            <div className="rounded-xl p-2 hover:bg-slate-900 text-slate-300 font-medium transition cursor-pointer flex items-center gap-2">
-              <span>⚡</span> GLM Optical Lightning (GOES-19)
-            </div>
+            {onToggleCameras && (
+              <button
+                onClick={() => { onToggleCameras(); onClose(); }}
+                className="w-full text-left rounded-xl p-2 hover:bg-slate-900 text-slate-300 font-medium transition cursor-pointer flex items-center gap-2 border border-transparent hover:border-cyan-500/30"
+              >
+                <span>📹</span> Weather &amp; Traffic Cameras
+              </button>
+            )}
           </div>
 
           {/* SECTION 2: AI WEATHER SUITE */}
