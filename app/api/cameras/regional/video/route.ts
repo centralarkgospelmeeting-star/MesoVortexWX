@@ -5,26 +5,24 @@ export const dynamic = 'force-dynamic';
 /**
  * Phase 31 — host-restricted video stream proxy for DOT camera feeds.
  *
- * Proxies HLS (.m3u8), DASH (.mpd), and MP4 video streams from verified
- * DOT camera sources. Unlike still images, video manifests contain relative
- * URLs for segments that must be rewritten to flow through this proxy.
+ * Proxies HLS (.m3u8), DASH (.mpd), MP4, and Axis MJPEG (.amp) video streams
+ * from verified DOT camera sources. Unlike still images, video manifests contain
+ * relative URLs for segments that must be rewritten to flow through this proxy.
  *
  * Only hosts that are known to serve video streams are accepted:
  *   video.iowadot.gov          (IA, HLS .m3u8 playlists)
  *   video.iowadot.gov:80       (IA, HLS alternate port)
  *   oklahomacity:6969          (OK, Axis MJPEG via urlVar)
  *
- * The proxy rewrites relative segment URLs in HLS/DASH manifests so that
- * segment requests flow through this proxy rather than hitting the origin
- * directly (which would fail due to CORS).
+ * The proxy rewrites relative segment URLs in HLS/DASH manifests to go through
+ * this proxy rather than hitting the origin directly (which would fail due to CORS).
  *
  * No video is fabricated: only real upstream URLs from verified DOT sources
  * are proxied. If a source doesn't publish video, no video URL is provided.
  */
 const VIDEO_HOSTS = new Set([
   'video.iowadot.gov',
-  'video.iowadot.gov:80',
-  'oktraffic.org:6969',
+  'oktraffic.org',
 ]);
 
 function parseManifest(url: string, baseUrl: string): string {
@@ -54,7 +52,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'DATA UNAVAILABLE - invalid video URL' }, { status: 400 });
   }
 
-  if (url.protocol !== 'https:' || !VIDEO_HOSTS.has(url.hostname)) {
+  // Check hostname (without port) and host (with port) for flexibility
+  const hostname = url.hostname;
+  const host = url.host;
+  if (url.protocol !== 'https:' || (!VIDEO_HOSTS.has(hostname) && !VIDEO_HOSTS.has(host))) {
     return NextResponse.json({ error: 'DATA UNAVAILABLE - video host not allowed' }, { status: 403 });
   }
 
@@ -62,8 +63,10 @@ export async function GET(req: NextRequest) {
   const isHls = pathname.endsWith('.m3u8');
   const isDash = pathname.endsWith('.mpd');
   const isMp4 = pathname.match(/\.(mp4|webm|ogg)(\?|$)/i);
+  // Axis MJPEG streams use .amp extension
+  const isMjpeg = pathname.endsWith('.amp') || pathname.includes('media.amp');
 
-  if (!isHls && !isDash && !isMp4) {
+  if (!isHls && !isDash && !isMp4 && !isMjpeg) {
     return NextResponse.json({ error: 'DATA UNAVAILABLE - unsupported video format' }, { status: 400 });
   }
 
@@ -95,7 +98,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // For MP4 and other direct video files, proxy the body
+    // For MP4 and other direct video files (including Axis MJPEG), proxy the body
     const buffer = await upstream.arrayBuffer();
     return new Response(buffer, {
       headers: {

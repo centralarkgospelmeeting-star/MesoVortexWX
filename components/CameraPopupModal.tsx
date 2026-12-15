@@ -26,20 +26,30 @@ function stateColor(state: string): string {
 
 export function CameraPopupModal({ data, onClose }: Props) {
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isPip, setIsPip] = useState(false);
+  const [pipSupported, setPipSupported] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isError, setIsError] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
 
+  // Priority: live video stream first, then still image
   const hasVideo = Boolean(data.videoUrl);
   const hasImage = Boolean(data.imageUrl);
   const hasAny = hasVideo || hasImage;
+  const showVideo = hasVideo; // Prefer video over still image
+
+  // Check Picture-in-Picture support
+  useEffect(() => {
+    setPipSupported(typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && document.pictureInPictureEnabled);
+  }, []);
 
   // Auto-play video when it loads
   useEffect(() => {
     const video = videoRef.current;
     if (video && isLoaded && !isError) {
-      video.play().catch(() => { /* autoplay may be blocked */ });
+      video.play().then(() => setIsPlaying(true)).catch(() => { /* autoplay may be blocked */ });
     }
   }, [isLoaded, isError]);
 
@@ -47,8 +57,34 @@ export function CameraPopupModal({ data, onClose }: Props) {
     setIsFullscreen((prev) => !prev);
   };
 
+  const togglePictureInPicture = async () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (isPip) {
+      await document.exitPictureInPicture();
+      setIsPip(false);
+    } else {
+      try {
+        await video.requestPictureInPicture();
+        setIsPip(true);
+      } catch { /* PiP not supported or blocked */ }
+    }
+  };
+
   const handleLoad = () => setIsLoaded(true);
   const handleError = () => setIsError(true);
+
+  const streamTypeLabel = () => {
+    if (hasVideo && data.videoType) {
+      switch (data.videoType) {
+        case 'hls': return 'HLS Live Stream';
+        case 'dash': return 'DASH Live Stream';
+        case 'mp4': return 'Live Stream';
+        default: return 'Live Stream';
+      }
+    }
+    return 'Live Image';
+  };
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#020617]/95 p-4 sm:p-6 font-sans"
@@ -62,26 +98,49 @@ export function CameraPopupModal({ data, onClose }: Props) {
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-slate-900 px-4 py-3">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-bold text-white">{data.state.toUpperCase()}</span>
-              <span className={`rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-bold ${stateColor(data.state)}`}>
-                {data.state.toUpperCase()}
-              </span>
-            </div>
+            <span className={`rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-bold ${stateColor(data.state)}`}>
+              {data.state.toUpperCase()}
+            </span>
             <h2 className="text-base font-black text-white truncate">{data.name}</h2>
-            <span className="rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-slate-300">
+            <span className={`rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-bold ${stateColor(data.state)}`}>
               {data.status || 'Live'}
             </span>
+            {data.route && (
+              <span className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-300">
+                {data.route}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-1.5">
             {hasVideo && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsFullscreen(!isFullscreen)}
+                  className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-200 hover:bg-slate-700"
+                  title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                >
+                  {isFullscreen ? '✕ Exit' : '⛶ Fullscreen'}
+                </button>
+                <button
+                  type="button"
+                  onClick={togglePictureInPicture}
+                  disabled={!pipSupported}
+                  className={`rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-200 hover:bg-slate-700 ${isPip ? 'bg-amber-500/20 text-amber-200' : ''}`}
+                  title={isPip ? 'Exit Picture-in-Picture' : 'Picture-in-Picture'}
+                >
+                  {isPip ? '✕ Exit PiP' : '📺 PiP'}
+                </button>
+              </>
+            )}
+            {data.externalUrl && (
               <button
                 type="button"
-                onClick={() => setIsFullscreen(!isFullscreen)}
+                onClick={() => { data.externalUrl && window.open(data.externalUrl, '_blank'); }}
                 className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-200 hover:bg-slate-700"
-                title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+                title="Open official camera viewer"
               >
-                {isFullscreen ? '✕ Exit' : '⛶ Fullscreen'}
+                ↗
               </button>
             )}
             <button
@@ -115,6 +174,15 @@ export function CameraPopupModal({ data, onClose }: Props) {
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 text-slate-300">
                   <span className="text-[10px] font-bold">Video stream unavailable</span>
                   <span className="text-[9px] text-slate-500 mt-1">The live feed could not be loaded.</span>
+                  {data.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setIsError(false)}
+                      className="mt-2 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-200 hover:bg-slate-700"
+                    >
+                      Show still image instead
+                    </button>
+                  )}
                 </div>
               )}
               {!isLoaded && !isError && (
@@ -124,7 +192,7 @@ export function CameraPopupModal({ data, onClose }: Props) {
               )}
             </div>
           )}
-          {hasImage && !hasVideo && (
+          {hasImage && !showVideo && (
             <img
               ref={imgRef}
               src={data.imageUrl || undefined}
@@ -141,7 +209,7 @@ export function CameraPopupModal({ data, onClose }: Props) {
               {data.externalUrl && (
                 <button
                   type="button"
-                  onClick={() => { data.externalUrl && window.open(data.externalUrl, "_blank"); }}
+                  onClick={() => { data.externalUrl && window.open(data.externalUrl, '_blank'); }}
                   className="mt-2 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-200 hover:bg-slate-700"
                 >
                   Open official viewer
