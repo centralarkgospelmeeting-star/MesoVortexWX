@@ -1520,11 +1520,11 @@ export function RadarMap({
         minzoom: 3.5,
         source: SRC,
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 2, 5.5, 3.5, 7, 5.5],
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 3, 5.5, 4, 7, 5.5],
           'circle-color': ['case', ['==', ['get', 'stillAvailable'], true], '#38bdf8', '#f59e0b'],
-          'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.35, 5.5, 0.7, 7, 0.95],
-          'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3.5, 0.75, 7, 1],
-          'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.5, 7, 0.95],
+          'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.6, 5.5, 0.8, 7, 0.95],
+          'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3.5, 1, 7, 1.5],
+          'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.7, 7, 0.95],
           'circle-stroke-color': '#ffffff',
         },
       });
@@ -3192,11 +3192,11 @@ export function RadarMap({
           console.warn('[RadarMap] setData guard: source missing, creating', REPORT_SOURCE_ID, REPORT_POINT_LAYER_ID);
           map.addSource(REPORT_SOURCE_ID, { type: 'geojson', data: { type: 'FeatureCollection', features: sampleReports(reports, map.getZoom()) } });
           // Halo — faint red glow behind each report, visible from national zoom
-          map.addLayer({ id: REPORT_HALO_LAYER_ID, type: 'circle', minzoom: 3.5, source: REPORT_SOURCE_ID, paint: { 'circle-radius': 12, 'circle-color': '#ef4444', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0, 5.5, 0.14], 'circle-blur': 0.5 } }, warningsBefore);
+          map.addLayer({ id: REPORT_HALO_LAYER_ID, type: 'circle', minzoom: 3.5, source: REPORT_SOURCE_ID, paint: { 'circle-radius': 12, 'circle-color': '#ef4444', 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.15, 5.5, 0.14], 'circle-blur': 0.5 } }, warningsBefore);
           // Point circles — individual reports, never clustered
-          map.addLayer({ id: REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 3.5, source: REPORT_SOURCE_ID, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 2.5, 5.5, 5, 7, 8], 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.1, 5.5, 0.7, 7, 1], 'circle-color': ['match', ['get', 'hazard'], 'Tornado', '#dc2626', 'Funnel Cloud', '#f97316', 'Wall Cloud', '#f59e0b', 'Hail', '#22c55e', 'Wind', '#eab308', 'Flooding', '#3b82f6', '#a855f7'], 'circle-stroke-width': 1.5, 'circle-stroke-color': '#ffffff' } }, warningsBefore);
-          // Hazard icons — fade in from zoom 5.5, full at 6.5+
-          map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 5.5, source: REPORT_SOURCE_ID, layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': ['interpolate', ['linear'], ['zoom'], 5.5, 8, 7, 10], 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 5.5, 0, 6.5, 1], 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
+          map.addLayer({ id: REPORT_POINT_LAYER_ID, type: 'circle', minzoom: 3.5, source: REPORT_SOURCE_ID, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.5, 3, 5.5, 5, 7, 8], 'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.4, 5.5, 0.7, 7, 1], 'circle-color': ['match', ['get', 'hazard'], 'Tornado', '#dc2626', 'Funnel Cloud', '#f97316', 'Wall Cloud', '#f59e0b', 'Hail', '#22c55e', 'Wind', '#eab308', 'Flooding', '#3b82f6', '#a855f7'], 'circle-stroke-width': 1.5, 'circle-stroke-color': '#ffffff' } }, warningsBefore);
+          // Hazard icons — fade in from zoom 3.5, full at 6.5+
+          map.addLayer({ id: REPORT_ICON_LAYER_ID, type: 'symbol', minzoom: 3.5, source: REPORT_SOURCE_ID, layout: { 'text-field': ['match', ['get', 'hazard'], 'Tornado', '🌪', 'Funnel Cloud', '🌪', 'Wall Cloud', '🧱', 'Hail', '🧊', 'Wind', '💨', 'Flooding', '🌊', '⚠'], 'text-size': ['interpolate', ['linear'], ['zoom'], 3.5, 8, 7, 10], 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.3, 5.5, 1], 'text-halo-color': 'rgba(0,0,0,0.5)', 'text-halo-width': 0.5 } }, warningsBefore);
           repSrc = map.getSource(REPORT_SOURCE_ID) as maplibregl.GeoJSONSource;
         }
         if (!repSrc) {
@@ -3263,7 +3263,7 @@ export function RadarMap({
               paint: {
                 'circle-radius': ['case', ['==', ['get', 'mobile'], true], 11, 7],
                 'circle-color': '#ef4444',
-                'circle-opacity': ['*', ['interpolate', ['linear'], ['zoom'], 3.5, 0.05, 5.5, 1], ['case', ['==', ['get', 'mobile'], true], 0.3, 0.16]],
+                'circle-opacity': ['*', ['interpolate', ['linear'], ['zoom'], 3.5, 0.4, 5.5, 1], ['case', ['==', ['get', 'mobile'], true], 0.6, 0.3]],
                 'circle-blur': 0.8,
               },
             },
@@ -3278,10 +3278,10 @@ export function RadarMap({
               filter: ['==', ['get', 'mobile'], true],
               paint: {
                 'circle-radius': 10,
-                'circle-color': 'rgba(255, 45, 45, 0)',
+                'circle-color': 'rgba(255, 45, 45, 0.3)',
                 'circle-stroke-width': 2,
                 'circle-stroke-color': '#ff3b3b',
-                'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0, 5.5, 0.5],
+                'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.3, 5.5, 0.5],
               },
             },
             reportLayerBefore
@@ -3295,7 +3295,7 @@ export function RadarMap({
               paint: {
                 'circle-radius': ['case', ['==', ['get', 'mobile'], true], 5, 3.5],
                 'circle-color': ['case', ['==', ['get', 'mobile'], true], '#ff1f1f', '#dc2626'],
-                'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.12, 5.5, 0.96],
+                'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.5, 5.5, 0.96],
                 'circle-stroke-width': 1.25,
                 'circle-stroke-color': '#ffffff',
               },
