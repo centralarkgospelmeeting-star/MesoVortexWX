@@ -37,7 +37,7 @@ type CameraFeature = {
     status?: string | null;
     imageUrl?: string | null;
     videoUrl?: string | null;
-    videoType?: 'hls' | 'dash' | 'mp4' | null;
+    videoType?: 'hls' | 'dash' | 'mp4' | 'mjpeg' | null;
     externalUrl?: string | null;
     attribution: string;
     stillAvailable: boolean;
@@ -236,7 +236,7 @@ async function missouri(): Promise<SourceResult> {
       if (!coords) continue;
       const video = text(p.URL2);
       let videoUrl: string | null = null;
-      let videoType: 'hls' | 'dash' | 'mp4' | null = null;
+      let videoType: 'hls' | 'dash' | 'mp4' | 'mjpeg' | null = null;
       if (video) {
         try {
           const vu = new URL(video);
@@ -292,7 +292,7 @@ async function oklahoma(): Promise<SourceResult> {
       if (!coords) continue;
       const urlVar = text(row.urlVar);
       let videoUrl: string | null = null;
-      let videoType: 'hls' | 'dash' | 'mp4' | null = null;
+      let videoType: 'hls' | 'dash' | 'mp4' | 'mjpeg' | null = null;
       if (urlVar) {
         try {
           const port = Number(row.port);
@@ -303,7 +303,8 @@ async function oklahoma(): Promise<SourceResult> {
             if (urlVar.toLowerCase().endsWith('.m3u8')) videoType = 'hls';
             else if (urlVar.toLowerCase().endsWith('.mpd')) videoType = 'dash';
             else if (urlVar.toLowerCase().match(/\.(mp4|webm|ogg)(\?|$)/i)) videoType = 'mp4';
-            else videoType = 'mp4'; // Axis media.amp is typically MJPEG
+            else if (/\.amp(\?|$)/i.test(urlVar)) videoType = 'mjpeg'; // Axis media.amp is MJPEG
+            else videoType = 'mp4';
             videoUrl = `/api/cameras/regional/video?u=${encodeURIComponent(fullUrl)}`;
           }
         } catch { /* ignore invalid URL */ }
@@ -359,7 +360,7 @@ async function iowa(): Promise<SourceResult> {
       const online = String(p.RECORDED || '').toUpperCase() === 'Y';
       const video = text(p.VideoURL);
       let videoUrl: string | null = null;
-      let videoType: 'hls' | 'dash' | 'mp4' | null = null;
+      let videoType: 'hls' | 'dash' | 'mp4' | 'mjpeg' | null = null;
       if (video) {
         try {
           const vu = new URL(video);

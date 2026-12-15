@@ -1479,9 +1479,9 @@ export default function MesoVortexWorkstation() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(BASEMAP_STORAGE_KEY) as BasemapType | null;
-      if (saved === 'satellite-streets' || saved === 'custom-weather' || saved === 'light') {
-        setBasemap(saved);
-        setBasemapStatus(saved === 'satellite-streets' ? 'Satellite Streets (Default)' : saved === 'light' ? 'Light Map' : 'Dark Map');
+      if (saved && ['satellite-streets', 'custom-weather', 'satellite', 'hybrid', 'light'].includes(saved)) {
+        setBasemap(saved as BasemapType);
+        setBasemapStatus(basemapLabel(saved as BasemapType));
       }
       const savedProjection = localStorage.getItem(PROJECTION_STORAGE_KEY);
       if (savedProjection === 'mercator' || savedProjection === 'globe') {
@@ -1590,8 +1590,13 @@ export default function MesoVortexWorkstation() {
     return () => { if (timer) clearTimeout(timer); };
   }, [isPlaying, timelineLoopAvailable, playbackSpeed, playbackDirection, loopPauseMs]);
 
-  const basemapLabel = (id: BasemapType) =>
-    id === 'satellite-streets' ? 'Satellite Streets (Default)' : id === 'light' ? 'Light Map' : 'Dark Map';
+  const basemapLabel = (id: BasemapType) => {
+    if (id === 'satellite-streets') return 'Satellite Streets (Default)';
+    if (id === 'satellite') return 'Satellite';
+    if (id === 'hybrid') return 'Hybrid Satellite';
+    if (id === 'light') return 'Light Map';
+    return 'Dark Map';
+  };
   const handleSelectBasemap = (selected: BasemapType, opts?: { fromAdaptive?: boolean }) => {
     setBasemap(selected);
     setBasemapStatus(basemapLabel(selected));
@@ -3948,7 +3953,7 @@ export default function MesoVortexWorkstation() {
             <div className="mt-3 border-t border-slate-800 pt-3">
               <div className="mb-1 text-[10px] font-black uppercase tracking-wider text-slate-500">Map</div>
               <div className="flex flex-wrap gap-1">
-                {([['custom-weather', 'Dark'], ['light', 'Light']] as const).map(([id, label]) => (
+                {([['custom-weather', 'Dark'], ['light', 'Light'], ['satellite', 'Satellite'], ['hybrid', 'Hybrid Satellite']] as const).map(([id, label]) => (
                   <button
                     key={id}
                     type="button"

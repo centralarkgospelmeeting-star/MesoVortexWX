@@ -327,6 +327,38 @@ export function buildSatelliteHybridStyle(projection: BasemapProjection): StyleS
   return style as unknown as StyleSpecification;
 }
 
+/**
+ * Pure satellite basemap: Esri World Imagery (or MapTiler when a key is
+ * configured) with no vector overlay. For the hybrid basemap the vector
+ * overlay (roads, labels, buildings) is stacked above the imagery.
+ */
+export function buildSatelliteStyle(projection: BasemapProjection): StyleSpecification {
+  const style = {
+    ...shell(projection),
+    version: 8,
+    name: 'mesovortex-satellite',
+    sources: {
+      [BASEMAP_IMAGERY_SOURCE_ID]: {
+        type: 'raster' as const,
+        tiles: IMAGERY_TILES,
+        tileSize: 256,
+        maxzoom: 19,
+        attribution: IMAGERY_ATTRIBUTION,
+      },
+    },
+    layers: [
+      {
+        id: 'mv-imagery',
+        type: 'raster',
+        source: BASEMAP_IMAGERY_SOURCE_ID,
+        paint: { 'raster-opacity': 1, 'raster-fade-duration': 0, 'raster-resampling': 'linear' },
+      },
+    ],
+  };
+
+  return style as unknown as StyleSpecification;
+}
+
 /** Light reference map for non-radar workflows; no weather data is implied. */
 export function buildLightMapStyle(projection: BasemapProjection): StyleSpecification {
   const style = {
@@ -348,7 +380,10 @@ export function buildLightMapStyle(projection: BasemapProjection): StyleSpecific
 export function buildBasemapStyle(basemap: string | undefined, projection: BasemapProjection): StyleSpecification {
   const value = (basemap || '').toLowerCase();
   if (value === 'light') return buildLightMapStyle(projection);
-  if (value === 'satellite-streets' || value === 'satellite' || value === 'mapbox') {
+  // 'satellite' is the pure satellite basemap; 'satellite-streets' and
+  // 'hybrid' stack the vector overlay on top of the satellite imagery.
+  if (value === 'satellite') return buildSatelliteStyle(projection);
+  if (value === 'satellite-streets' || value === 'hybrid' || value === 'mapbox') {
     return buildSatelliteHybridStyle(projection);
   }
   return buildDarkNightStyle(projection);

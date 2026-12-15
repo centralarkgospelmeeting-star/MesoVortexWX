@@ -73,7 +73,7 @@ import type { SurfaceLayerId, StationPlot } from '../lib/surface/types';
 maplibregl.setWorkerUrl('/maplibre/maplibre-gl-worker.mjs');
 
 export type ModeTab = 'Radar' | '3D Radar' | 'Composite' | 'Satellite' | 'Models' | 'Outlooks';
-export type BasemapType = 'satellite-streets' | 'custom-weather' | 'mapbox' | 'satellite' | 'light';
+export type BasemapType = 'satellite-streets' | 'custom-weather' | 'mapbox' | 'satellite' | 'hybrid' | 'light';
 export type BasemapId = BasemapType;
 
 export type MapToolMode = 'none' | 'measure-distance' | 'measure-area' | 'draw-point' | 'draw-line' | 'draw-polygon' | 'annotate' | 'sounding';
@@ -531,7 +531,7 @@ export type CameraProperties = {
   status?: string | null;
   imageUrl?: string | null;
   videoUrl?: string | null;
-  videoType?: 'hls' | 'dash' | 'mp4' | null;
+  videoType?: 'hls' | 'dash' | 'mp4' | 'mjpeg' | null;
   externalUrl?: string | null;
   attribution: string;
   stillAvailable: boolean;

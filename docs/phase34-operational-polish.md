@@ -181,3 +181,78 @@ rendered.
   error requires `rm -rf .next` and a rebuild)
 - Service worker `CACHE_NAME` bumped to `mesovortexwx-shell-v5`
 - Dev server left running on `http://localhost:3000`
+
+## 9. Phase 34A real-world failure review (Windows .exe)
+
+User testing of the packaged .exe surfaced issues that localhost testing could
+not. Findings and fixes:
+
+### Composite tab opening new windows (P0)
+- The renderer never calls `window.open` for the Composite tab (verified in a
+  real browser by instrumenting `window.open`: zero calls across every
+  "Composite" control). The reported new windows therefore came from the
+  Electron shell, most likely from a released build whose `main.cjs` predated
+  the window-open guard, or from a stray `window.open`/`target="_blank"`.
+- `desktop/main.cjs` now enforces the rule for **every** webContents (via
+  `app.on('web-contents-created')`): app-originating `window.open` calls are
+  denied (the page stays in the existing window), external URLs are routed to
+  the OS browser, and `will-navigate` to non-app URLs is prevented.
+- Every attempt is logged (`[desktop] window-open requested: …`,
+  `[desktop] navigation attempted outside the app: …`) so real-world reports
+  can be traced from the main-process stdout.
+- Verified in-browser: clicking the Composite nav tab / workspace tab and the
+  Composite source bar produced no `window.open` calls.
+
+### Live camera video per state (P0)
+- **MO (s2.ozarkstrafficoneview.com)**: live HLS verified through the proxy
+  with real motion (frames advancing, 320×240).
+- **IA (video.iowadot.gov)**: live HLS verified through the proxy with real
+  motion (frames advancing, 480×270).
+- **OK (oktraffic.org)**: camera poles confirmed via
+  `https://oktraffic.org/api/MapCameras`; stream URLs are
+  `https://oktraffic.org:6969/axis-media/media.amp?...` (Axis MJPEG, ports
+  6969/1237) and `/Stream1`. This environment cannot reach those ports
+  (connection timeout), so playback could not be verified here. The proxy
+  path (MJPEG passthrough rendered as a live `<img>`) is implemented.
+  Also fixed: OK `.amp` URLs were mislabeled `videoType: 'mp4'`; they now
+  report `videoType: 'mjpeg'` so the modal renders the MJPEG as a live image.
+- **AR (iDriveArkansas / layers.idrivearkansas.com)**: the public ArcGIS
+  layer serves stills only. The official live feed platform
+  (`actis.idrivearkansas.com`) requires an API key, so live video is not
+  available through an open endpoint; the app honestly shows stills.
+- **TX (DriveTexas / Windy)**: DriveTexas publishes live camera streams on
+  the official site, but no open public stream URL was found in the app's
+  inventory, so the app shows stills.
+- **AR/TX/TN/FL/GA/KY**: no video URLs published; stills only.
+
+### Satellite / hybrid basemap (P1)
+- New basemap ids: `satellite` (pure Esri World Imagery / MapTiler when a key
+  is configured, no vector overlay) and `hybrid` (satellite imagery +
+  vector overlay: roads, boundaries, labels, buildings).
+- `satellite-streets` remains the imagery + vector overlay variant.
+- Exposed in the app Map menu (`app/page.tsx`) and Settings > Map
+  (`components/SettingsWorkspace.tsx`); persisted basemap choices accept the
+  new ids.
+- Licensing: Esri attribution is included in the style
+  ("Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community").
+
+### Models review (P1) — recap
+See the model inventory in section 7. In short: PARTIAL =
+GDPS 15/33, GDPS-GEML 2/33, HRRR 1/33; BLOCKED = ECMWF IFS, EPS;
+MISSING SOURCE = RAP, GFS, RRFS, NAM 3 km, NAM 12 km, HREF, GEFS, REFS, ICON,
+GEM/RDPS-HRDPS, NDFD, NCEP/NSSL CAMs, AI models, UKMET, ARPEGE. No model-level
+READY entry; no synthetic or unverified model output is rendered.
+
+### METAR station model (P1)
+Awaiting the user's reference image. Recommendations recorded in section 6;
+no redesign was made.
+
+### Aviation discovery (P2, research only)
+Existing verified routes (aviationweather.gov API):
+- METAR/SPECI: `app/api/metar/geojson/route.ts`, surface feeds
+  (`lib/metar/surface-feed.ts`, `lib/surface/awos-feed.ts`)
+- TAF: `app/api/aviation/taf/route.ts`
+- PIREPs: `app/api/aviation/pirep/route.ts`
+- AIRMET-SIGMET: `app/api/aviation/airsigmet/route.ts`
+Not yet integrated (no source wired): convective SIGMET, Winds Aloft,
+AIRMET (non-SIGMET), Icing, Turbulence product families.

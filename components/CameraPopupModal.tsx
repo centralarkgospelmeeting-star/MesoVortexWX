@@ -44,7 +44,7 @@ export function CameraPopupModal({ data, onClose }: Props) {
   const showVideo = hasVideo; // Prefer video over still image
   // Axis MJPEG (.amp) is a multipart stream that <video> cannot play in
   // Chromium/Electron. It is rendered as a live <img> instead.
-  const isMjpeg = Boolean(data.videoUrl && /\.amp(\?|$)|media\.amp/i.test(data.videoUrl));
+  const isMjpeg = Boolean(data.videoUrl && (data.videoType === 'mjpeg' || /\.amp(\?|$)|media\.amp/i.test(data.videoUrl)));
   const isHls = Boolean(data.videoUrl && (data.videoType === 'hls' || /\.m3u8(\?|$)/i.test(data.videoUrl)));
 
   // A retry nonce is appended to media URLs so a retry re-requests the proxy

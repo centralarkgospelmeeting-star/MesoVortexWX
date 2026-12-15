@@ -205,6 +205,30 @@ export function SettingsWorkspace({
                   </button>
 
                   <button
+                    onClick={() => onSelectBasemap('satellite')}
+                    className={`rounded-2xl border p-3.5 text-left font-bold transition cursor-pointer ${
+                      basemap === 'satellite'
+                        ? 'border-blue-500 bg-blue-950/40 text-blue-200 ring-2 ring-blue-500/40'
+                        : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <div className="text-sm">🛰️ Satellite</div>
+                    <div className="text-[11px] text-slate-500 font-normal mt-0.5">Pure aerial imagery (no roads/labels)</div>
+                  </button>
+
+                  <button
+                    onClick={() => onSelectBasemap('hybrid')}
+                    className={`rounded-2xl border p-3.5 text-left font-bold transition cursor-pointer ${
+                      basemap === 'hybrid'
+                        ? 'border-blue-500 bg-blue-950/40 text-blue-200 ring-2 ring-blue-500/40'
+                        : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <div className="text-sm">🧩 Hybrid Satellite</div>
+                    <div className="text-[11px] text-slate-500 font-normal mt-0.5">Imagery + roads and labels</div>
+                  </button>
+
+                  <button
                     onClick={() => onSelectBasemap('satellite-streets')}
                     className={`rounded-2xl border p-3.5 text-left font-bold transition cursor-pointer ${
                       basemap === 'satellite-streets'

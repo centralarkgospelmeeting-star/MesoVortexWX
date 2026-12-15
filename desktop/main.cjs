@@ -29,6 +29,29 @@ function appendServerOutput(source, chunk) {
   serverOutput = `${serverOutput}\n[${source}] ${text}`.slice(-8000);
 }
 
+// Phase 34A real-world failure: the released .exe was reported to open new
+// windows when the Composite tab was clicked. The renderer itself never calls
+// window.open for the Composite tab, but any stray window.open (or a
+// target="_blank" link) would reach this handler. Enforce the rule for every
+// webContents: app URLs are denied (stay in the existing window), external
+// URLs are routed to the OS browser. Log every attempt so real-world reports
+// can be traced from the main-process stdout.
+function windowOpenHandler({ url }) {
+  const target = String(url || '');
+  console.log(`[desktop] window-open requested: ${target || '(no url)'}`);
+  if (!target.startsWith(APP_URL)) {
+    // External link (attribution, official pages): open in the system browser.
+    try { shell.openExternal(target); } catch { /* ignore */ }
+  }
+  return { action: 'deny' };
+}
+
+function blockExternalNavigation(event, url) {
+  const target = String(url || '');
+  console.log(`[desktop] navigation attempted outside the app: ${target || '(no url)'}`);
+  event.preventDefault();
+}
+
 async function waitForServer() {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     if (serverProcess && serverProcess.exitCode != null) {
@@ -99,13 +122,12 @@ async function createWindow() {
   });
   mark('window-created');
 
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (!url.startsWith(APP_URL)) shell.openExternal(url);
-    return { action: 'deny' };
-  });
+  mainWindow.webContents.setWindowOpenHandler(windowOpenHandler);
 
   await mainWindow.loadURL(APP_URL);
   mark('url-loaded');
+
+  mainWindow.webContents.on('will-navigate', blockExternalNavigation);
 
   mainWindow.webContents.on('did-finish-load', () => {
     mark('did-finish-load');
@@ -113,6 +135,12 @@ async function createWindow() {
     console.log(`[startup] TOTAL app-ready → did-finish-load: ${total}ms`);
   });
 }
+
+// Any webContents created later (e.g. a stray window) gets the same rules.
+app.on('web-contents-created', (event, contents) => {
+  contents.setWindowOpenHandler(windowOpenHandler);
+  contents.on('will-navigate', blockExternalNavigation);
+});
 
 app.whenReady().then(() => {
   mark('app-ready');
