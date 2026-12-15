@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, shell, utilityProcess } = require('electron');
+const { app, BrowserWindow, dialog, utilityProcess } = require('electron');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 
@@ -32,17 +32,14 @@ function appendServerOutput(source, chunk) {
 // Phase 34A real-world failure: the released .exe was reported to open new
 // windows when the Composite tab was clicked. The renderer itself never calls
 // window.open for the Composite tab, but any stray window.open (or a
-// target="_blank" link) would reach this handler. Enforce the rule for every
-// webContents: app URLs are denied (stay in the existing window), external
-// URLs are routed to the OS browser. Log every attempt so real-world reports
-// can be traced from the main-process stdout.
+// target="_blank" link) would reach this handler. Per the verified success
+// criteria, no new window may appear: every window.open is denied, whether
+// the URL is app-internal or external. External links (target="_blank"
+// anchors) are handled by the renderer instead; log every attempt so
+// real-world reports can be traced from the main-process stdout.
 function windowOpenHandler({ url }) {
   const target = String(url || '');
   console.log(`[desktop] window-open requested: ${target || '(no url)'}`);
-  if (!target.startsWith(APP_URL)) {
-    // External link (attribution, official pages): open in the system browser.
-    try { shell.openExternal(target); } catch { /* ignore */ }
-  }
   return { action: 'deny' };
 }
 
