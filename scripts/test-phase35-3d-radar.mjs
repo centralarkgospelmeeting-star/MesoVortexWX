@@ -1,0 +1,124 @@
+#!/usr/bin/env node
+/**
+ * Phase 35 — True 3D Radar regression tests.
+ *
+ * Source-based contracts verifying the 3D radar implementation uses real
+ * NEXRAD Level II data, true radar geometry, and no synthetic/fabricated
+ * content.
+ */
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+
+const read = (p) => fs.readFileSync(p, 'utf8');
+let n = 0;
+const ok = (name, fn) => { fn(); n++; console.log('ok - ' + name); };
+
+const route = read('app/api/radar/volume-gates/route.ts');
+const component = read('components/radar/Radar3D.tsx');
+const page = read('app/page.tsx');
+const geometry = read('lib/radar/level2-geometry.ts');
+const polar = read('lib/radar/level2-polar.ts');
+const pkg = JSON.parse(read('package.json'));
+
+ok('Three.js is a dependency', () => {
+  assert.ok(pkg.dependencies['three'], 'three dependency present');
+  assert.ok(pkg.dependencies['@types/three'], '@types/three dependency present');
+});
+
+ok('3D Radar is in the ModeTab union', () => {
+  assert.match(page, /type PaneMode = 'Radar' \| '3D Radar'/);
+  assert.match(page, /'3D Radar'/);
+});
+
+ok('3D Radar appears in nav tabs', () => {
+  assert.match(page, /\['Radar', '3D Radar', 'Composite'/);
+});
+
+ok('3D Radar renders Radar3D component in renderPane', () => {
+  assert.match(page, /paneMode === '3D Radar'/);
+  assert.match(page, /<Radar3D/);
+});
+
+ok('volume-gates API route exists', () => {
+  assert.match(route, /export async function GET/);
+  assert.ok(route.length > 0, 'route file has content');
+});
+
+ok('volume-gates API fetches real Level II volume', () => {
+  assert.match(route, /fetchLevel2Frame/);
+  assert.match(route, /unidata-nexrad-level2/);
+});
+
+ok('volume-gates API supports multiple products', () => {
+  assert.match(route, /reflect/);
+  assert.match(route, /velocity/);
+  assert.match(route, /rho/);
+  assert.match(route, /zdr/);
+  assert.match(route, /spectrum/);
+});
+
+ok('volume-gates API uses true radar geometry', () => {
+  assert.match(route, /gatePosition/);
+  assert.match(route, /beamHeightKm/);
+  assert.match(route, /EFFECTIVE_EARTH_KM/);
+  assert.match(route, /4\/3_EARTH_EFFECTIVE_RADIUS/);
+});
+
+ok('geometry module defines beam height model', () => {
+  assert.match(geometry, /export function beamHeightKm/);
+  assert.match(geometry, /EFFECTIVE_EARTH_KM/);
+  assert.match(geometry, /EARTH_KM/);
+  assert.match(geometry, /4 \/ 3/);
+  assert.match(geometry, /terrain-corrected AGL/);
+});
+
+ok('volume-gates API reports height reference', () => {
+  assert.match(route, /heightReference.*ABOVE_RADAR_LEVEL/);
+});
+
+ok('Level2Volume type is exported', () => {
+  assert.match(polar, /export type Level2Volume/);
+});
+
+ok('Three.js scene setup in Radar3D component', () => {
+  assert.match(component, /new THREE\.Scene/);
+  assert.match(component, /new THREE\.PerspectiveCamera/);
+  assert.match(component, /new THREE\.WebGLRenderer/);
+  assert.match(component, /OrbitControls/);
+});
+
+ok('Radar3D renders Points from real gate data', () => {
+  assert.match(component, /new THREE\.Points/);
+  assert.match(component, /BufferGeometry/);
+  assert.match(component, /Float32BufferAttribute/);
+  assert.match(component, /vertexColors/);
+});
+
+ok('Radar3D has required controls: Site, Product, Sweep, Threshold, Opacity, Reset, Exit', () => {
+  assert.match(component, /Site/);
+  assert.match(component, /Product/);
+  assert.match(component, /Sweep/);
+  assert.match(component, /Threshold/);
+  assert.match(component, /Opacity/);
+  assert.match(component, /Reset View/);
+  assert.match(component, /Exit 3D/);
+});
+
+ok('Radar3D cleans up WebGL resources on unmount', () => {
+  assert.match(component, /renderer\.dispose/);
+  assert.match(component, /controls\.dispose/);
+  assert.match(component, /geometry\.dispose/);
+});
+
+ok('Radar3D uses vertex colors mapped by product', () => {
+  assert.match(component, /colorForProduct/);
+  assert.match(component, /reflectivityColor/);
+  assert.match(component, /velocityColor/);
+  assert.match(component, /ccColor/);
+});
+
+ok('page.tsx handles 3D Radar exit back to 2D', () => {
+  assert.match(page, /onExit.*setTab.*'Radar'/);
+});
+
+console.log(`PASS: Phase 35 3D Radar — ${n} checks passed`);

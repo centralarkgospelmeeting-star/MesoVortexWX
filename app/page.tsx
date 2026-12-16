@@ -8,6 +8,7 @@ import { VerticalProfileModal } from '../components/VerticalProfileModal';
 import { StormAnalysisPanel } from '../components/radar/StormAnalysisPanel';
 import type { LiveCrossSectionResult } from '../lib/radar/cross-section-types';
 import { VolumeScanInspector } from '../components/radar/VolumeScanInspector';
+import { Radar3D } from '../components/radar/Radar3D';
 import { WeatherWiseRadarCard } from '../components/WeatherWiseRadarCard';
 import { MesoAIPanel } from '../components/MesoAIPanel';
 import { ToolboxPanel, type ToolMode } from '../components/map-tools/ToolboxPanel';
@@ -208,7 +209,7 @@ function modelFieldForSelection(modelId: string, currentField: string): string {
 
 /** Outlook day label. Outlook products may expose Days 1-3, 1-5, 1-8, or none. */
 type SpcDay = string;
-type PaneMode = 'Radar' | 'Satellite' | 'Composite' | 'Models' | 'Lightning' | 'Outlooks';
+type PaneMode = 'Radar' | '3D Radar' | 'Satellite' | 'Composite' | 'Models' | 'Lightning' | 'Outlooks';
 
 type FrameMetadata = {
   provider?: string;
@@ -288,7 +289,7 @@ const DRAWINGS_STORAGE_KEY = 'mesovortex_tool_drawings_v1';
 const FORCASTER_WORKSPACE_KEY = 'mesovortex_forecaster_workspace_v1';
 const DEFAULT_MESONET_NETWORK = 'ISUSM';
 const DEFAULT_AWOS_NETWORK = 'IA_ASOS';
-const PANE_MODES: PaneMode[] = ['Radar', 'Satellite', 'Composite', 'Models', 'Lightning', 'Outlooks'];
+const PANE_MODES: PaneMode[] = ['Radar', '3D Radar', 'Satellite', 'Composite', 'Models', 'Lightning', 'Outlooks'];
 
 /**
  * Phase 21C — the menu answers "where do I go for X?" in one look.
@@ -608,7 +609,7 @@ export default function MesoVortexWorkstation() {
   });
   const [outlookOpacity, setOutlookOpacity] = useState(0.3);
   const [selectedMcd, setSelectedMcd] = useState<{ number: string; name: string; issueTime: string | null; url: string | null } | null>(null);
-  const [tab, setTab] = useState<ModeTab>((['Radar','Satellite','Outlooks','Models','Composite'].includes(initialPrefs.workspaceTab) ? initialPrefs.workspaceTab : 'Radar') as ModeTab);
+  const [tab, setTab] = useState<ModeTab>((['Radar','3D Radar','Satellite','Outlooks','Models','Composite'].includes(initialPrefs.workspaceTab) ? initialPrefs.workspaceTab : 'Radar') as ModeTab);
   const [compositeSource, setCompositeSource] = useState<string>('iem_n0q');
   const [compositeOptionsExpanded, setCompositeOptionsExpanded] = useState<boolean>(false);
   useEffect(() => {
@@ -2741,33 +2742,40 @@ export default function MesoVortexWorkstation() {
         </div>
       )}
 
-      <RadarMap
-        {...paneProps}
-        radarSite={paneSite}
-        tilt={paneTilt}
-        radarOpacity={paneOpacity}
-        modelId={paneModelId}
-        modelField={paneModelField}
-        outlookProduct={paneOutlookProduct}
-        outlookOpacity={paneOutlookOpacity}
-        spcDay={paneSpcDay}
-        mode={paneMode}
-        product={effectiveProduct}
-        satelliteSelection={paneSatelliteSelection}
-        showSatelliteOverlay={paneSatelliteOverlay}
-        satelliteOverlayOpacity={satelliteOverlayOpacity}
-        modelOverlay={paneModelOverlay}
-        modelOverlayOpacity={modelOverlayOpacityPct / 100}
-        syncGroup={syncGroup}
-        playbackIndex={playbackIndex}
-        playbackActive={isPlaying && timelineLoopAvailable}
-        toolMode={toolMode}
-        toolRevision={toolRevision}
-        onToolMeasurementsChange={setToolMeasurements}
-        onToolDrawingsChange={setToolDrawings}
-        onToolModeChange={setToolMode}
-        onPaneActivate={paneLayout?.onFocus}
-      />
+      {paneMode === '3D Radar' ? (
+        <Radar3D
+          siteId={paneSite}
+          onExit={() => { setTab('Radar'); }}
+        />
+      ) : (
+        <RadarMap
+          {...paneProps}
+          radarSite={paneSite}
+          tilt={paneTilt}
+          radarOpacity={paneOpacity}
+          modelId={paneModelId}
+          modelField={paneModelField}
+          outlookProduct={paneOutlookProduct}
+          outlookOpacity={paneOutlookOpacity}
+          spcDay={paneSpcDay}
+          mode={paneMode}
+          product={effectiveProduct}
+          satelliteSelection={paneSatelliteSelection}
+          showSatelliteOverlay={paneSatelliteOverlay}
+          satelliteOverlayOpacity={satelliteOverlayOpacity}
+          modelOverlay={paneModelOverlay}
+          modelOverlayOpacity={modelOverlayOpacityPct / 100}
+          syncGroup={syncGroup}
+          playbackIndex={playbackIndex}
+          playbackActive={isPlaying && timelineLoopAvailable}
+          toolMode={toolMode}
+          toolRevision={toolRevision}
+          onToolMeasurementsChange={setToolMeasurements}
+          onToolDrawingsChange={setToolDrawings}
+          onToolModeChange={setToolMode}
+          onPaneActivate={paneLayout?.onFocus}
+        />
+      )}
     </div>
     );
   };
@@ -2880,7 +2888,7 @@ export default function MesoVortexWorkstation() {
             </button>
 
             <div className="flex min-w-0 flex-nowrap items-center justify-start gap-1 overflow-x-auto font-bold text-xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
-              {(['Radar', 'Composite', 'Satellite', 'Outlooks', 'Models'] as ModeTab[]).map((modeTab) => (
+              {(['Radar', '3D Radar', 'Composite', 'Satellite', 'Outlooks', 'Models'] as ModeTab[]).map((modeTab) => (
                 <button
                   key={modeTab}
                   onClick={() => {

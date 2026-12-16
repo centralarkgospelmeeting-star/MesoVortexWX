@@ -1,0 +1,529 @@
+'use client';
+
+import { useEffect, useRef, useState, useCallback } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { gatePositionKm, beamHeightKm, altitudeMslFt, FT_PER_KM } from '../../lib/radar/level2-geometry';
+
+/**
+ * Phase 35 — True 3D NEXRAD Level II radar viewer.
+ *
+ * Renders real decoded Level II gates as a volumetric point cloud in Three.js.
+ * All geometry uses true radar beam geometry (4/3 effective earth radius).
+ * No synthetic shapes, no fabricated volumes.
+ */
+
+type SweepData = {
+  index: number;
+  elevationDegrees: number;
+  gateCount: number;
+  positions: number[]; // Flat [x, y, z, ...]
+  values: number[]; // Flat [v, v, ...]
+};
+
+type VolumeData = {
+  available: boolean;
+  error?: string;
+  site: string;
+  siteName: string;
+  radarLat: number;
+  radarLon: number;
+  radarElevationFt: number;
+  scanTime: string;
+  product: string;
+  productLabel: string;
+  unit: string;
+  decimate: number;
+  threshold: number | null;
+  sweeps: SweepData[];
+  totalGates: number;
+  source: string;
+  geometry: {
+    beamModel: string;
+    earthRadiusKm: number;
+    effectiveEarthRadiusKm: number;
+    heightReference: string;
+    note: string;
+  };
+};
+
+type ProductDef = {
+  id: string;
+  label: string;
+  unit: string;
+  colorMap: string;
+  min: number;
+  max: number;
+};
+
+const PRODUCTS: ProductDef[] = [
+  { id: 'ref', label: 'Reflectivity', unit: 'dBZ', colorMap: 'ref', min: -20, max: 75 },
+  { id: 'vel', label: 'Radial Velocity', unit: 'm/s', colorMap: 'vel', min: -50, max: 50 },
+  { id: 'sw', label: 'Spectrum Width', unit: 'm/s', colorMap: 'sw', min: 0, max: 10 },
+  { id: 'cc', label: 'Correlation Coefficient', unit: 'unitless', colorMap: 'cc', min: 0.5, max: 1.0 },
+  { id: 'zdr', label: 'Differential Reflectivity', unit: 'dB', colorMap: 'zdr', min: -2, max: 5 },
+];
+
+const PRODUCT_BY_ID: Record<string, ProductDef> = {};
+for (const p of PRODUCTS) PRODUCT_BY_ID[p.id] = p;
+
+function reflectivityColor(value: number): [number, number, number] {
+  const stops: Array<{ value: number; r: number; g: number; b: number }> = [
+    { value: -20, r: 0, g: 0, b: 0 },
+    { value: -10, r: 102, g: 102, b: 255 },
+    { value: 0, r: 64, g: 64, b: 255 },
+    { value: 5, r: 0, g: 128, b: 255 },
+    { value: 10, r: 0, g: 255, b: 255 },
+    { value: 15, r: 0, g: 255, b: 0 },
+    { value: 20, r: 0, g: 200, b: 0 },
+    { value: 25, r: 0, g: 150, b: 0 },
+    { value: 30, r: 0, g: 255, b: 255 },
+    { value: 35, r: 0, g: 128, b: 255 },
+    { value: 40, r: 255, g: 0, b: 0 },
+    { value: 45, r: 255, g: 0, b: 255 },
+    { value: 50, r: 255, g: 0, b: 255 },
+    { value: 55, r: 255, g: 255, b: 0 },
+    { value: 60, r: 255, g: 255, b: 0 },
+    { value: 65, r: 255, g: 128, b: 0 },
+    { value: 70, r: 255, g: 0, b: 0 },
+    { value: 75, r: 255, g: 0, b: 0 },
+  ];
+  if (value <= stops[0].value) return [stops[0].r / 255, stops[0].g / 255, stops[0].b / 255];
+  if (value >= stops[stops.length - 1].value) {
+    return [stops[stops.length - 1].r / 255, stops[stops.length - 1].g / 255, stops[stops.length - 1].b / 255];
+  }
+  for (let i = 0; i < stops.length - 1; i++) {
+    if (value >= stops[i].value && value <= stops[i + 1].value) {
+      const t = (value - stops[i].value) / (stops[i + 1].value - stops[i].value);
+      return [
+        (stops[i].r + t * (stops[i + 1].r - stops[i].r)) / 255,
+        (stops[i].g + t * (stops[i].g - stops[i].g)) / 255,
+        (stops[i].b + t * (stops[i + 1].b - stops[i].b)) / 255,
+      ];
+    }
+  }
+  return [0.5, 0.5, 0.5];
+}
+
+function velocityColor(value: number): [number, number, number] {
+  const t = Math.max(0, Math.min(1, (value + 50) / 100));
+  return [t, 1 - t, 1 - t];
+}
+
+function ccColor(value: number): [number, number, number] {
+  const t = Math.max(0, Math.min(1, (value - 0.5) / 0.5));
+  return [1 - t, t, 0];
+}
+
+function swColor(value: number): [number, number, number] {
+  const t = Math.max(0, Math.min(1, value / 10));
+  return [t, 0, 1 - t];
+}
+
+function zdrColor(value: number): [number, number, number] {
+  const t = Math.max(0, Math.min(1, (value + 2) / 7));
+  return [t, 1 - t, 0.5];
+}
+
+function colorForProduct(productDef: ProductDef, value: number): [number, number, number] {
+  switch (productDef.colorMap) {
+    case 'ref': return reflectivityColor(value);
+    case 'vel': return velocityColor(value);
+    case 'cc': return ccColor(value);
+    case 'sw': return swColor(value);
+    case 'zdr': return zdrColor(value);
+    default: return [0.5, 0.5, 0.5];
+  }
+}
+
+const DEFAULT_SITES = ['KLZK', 'KTLX', 'KINX', 'KFWS', 'KHGX', 'KEWX', 'KMAF', 'KLBB', 'KAMA', 'KSGF', 'KPAH', 'KNQA'];
+
+export function Radar3D({
+  siteId = 'KLZK',
+  onExit,
+}: {
+  siteId?: string;
+  onExit?: () => void;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const pointsRef = useRef<THREE.Points | null>(null);
+  const geometryRef = useRef<THREE.BufferGeometry | null>(null);
+  const materialRef = useRef<THREE.PointsMaterial | null>(null);
+
+  const [volume, setVolume] = useState<VolumeData | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [currentSiteId, setCurrentSiteId] = useState<string>(siteId);
+  const [selectedSweepIndex, setSelectedSweepIndex] = useState<number | null>(null);
+  const [product, setProduct] = useState<string>('ref');
+  const [threshold, setThreshold] = useState<number | null>(null);
+  const [opacity, setOpacity] = useState(0.8);
+  const [pointSize, setPointSize] = useState(2);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const productDef = PRODUCT_BY_ID[product];
+
+  const fetchVolume = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const sweepsParam = [0, 1, 2, 3, 4].join(',');
+      const url = new URL(`/api/radar/volume-gates`, window.location.origin);
+      url.searchParams.set('site', currentSiteId);
+      url.searchParams.set('product', product);
+      url.searchParams.set('sweeps', sweepsParam);
+      url.searchParams.set('decimate', '8');
+      if (threshold != null) url.searchParams.set('threshold', String(threshold));
+
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`Volume request failed (${response.status})`);
+      const data = (await response.json()) as VolumeData;
+      if (!data.available) throw new Error(data.error || 'Volume unavailable');
+      setVolume(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load 3D volume');
+    } finally {
+      setLoading(false);
+    }
+  }, [currentSiteId, product, threshold, refreshKey]);
+
+  useEffect(() => {
+    void fetchVolume();
+  }, [fetchVolume]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x020617);
+    scene.fog = new THREE.FogExp2(0x020617, 0.001);
+
+    const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 500);
+    camera.position.set(0, 60, 120);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.minDistance = 5;
+    controls.maxDistance = 400;
+    controls.minPolarAngle = 0.05;
+    controls.maxPolarAngle = Math.PI - 0.05;
+
+    const ambient = new THREE.AmbientLight(0xffffff, 0.3);
+    scene.add(ambient);
+    const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+    dir.position.set(50, 100, 50);
+    scene.add(dir);
+
+    const grid = new THREE.GridHelper(200, 40, 0x444444, 0x222222);
+    grid.position.y = 0;
+    scene.add(grid);
+
+    const axes = new THREE.AxesHelper(30);
+    scene.add(axes);
+
+    sceneRef.current = scene;
+    cameraRef.current = camera;
+    rendererRef.current = renderer;
+    controlsRef.current = controls;
+
+    const animate = () => {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    return () => {
+      controls.dispose();
+      renderer.dispose();
+      container.removeChild(renderer.domElement);
+      sceneRef.current = null;
+      cameraRef.current = null;
+      rendererRef.current = null;
+      controlsRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!volume || !rendererRef.current || !sceneRef.current) return;
+
+    if (pointsRef.current) {
+      sceneRef.current.remove(pointsRef.current);
+      pointsRef.current.geometry.dispose();
+      (pointsRef.current.material as THREE.Material).dispose();
+      pointsRef.current = null;
+    }
+
+    const activeSweepIndex = selectedSweepIndex != null ? selectedSweepIndex : volume.sweeps[0]?.index ?? 0;
+    const sweep = volume.sweeps.find((s) => s.index === activeSweepIndex);
+    if (!sweep || sweep.positions.length === 0) {
+      setSelectedSweepIndex(null);
+      return;
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(sweep.positions, 3));
+
+    const colors = new Float32Array(sweep.values.length * 3);
+    const productDefLocal = PRODUCT_BY_ID[product];
+    for (let i = 0; i < sweep.values.length; i++) {
+      const [r, g, b] = colorForProduct(productDefLocal, sweep.values[i]);
+      colors[i * 3] = r;
+      colors[i * 3 + 1] = g;
+      colors[i * 3 + 2] = b;
+    }
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
+    const material = new THREE.PointsMaterial({
+      size: pointSize,
+      vertexColors: true,
+      transparent: true,
+      opacity,
+      sizeAttenuation: true,
+    });
+
+    const points = new THREE.Points(geometry, material);
+    sceneRef.current.add(points);
+
+    geometryRef.current = geometry;
+    materialRef.current = material;
+    pointsRef.current = points;
+
+    setSelectedSweepIndex(activeSweepIndex);
+  }, [volume, product, opacity, pointSize, selectedSweepIndex]);
+
+  useEffect(() => {
+    if (!rendererRef.current || !cameraRef.current) return;
+    const onResize = () => {
+      const container = containerRef.current;
+      if (!container) return;
+      cameraRef.current!.aspect = container.clientWidth / container.clientHeight;
+      cameraRef.current!.updateProjectionMatrix();
+      rendererRef.current!.setSize(container.clientWidth, container.clientHeight);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const resetView = () => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls) return;
+    camera.position.set(0, 60, 120);
+    controls.target.set(0, 0, 0);
+    controls.update();
+  };
+
+  const allSweeps = volume?.sweeps ?? [];
+  const sweepOptions = allSweeps.map((s) => ({
+    index: s.index,
+    elevation: s.elevationDegrees,
+    gateCount: s.gateCount,
+  }));
+  const defaultIndex = sweepOptions[0]?.index ?? null;
+  const activeSweepIndexResolved = selectedSweepIndex ?? defaultIndex;
+  const activeSweep = sweepOptions.find((s) => s.index === activeSweepIndexResolved);
+
+  return (
+    <div
+      ref={containerRef}
+      className="absolute inset-0 z-20 bg-[#020617] text-slate-100"
+      style={{ touchAction: 'none' }}
+    >
+      <div className="absolute inset-0 z-30 pointer-events-none flex flex-col">
+        <div className="self-start mt-4 ml-4">
+          <div className="text-xs font-black uppercase tracking-wider text-cyan-300">3D Radar — Volume</div>
+          <div className="text-sm font-bold" title={volume?.siteName || currentSiteId}>
+            {volume?.site || currentSiteId}
+          </div>
+          {volume && (
+            <div className="text-[10px] text-slate-400 mt-0.5">
+              {volume.productLabel} · {volume.scanTime ? new Date(volume.scanTime).toISOString().slice(0, 16).replace('T', ' ') : '…'} UTC
+            </div>
+          )}
+        </div>
+
+        {error && (
+          <div className="self-start mt-4 ml-4 rounded border border-amber-700/60 bg-amber-950/30 p-3 text-amber-200 text-xs max-w-[30rem]">
+            <div className="font-bold mb-1">3D volume unavailable</div>
+            <div>{error}</div>
+          </div>
+        )}
+
+        {loading && !volume && (
+          <div className="self-start mt-4 ml-4 rounded bg-slate-900/80 p-3 text-slate-300 text-xs">
+            Loading Level II volume…
+          </div>
+        )}
+      </div>
+
+      <div className="absolute bottom-4 left-4 z-40 w-[min(26rem,calc(100vw-2rem))] pointer-events-auto rounded-xl border border-slate-700 bg-[#0b1220]/95 p-3 shadow-2xl backdrop-blur text-slate-100">
+        <div className="mb-2 flex items-center justify-between">
+          <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">3D Controls</div>
+          <button
+            type="button"
+            onClick={() => onExit?.()}
+            className="rounded px-2 py-1 text-[10px] font-bold text-slate-400 hover:text-white hover:bg-slate-800 transition"
+          >
+            Exit 3D
+          </button>
+        </div>
+
+        <div className="mb-2">
+          <label className="text-[10px] text-slate-400 block mb-1">Site</label>
+          <select
+            value={currentSiteId}
+            onChange={(e) => {
+              setCurrentSiteId(e.target.value);
+              setSelectedSweepIndex(null);
+              setVolume(null);
+            }}
+            className="w-full rounded border border-slate-700 bg-[#111827] px-2 py-1 text-[11px] text-slate-200 focus:border-cyan-500 focus:outline-none"
+          >
+            {DEFAULT_SITES.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="mb-2">
+          <label className="text-[10px] text-slate-400 block mb-1">Product</label>
+          <div className="flex flex-wrap gap-1">
+            {PRODUCTS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  setProduct(p.id);
+                  setSelectedSweepIndex(null);
+                  setVolume(null);
+                }}
+                className={`rounded border px-2 py-0.5 text-[10px] font-bold transition ${
+                  product === p.id
+                    ? 'border-cyan-500 bg-cyan-900/30 text-cyan-200'
+                    : 'border-slate-700 bg-slate-900/60 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                {p.id.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="mb-2">
+          <label className="text-[10px] text-slate-400 block mb-1">Sweep (height)</label>
+          <div className="flex gap-1">
+            {sweepOptions.map((s) => (
+              <button
+                key={s.index}
+                type="button"
+                onClick={() => setSelectedSweepIndex(s.index)}
+                className={`rounded border px-2 py-0.5 text-[10px] font-bold transition ${
+                  activeSweepIndexResolved === s.index
+                    ? 'border-cyan-500 bg-cyan-900/30 text-cyan-200'
+                    : 'border-slate-700 bg-slate-900/60 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                {s.index} · {s.elevation.toFixed(1)}°
+              </button>
+            ))}
+          </div>
+          {activeSweep && (
+            <div className="text-[10px] text-slate-500 mt-1">
+              {activeSweep.gateCount.toLocaleString()} gates · {activeSweep.elevation.toFixed(1)}° elevation
+            </div>
+          )}
+        </div>
+
+        <div className="mb-2">
+          <label className="text-[10px] text-slate-400 block mb-1 flex justify-between">
+            <span>Threshold ({productDef?.unit})</span>
+            <span className="text-[10px] font-mono">{threshold?.toFixed(1) ?? '—'}</span>
+          </label>
+          <input
+            type="range"
+            min={productDef?.min ?? -20}
+            max={productDef?.max ?? 75}
+            step={1}
+            value={threshold ?? productDef?.min ?? -20}
+            onChange={(e) => setThreshold(Number(e.target.value))}
+            className="w-full accent-cyan-400"
+            disabled={!productDef}
+          />
+        </div>
+
+        <div className="mb-2">
+          <label className="text-[10px] text-slate-400 block mb-1 flex justify-between">
+            <span>Opacity</span>
+            <span className="text-[10px] font-mono">{Math.round(opacity * 100)}%</span>
+          </label>
+          <input
+            type="range"
+            min={0.1}
+            max={1}
+            step={0.05}
+            value={opacity}
+            onChange={(e) => setOpacity(parseFloat(e.target.value))}
+            className="w-full accent-cyan-400"
+          />
+        </div>
+
+        <div className="mb-3">
+          <label className="text-[10px] text-slate-400 block mb-1 flex justify-between">
+            <span>Point size</span>
+            <span className="text-[10px] font-mono">{pointSize}</span>
+          </label>
+          <input
+            type="range"
+            min={0.5}
+            max={8}
+            step={0.5}
+            value={pointSize}
+            onChange={(e) => setPointSize(parseFloat(e.target.value))}
+            className="w-full accent-cyan-400"
+          />
+        </div>
+
+        <div className="flex gap-1 mt-2">
+          <button
+            type="button"
+            onClick={resetView}
+            className="flex-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-slate-200 hover:bg-slate-800 transition"
+          >
+            Reset View
+          </button>
+          <button
+            type="button"
+            onClick={() => setRefreshKey((k) => k + 1)}
+            className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-slate-200 hover:bg-slate-800 transition"
+          >
+            Reload
+          </button>
+        </div>
+
+        <div className="mt-2 text-[9px] text-slate-500">
+          {volume && (
+            <>
+              <div>Total gates: {volume.totalGates.toLocaleString()}</div>
+              <div>Decimate: 1/{volume.decimate} · Source: NOAA NEXRAD Level II</div>
+              <div className="mt-0.5">Height = geometric above radar (4/3 earth), not AGL</div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

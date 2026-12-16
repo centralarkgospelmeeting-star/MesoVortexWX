@@ -19,7 +19,7 @@ export type Level2Radial = { azimuth?: number; elevation_angle?: number; nyquist
 
 type Moment = Level2Moment;
 type Radial = Level2Radial;
-type Level2Volume = {
+export type Level2Volume = {
   data: Array<Array<{ record?: Radial }> | undefined>;
   listElevations(): number[];
   /** Phase 22: present only on the worker-wrapped volume. */

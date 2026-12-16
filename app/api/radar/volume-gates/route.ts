@@ -1,0 +1,201 @@
+import { NextResponse } from 'next/server';
+import { fetchLevel2Frame, momentFor, type Level2Radial, type Level2Volume } from '../../../../lib/radar/level2-polar';
+import { beamHeightKm, EFFECTIVE_EARTH_KM, EARTH_KM, FT_PER_KM } from '../../../../lib/radar/level2-geometry';
+import { RADAR_SITES } from '../../../../lib/radar-config';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+/**
+ * Phase 35 — Level II volume gates for 3D radar rendering.
+ *
+ * Fetches and decodes a real NEXRAD Level II volume from the NOAA AWS S3
+ * archive, then returns gate positions and values in a compact form suitable
+ * for Three.js volumetric rendering. All geometry uses the true radar
+ * beam model (4/3 effective earth radius), never synthetic shapes.
+ *
+ * Query parameters:
+ *   site      - NEXRAD site id (default KLZK)
+ *   product   - ref | vel | sw | cc | zdr (default ref)
+ *   sweeps    - comma-separated sweep indices (default 0,1,2,3,4)
+ *   decimate  - gate/radial decimation factor (default 8)
+ *   threshold - minimum value to include (default null = all)
+ */
+
+const MAX_SWEEPS = 8;
+const MAX_GATES_PER_SWEEP = 60_000;
+const DEFAULT_DECIMATE = 8;
+
+const MOMENT_FOR_PRODUCT: Record<string, 'reflect' | 'velocity' | 'rho' | 'zdr' | 'spectrum' | 'phi'> = {
+  ref: 'reflect',
+  vel: 'velocity',
+  sw: 'spectrum',
+  cc: 'rho',
+  zdr: 'zdr',
+};
+
+const PRODUCT_LABEL: Record<string, { label: string; unit: string }> = {
+  ref: { label: 'Reflectivity', unit: 'dBZ' },
+  vel: { label: 'Radial Velocity', unit: 'm/s' },
+  sw: { label: 'Spectrum Width', unit: 'm/s' },
+  cc: { label: 'Correlation Coefficient', unit: 'unitless' },
+  zdr: { label: 'Differential Reflectivity', unit: 'dB' },
+};
+
+/** Convert slant range + elevation to 3D position (km, relative to radar). */
+function gatePosition(slantRangeKm: number, elevationDeg: number, azimuthDeg: number): { x: number; y: number; z: number } {
+  const elev = (elevationDeg * Math.PI) / 180;
+  const az = (azimuthDeg * Math.PI) / 180;
+  // Height above radar level using 4/3 effective earth radius (geometric, not AGL).
+  const y = beamHeightKm(slantRangeKm, elevationDeg);
+  // Horizontal component of slant range.
+  const horizontal = slantRangeKm * Math.cos(elev);
+  return {
+    x: horizontal * Math.sin(az), // east
+    y,
+    z: horizontal * Math.cos(az), // north
+  };
+}
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const siteId = (searchParams.get('site') || 'KLZK').toUpperCase();
+  const product = (searchParams.get('product') || 'ref').toLowerCase();
+  const sweepParam = searchParams.get('sweeps') || '0,1,2,3,4';
+  const decimate = Math.max(1, Math.min(32, Number(searchParams.get('decimate')) || DEFAULT_DECIMATE));
+  const threshold = searchParams.get('threshold');
+  const thresholdValue = threshold == null ? null : Number(threshold);
+
+  const site = RADAR_SITES.find(
+    (candidate) =>
+      candidate.network === 'NEXRAD' &&
+      (candidate.id === siteId || candidate.radarId === siteId || candidate.radarId === siteId.replace(/^K/, '')),
+  );
+  if (!site) {
+    return NextResponse.json(
+      { available: false, error: `Unknown NEXRAD site "${siteId}"` },
+      { status: 404, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
+  const moment = MOMENT_FOR_PRODUCT[product];
+  if (!moment) {
+    return NextResponse.json(
+      { available: false, error: `Unsupported 3D product "${product}"` },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
+  let frame;
+  try {
+    frame = await fetchLevel2Frame(site.id);
+  } catch (error) {
+    return NextResponse.json(
+      { available: false, error: `Unable to load Level II volume for ${site.id}: ${error instanceof Error ? error.message : String(error)}` },
+      { status: 502, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
+  const volume = frame.volume as Level2Volume;
+  const elevations = volume.listElevations();
+  if (!elevations.length) {
+    return NextResponse.json(
+      { available: false, error: `Level II volume for ${site.id} contains no elevation sweeps` },
+      { status: 502, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
+  const sweepIndices = sweepParam
+    .split(',')
+    .map((s) => Number.parseInt(s.trim(), 10))
+    .filter((n) => Number.isFinite(n) && n >= 0 && n < elevations.length)
+    .slice(0, MAX_SWEEPS);
+  if (sweepIndices.length === 0) sweepIndices.push(0);
+
+  const productInfo = PRODUCT_LABEL[product];
+
+  const sweepsOut: Array<{
+    index: number;
+    elevationDegrees: number;
+    gateCount: number;
+    positions: number[]; // Flat [x, y, z, x, y, z, ...]
+    values: number[]; // Flat [v, v, v, ...]
+  }> = [];
+
+  for (const sweepIndex of sweepIndices) {
+    const sweepData = volume.data[sweepIndex];
+    if (!sweepData) continue;
+    const elevationDeg = typeof sweepData[0]?.record?.elevation_angle === 'number' ? sweepData[0].record.elevation_angle : elevations[sweepIndex];
+
+    const positions: number[] = [];
+    const values: number[] = [];
+    let gateCount = 0;
+
+    for (let r = 0; r < sweepData.length; r += decimate) {
+      const item = sweepData[r];
+      const record = item?.record as Level2Radial | undefined;
+      if (!record) continue;
+      const azimuth = typeof record.azimuth === 'number' ? record.azimuth : 0;
+      const momentData = record[moment];
+      if (!momentData || Array.isArray(momentData) || !('moment_data' in momentData)) continue;
+
+      const gateSize = typeof momentData.gate_size === 'number' ? momentData.gate_size : 0.25;
+      const firstGate = typeof momentData.first_gate === 'number' ? momentData.first_gate : 0.25;
+      const data = momentData.moment_data;
+      if (!data) continue;
+
+      for (let g = 0; g < data.length; g += decimate) {
+        const value = data[g];
+        if (value == null || !Number.isFinite(value)) continue;
+        if (thresholdValue != null && value < thresholdValue) continue;
+
+        const slantRangeKm = firstGate + g * gateSize;
+        const pos = gatePosition(slantRangeKm, elevationDeg, azimuth);
+        positions.push(pos.x, pos.y, pos.z);
+        values.push(value);
+        gateCount += 1;
+
+        if (positions.length / 3 >= MAX_GATES_PER_SWEEP) break;
+      }
+      if (positions.length / 3 >= MAX_GATES_PER_SWEEP) break;
+    }
+
+    sweepsOut.push({
+      index: sweepIndex,
+      elevationDegrees: Number.isFinite(elevationDeg) ? elevationDeg : 0,
+      gateCount,
+      positions,
+      values,
+    });
+  }
+
+  const totalGates = sweepsOut.reduce((sum, s) => sum + s.gateCount, 0);
+
+  return NextResponse.json(
+    {
+      available: true,
+      site: site.id,
+      siteName: site.name,
+      radarLat: site.lat,
+      radarLon: site.lon,
+      radarElevationFt: site.elevation,
+      scanTime: frame.time,
+      product,
+      productLabel: productInfo.label,
+      unit: productInfo.unit,
+      decimate,
+      threshold: thresholdValue,
+      sweeps: sweepsOut,
+      totalGates,
+      source: 'NOAA NEXRAD Level II (unidata-nexrad-level2 S3)',
+      geometry: {
+        beamModel: '4/3_EARTH_EFFECTIVE_RADIUS',
+        earthRadiusKm: EARTH_KM,
+        effectiveEarthRadiusKm: EFFECTIVE_EARTH_KM,
+        heightReference: 'ABOVE_RADAR_LEVEL',
+        note: 'Heights are geometric estimates above radar level, not terrain-corrected AGL.',
+      },
+    },
+    { headers: { 'Cache-Control': 'no-store', 'X-MesoVortex-Data': 'live-noaa-nexrad-level2-3d' } },
+  );
+}
