@@ -14,6 +14,7 @@ let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log('ok - ' + name); };
 
 const route = read('app/api/radar/volume-gates/route.ts');
+const history = read('app/api/radar/volume-history/route.ts');
 const component = read('components/radar/VolumetricRadar.tsx');
 const page = read('app/page.tsx');
 const geometry = read('lib/radar/level2-geometry.ts');
@@ -148,6 +149,26 @@ ok('volume-gates API supports 4D time-history lookup', () => {
   assert.match(route, /loadVolumeAtTime/);
   assert.match(polar, /export async function listVolumeKeys/);
   assert.match(polar, /export function closestVolumeKey/);
+});
+
+ok('volume-history API route lists available volume times', () => {
+  const history = read('app/api/radar/volume-history/route.ts');
+  assert.match(history, /export async function GET/);
+  assert.match(history, /listVolumeKeys/);
+  assert.match(history, /Cache-Control.*no-store/);
+});
+
+ok('VolumetricRadar has 4D timeline playback controls', () => {
+  assert.match(component, /isPlaying/);
+  assert.match(component, /playbackSpeed/);
+  assert.match(component, /timeHistory/);
+  assert.match(component, /currentTimeIndex/);
+  assert.match(component, /loadTimeIndex/);
+  assert.match(component, /fetchVolumeHistory/);
+  assert.match(component, /Prev/);
+  assert.match(component, /Next/);
+  assert.match(component, /Pause/);
+  assert.match(component, /Loop/);
 });
 
 console.log(`PASS: Phase 35 3D Radar — ${n} checks passed`);

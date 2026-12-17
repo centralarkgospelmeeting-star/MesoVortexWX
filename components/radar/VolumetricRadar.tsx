@@ -211,7 +211,45 @@ export function VolumetricRadar({
   const [pointSize, setPointSize] = useState(2);
   const [refreshKey, setRefreshKey] = useState(0);
 
+  // 4D timeline state.
+  const [timeHistory, setTimeHistory] = useState<Array<{ time: string; label: string }>>([]);
+  const [currentTimeIndex, setCurrentTimeIndex] = useState<number | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const [loop, setLoop] = useState(false);
+  const frameTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const productDef = PRODUCT_BY_ID[product];
+
+  const fetchVolumeHistory = useCallback(async () => {
+    try {
+      const url = new URL(`/api/radar/volume-history`, window.location.origin);
+      url.searchParams.set('site', currentSiteId);
+      url.searchParams.set('limit', '24');
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`History request failed (${response.status})`);
+      const data = await response.json();
+      if (!data.available) throw new Error(data.error || 'History unavailable');
+      setTimeHistory(data.entries);
+      if (data.entries.length > 0 && currentTimeIndex === null) {
+        setCurrentTimeIndex(0);
+      }
+    } catch {
+      // History is optional; silent failure keeps 3D working.
+    }
+  }, [currentSiteId]);
+
+  const loadTimeIndex = useCallback(
+    (index: number) => {
+      if (index < 0 || index >= timeHistory.length) return;
+      const entry = timeHistory[index];
+      if (!entry) return;
+      setCurrentTimeIndex(index);
+      setIsPlaying(false);
+      setRefreshKey((k) => k + 1);
+    },
+    [timeHistory],
+  );
 
   const fetchVolume = useCallback(async () => {
     setLoading(true);
@@ -223,6 +261,9 @@ export function VolumetricRadar({
       url.searchParams.set('product', product);
       url.searchParams.set('sweeps', sweepsParam);
       url.searchParams.set('decimate', '8');
+      if (currentTimeIndex !== null && timeHistory[currentTimeIndex]) {
+        url.searchParams.set('time', timeHistory[currentTimeIndex].time);
+      }
       if (threshold != null) url.searchParams.set('threshold', String(threshold));
       if (coreThreshold != null) url.searchParams.set('coreThreshold', String(coreThreshold));
 
@@ -236,11 +277,31 @@ export function VolumetricRadar({
     } finally {
       setLoading(false);
     }
-  }, [currentSiteId, product, threshold, coreThreshold, refreshKey]);
+  }, [currentSiteId, product, threshold, coreThreshold, refreshKey, currentTimeIndex, timeHistory]);
 
+  // Fetch history + current volume when the site changes.
   useEffect(() => {
+    void fetchVolumeHistory();
     void fetchVolume();
-  }, [fetchVolume]);
+  }, [fetchVolumeHistory, fetchVolume]);
+
+  // 4D playback: advance to the next volume on a timer.
+  useEffect(() => {
+    if (!isPlaying || timeHistory.length === 0 || currentTimeIndex === null) return;
+    const delayMs = Math.max(500, Math.round(2000 / playbackSpeed));
+    frameTimer.current = setTimeout(() => {
+      const next = currentTimeIndex + 1;
+      if (next >= timeHistory.length) {
+        if (loop) setCurrentTimeIndex(0);
+        else setIsPlaying(false);
+      } else {
+        setCurrentTimeIndex(next);
+      }
+    }, delayMs);
+    return () => {
+      if (frameTimer.current) clearTimeout(frameTimer.current);
+    };
+  }, [isPlaying, playbackSpeed, loop, currentTimeIndex, timeHistory]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -430,6 +491,11 @@ export function VolumetricRadar({
               {volume.productLabel} · {volume.scanTime ? new Date(volume.scanTime).toISOString().slice(0, 16).replace('T', ' ') : '…'} UTC
             </div>
           )}
+          {timeHistory.length > 0 && (
+            <div className="text-[10px] text-slate-500 mt-0.5">
+              4D timeline: {currentTimeIndex != null ? currentTimeIndex + 1 : 0}/{timeHistory.length}
+            </div>
+          )}
         </div>
 
         {error && (
@@ -475,6 +541,9 @@ export function VolumetricRadar({
               setCurrentSiteId(e.target.value);
               setSelectedSweepIndex(null);
               setVolume(null);
+              setTimeHistory([]);
+              setCurrentTimeIndex(null);
+              setIsPlaying(false);
             }}
             className="w-full rounded border border-slate-700 bg-[#111827] px-2 py-1 text-[11px] text-slate-200 focus:border-cyan-500 focus:outline-none"
           >
@@ -531,6 +600,91 @@ export function VolumetricRadar({
               {activeSweep.gateCount.toLocaleString()} gates ·
               {activeSweep.coreGateCount > 0 ? `· ${activeSweep.coreGateCount.toLocaleString()} core` : ''} ·
               {activeSweep.elevation.toFixed(1)}° elevation
+            </div>
+          )}
+        </div>
+
+        <div className="mb-3">
+          <label className="text-[10px] text-slate-400 block mb-1">4D Time</label>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsPlaying(false);
+                loadTimeIndex(currentTimeIndex != null ? Math.max(0, currentTimeIndex - 1) : 0);
+              }}
+              disabled={timeHistory.length === 0 || (currentTimeIndex ?? 0) <= 0}
+              className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-bold transition disabled:opacity-50 disabled:cursor-not-allowed hover:bg-slate-800"
+            >
+              ◀ Prev
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsPlaying((p) => !p)}
+              disabled={timeHistory.length === 0}
+              className={`rounded border px-2 py-1 text-[10px] font-bold transition disabled:opacity-50 ${
+                isPlaying
+                  ? 'border-cyan-500 bg-cyan-900/30 text-cyan-200 hover:bg-cyan-800'
+                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              {isPlaying ? '⏸ Pause' : '▶ Play'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsPlaying(false);
+                loadTimeIndex(
+                  currentTimeIndex != null
+                    ? Math.min(timeHistory.length - 1, currentTimeIndex + 1)
+                    : timeHistory.length - 1,
+                );
+              }}
+              disabled={timeHistory.length === 0 || (currentTimeIndex ?? -1) >= timeHistory.length - 1}
+              className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-bold transition disabled:opacity-50 disabled:cursor-not-allowed hover:bg-slate-800"
+            >
+              Next ▶
+            </button>
+          </div>
+          <div className="flex items-center gap-1 mt-1">
+            <label className="text-[9px] text-slate-500 shrink-0">Speed</label>
+            <select
+              value={playbackSpeed}
+              onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
+              className="rounded border border-slate-700 bg-[#111827] px-1 py-0.5 text-[9px] text-slate-200 focus:border-cyan-500 focus:outline-none"
+            >
+              {[0.5, 1, 2, 4].map((s) => (
+                <option key={s} value={s}>
+                  {s}×
+                </option>
+              ))}
+            </select>
+            <label className="text-[9px] text-slate-500 shrink-0 ml-2">Loop</label>
+            <button
+              type="button"
+              onClick={() => setLoop((l) => !l)}
+              className={`rounded border px-1.5 py-0.5 text-[10px] font-bold transition ${
+                loop
+                  ? 'border-cyan-500 bg-cyan-900/30 text-cyan-200'
+                  : 'border-slate-700 bg-slate-900/60 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              ↺
+            </button>
+          </div>
+          {timeHistory.length > 0 && currentTimeIndex != null && (
+            <div className="mt-1 flex items-center gap-1 text-[9px] text-slate-400">
+              <span>{timeHistory[0].label}</span>
+              <input
+                type="range"
+                min={0}
+                max={timeHistory.length - 1}
+                step={1}
+                value={currentTimeIndex}
+                onChange={(e) => loadTimeIndex(Number(e.target.value))}
+                className="w-full accent-cyan-400 h-1"
+              />
+              <span>{timeHistory[timeHistory.length - 1].label}</span>
             </div>
           )}
         </div>
