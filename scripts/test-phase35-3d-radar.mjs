@@ -250,4 +250,19 @@ ok('P9: Performance — WebGL context loss/recovery', () => {
   assert.match(component, /glContextLostRef/);
 });
 
+ok('P10: Free access — no mandatory paid API key for 3D/4D', () => {
+  assert.match(route, /unidata-nexrad-level2/);
+  assert.match(route, /Cache-Control.*no-store/);
+  // 3D/4D volume APIs do not require WEATHERPOWER_API_KEY.
+  assert.doesNotMatch(route, /WEATHERPOWER_API_KEY/);
+  assert.doesNotMatch(history, /WEATHERPOWER_API_KEY/);
+});
+
+ok('P10: Free access — source attribution present', () => {
+  assert.match(route, /NOAA NEXRAD Level II/);
+  assert.match(route, /X-MesoVortex-Data/);
+  assert.match(history, /NOAA NEXRAD Level II/);
+  assert.match(history, /X-MesoVortex-Data/);
+});
+
 console.log(`PASS: Phase 35 3D Radar — ${n} checks passed`);
