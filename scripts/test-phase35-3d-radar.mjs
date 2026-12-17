@@ -16,6 +16,7 @@ const ok = (name, fn) => { fn(); n++; console.log('ok - ' + name); };
 const route = read('app/api/radar/volume-gates/route.ts');
 const history = read('app/api/radar/volume-history/route.ts');
 const component = read('components/radar/VolumetricRadar.tsx');
+const hodo = read('components/sounding/Hodograph3D.tsx');
 const page = read('app/page.tsx');
 const geometry = read('lib/radar/level2-geometry.ts');
 const polar = read('lib/radar/level2-polar.ts');
@@ -169,6 +170,27 @@ ok('VolumetricRadar has 4D timeline playback controls', () => {
   assert.match(component, /Next/);
   assert.match(component, /Pause/);
   assert.match(component, /Loop/);
+});
+
+ok('Hodograph3D renders 3D wind profile from real RAOB', () => {
+  assert.match(hodo, /windComponents/);
+  assert.match(hodo, /OrbitControls/);
+  assert.match(hodo, /new THREE\.Scene/);
+  assert.match(hodo, /new THREE\.WebGLRenderer/);
+  assert.match(hodo, /speed rings/i);
+  assert.match(hodo, /storm-relative/);
+  assert.match(hodo, /ground-relative/);
+  assert.match(hodo, /RAOB/);
+});
+
+ok('Hodograph3D cleans up WebGL resources', () => {
+  assert.match(hodo, /renderer\.dispose/);
+  assert.match(hodo, /controls\.dispose/);
+});
+
+ok('Hodograph3D integrates into page.tsx', () => {
+  assert.match(page, /Hodograph3D/);
+  assert.match(page, /setHodograph3DOpen/);
 });
 
 console.log(`PASS: Phase 35 3D Radar — ${n} checks passed`);

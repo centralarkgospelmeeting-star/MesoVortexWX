@@ -10,6 +10,7 @@ import type { LiveCrossSectionResult } from '../lib/radar/cross-section-types';
 import { VolumeScanInspector } from '../components/radar/VolumeScanInspector';
 import { VolumetricRadar } from '../components/radar/VolumetricRadar';
 import { Sounding3D } from '../components/sounding/Sounding3D';
+import { Hodograph3D } from '../components/sounding/Hodograph3D';
 import { WeatherWiseRadarCard } from '../components/WeatherWiseRadarCard';
 import { MesoAIPanel } from '../components/MesoAIPanel';
 import { ToolboxPanel, type ToolMode } from '../components/map-tools/ToolboxPanel';
@@ -664,6 +665,7 @@ export default function MesoVortexWorkstation() {
   const [tilt, setTilt] = useState(initialPrefs.tilt);
   const [volumeInspectorOpen, setVolumeInspectorOpen] = useState(false);
   const [sounding3DOpen, setSounding3DOpen] = useState(false);
+  const [hodograph3DOpen, setHodograph3DOpen] = useState(false);
   const [rotationDetection, setRotationDetection] = useState<RotationDetectionResult | null>(null);
   // Rotation markers are scan-derived diagnostics; never leave them on the map
   // after the analysis workspace is closed or the product changes.
@@ -3625,16 +3627,34 @@ export default function MesoVortexWorkstation() {
             onClose={() => setSounding3DOpen(false)}
           />
         )}
-        {!sounding3DOpen && tab === 'Radar' && !quadMode && !expertMode && (
-          <button
-            type="button"
-            onClick={() => { setSounding3DOpen(true); }}
-            className="absolute right-4 bottom-20 z-40 rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
-            title="Open 3D Sounding (observed RAOB profile)"
-            aria-label="Open 3D Sounding"
-          >
-            🎛️ 3D Sounding
-          </button>
+        {hodograph3DOpen && !quadMode && !expertMode && tab === 'Radar' && (
+          <Hodograph3D
+            lat={currentSite.lat}
+            lon={currentSite.lon}
+            onClose={() => setHodograph3DOpen(false)}
+          />
+        )}
+        {!sounding3DOpen && !hodograph3DOpen && tab === 'Radar' && !quadMode && !expertMode && (
+          <div className="absolute right-4 bottom-20 z-40 flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => { setSounding3DOpen(true); }}
+              className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
+              title="Open 3D Sounding (observed RAOB profile)"
+              aria-label="Open 3D Sounding"
+            >
+              🎛️ 3D Sounding
+            </button>
+            <button
+              type="button"
+              onClick={() => { setHodograph3DOpen(true); }}
+              className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
+              title="Open 3D Hodograph (wind profile)"
+              aria-label="Open 3D Hodograph"
+            >
+              💨 3D Hodograph
+            </button>
+          </div>
         )}
       </div>
 
