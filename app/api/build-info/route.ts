@@ -32,12 +32,13 @@ type FeedHealth = {
   error: string | null;
 };
 
-async function probeFeed(name: string, url: string, timeoutMs = 6000): Promise<FeedHealth> {
+async function probeFeed(name: string, url: string, baseUrl: string, timeoutMs = 6000): Promise<FeedHealth> {
+  const absoluteUrl = new URL(url, baseUrl).toString();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const start = Date.now();
   try {
-    const res = await fetch(url, {
+    const res = await fetch(absoluteUrl, {
       headers: { Accept: 'application/json' },
       cache: 'no-store',
       signal: controller.signal,
@@ -61,13 +62,23 @@ async function probeFeed(name: string, url: string, timeoutMs = 6000): Promise<F
   }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  // Build an absolute base URL from the request, falling back to localhost:3000
+  // for build-time prerendering where no request host is available.
+  let baseUrl: string;
+  try {
+    const reqUrl = new URL(request.url);
+    baseUrl = `${reqUrl.protocol}//${reqUrl.host}`;
+  } catch {
+    baseUrl = 'http://localhost:3000';
+  }
+
   const feeds: FeedHealth[] = await Promise.all([
-    probeFeed('radar-level2', '/api/radar/level2/metrics'),
-    probeFeed('cameras', '/api/cameras/regional'),
-    probeFeed('alerts', '/api/alerts'),
-    probeFeed('soundings', '/api/sounding/nearest?lat=35.23&lon=-97.46'),
-    probeFeed('surface', '/api/surface/observations?lat=35.23&lon=-97.46'),
+    probeFeed('radar-level2', '/api/radar/level2/metrics', baseUrl),
+    probeFeed('cameras', '/api/cameras/regional', baseUrl),
+    probeFeed('alerts', '/api/alerts', baseUrl),
+    probeFeed('soundings', '/api/sounding/nearest?lat=35.23&lon=-97.46', baseUrl),
+    probeFeed('surface', '/api/surface/observations?lat=35.23&lon=-97.46', baseUrl),
   ]);
 
   const overall =
