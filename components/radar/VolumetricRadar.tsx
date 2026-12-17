@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { AtmosphericAnalysisPanel } from '../sounding/AtmosphericAnalysisPanel';
 import { RADAR_SITES } from '../../lib/radar-config';
+import { beamHeightKm, altitudeMslFt, FT_PER_KM } from '../../lib/radar/level2-geometry';
 
 /**
  * Phase 36 Priority 1 — GPU-accelerated volumetric radar renderer.
@@ -479,6 +480,37 @@ export function VolumetricRadar({
   const activeSweepIndexResolved = selectedSweepIndex ?? defaultIndex;
   const activeSweep = sweepOptions.find((s) => s.index === activeSweepIndexResolved);
 
+  // Phase 36 P8: advanced radar geometry for the active sweep.
+  const site = RADAR_SITES.find((s) => s.id === currentSiteId || s.radarId === currentSiteId);
+  const activeSweepData = volume?.sweeps.find((s) => s.index === activeSweepIndexResolved);
+  const geometryInfo = useMemo(() => {
+    if (!activeSweepData) return null;
+    const positions = activeSweepData.positions;
+    let maxHRangeKm = 0;
+    let maxHeightKm = 0;
+    for (let i = 0; i < positions.length; i += 3) {
+      const x = positions[i];
+      const y = positions[i + 1];
+      const z = positions[i + 2];
+      const hRange = Math.sqrt(x * x + z * z);
+      if (hRange > maxHRangeKm) maxHRangeKm = hRange;
+      if (y > maxHeightKm) maxHeightKm = y;
+    }
+    const elev = activeSweepData.elevationDegrees;
+    const siteElevFt = site?.elevation ?? 0;
+    const beamHeightFt = maxHRangeKm > 0 ? beamHeightKm(maxHRangeKm, elev) * FT_PER_KM : 0;
+    const altitudeMslFtVal = siteElevFt + beamHeightFt;
+    return {
+      siteName: site?.name ?? currentSiteId,
+      siteElevFt,
+      elevationDeg: elev,
+      maxHRangeKm,
+      maxHeightKm,
+      beamHeightFt,
+      altitudeMslFt: altitudeMslFtVal,
+    };
+  }, [activeSweepData, currentSiteId, volume]);
+
   return (
     <div
       ref={containerRef}
@@ -794,7 +826,16 @@ export function VolumetricRadar({
               <div>Total gates: {volume.totalGates.toLocaleString()}</div>
               <div>Core gates: {volume.totalCoreGates.toLocaleString()}</div>
               <div>Decimate: 1/{volume.decimate} · Source: NOAA NEXRAD Level II</div>
+              {geometryInfo && (
+                <>
+                  <div className="mt-0.5">Radar geometry (sweep {geometryInfo.elevationDeg.toFixed(1)}°):</div>
+                  <div>Site {geometryInfo.siteName} · elevation {geometryInfo.siteElevFt.toFixed(0)} ft</div>
+                  <div>Max range {geometryInfo.maxHRangeKm.toFixed(0)} km · max height {geometryInfo.maxHeightKm.toFixed(1)} km</div>
+                  <div>Beam height above radar {geometryInfo.beamHeightFt.toFixed(0)} ft · altitude MSL {geometryInfo.altitudeMslFt.toFixed(0)} ft</div>
+                </>
+              )}
               <div className="mt-0.5">Height = geometric above radar (4/3 earth), not AGL</div>
+              <div className="mt-0.5 text-[9px] text-amber-400">Terrain-corrected AGL not shown (no verified terrain data)</div>
             </>
           )}
         </div>

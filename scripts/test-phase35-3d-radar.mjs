@@ -217,4 +217,14 @@ ok('P7: VolumetricRadar links to vertical profile', () => {
   assert.match(component, /RADAR_SITES/);
 });
 
+ok('P8: Advanced radar geometry display', () => {
+  assert.match(component, /beamHeightKm/);
+  assert.match(component, /altitudeMslFt/);
+  assert.match(component, /FT_PER_KM/);
+  assert.match(component, /siteElevFt/);
+  assert.match(component, /maxHRangeKm/);
+  assert.match(component, /Terrain-corrected AGL not shown/);
+  assert.match(component, /not AGL/);
+});
+
 console.log(`PASS: Phase 35 3D Radar — ${n} checks passed`);
