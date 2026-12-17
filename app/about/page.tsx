@@ -1,6 +1,11 @@
 /* eslint-disable @next/next/no-img-element */
 import type { Metadata } from 'next';
 import { DATA_SOURCES, type DataSourceEntry, type DataSourceStatus } from '../../lib/data-sources';
+import FeedHealthDisplay from './FeedHealthDisplay';
+
+const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? '1.0.0';
+const BUILD_ID = process.env.NEXT_PUBLIC_BUILD_ID ?? 'unknown';
+const BUILD_TIME = process.env.NEXT_PUBLIC_BUILD_TIME ?? 'unknown';
 
 function statusClass(status: DataSourceStatus): string {
   if (status === 'IMPLEMENTED') return 'rounded bg-emerald-950 px-1.5 py-0.5 text-[10px] font-black text-emerald-300';
@@ -127,6 +132,21 @@ export default function AboutPage() {
               </div>
             ))}
           </div>
+        </section>
+
+        <section className="rounded-xl border border-slate-700 bg-[#0b1220] p-4">
+          <h2 className="text-sm font-black uppercase tracking-wider text-sky-300">Build information</h2>
+          <div className="mt-2 space-y-2 text-[12px] leading-relaxed text-slate-200">
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="font-bold text-slate-100">Version</span>
+              <span className="text-slate-300">{APP_VERSION}</span>
+              <span className="font-bold text-slate-100">Commit</span>
+              <span className="text-slate-300 truncate max-w-[200px]">{BUILD_ID}</span>
+              <span className="font-bold text-slate-100">Built</span>
+              <span className="text-slate-300">{BUILD_TIME}</span>
+            </div>
+          </div>
+          <FeedHealthDisplay />
         </section>
 
         <footer className="border-t border-slate-800 pt-4 text-center text-[11px] leading-relaxed text-slate-400">
