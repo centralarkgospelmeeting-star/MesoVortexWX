@@ -1943,6 +1943,29 @@ export default function MesoVortexWorkstation() {
     }
   }, []);
 
+  /** Phase 36 P3: open a vertical cross-section from the 3D Radar view.
+  
+  Draws a default transect through the selected radar site and fetches the
+  sampled vertical slice, reusing the existing cross-section request path. */
+  const openCrossSectionFrom3D = useCallback(
+    (siteId: string, product: string) => {
+      const site = RADAR_SITES.find(
+        (s) => s.network === 'NEXRAD' && (s.id === siteId || s.radarId === siteId || s.radarId === siteId.replace(/^K/, '')),
+      );
+      if (!site) return;
+      const normalized = XSEC_PRODUCT_FOR[product as RadarProduct];
+      if (!normalized) return;
+      // Default transect: ~110 km east-west line centered on the radar site.
+      const offset = 0.45; // degrees longitude (~50 km at mid-latitudes)
+      const a: [number, number] = [site.lon - offset, site.lat];
+      const b: [number, number] = [site.lon + offset, site.lat];
+      const xsecSiteId = site.radarId || site.id;
+      setCrossSectionMode(true);
+      void crossSectionRequest(a, b, normalized, xsecSiteId, controlTilt);
+    },
+    [crossSectionRequest, controlTilt],
+  );
+
   /** Phase 31C: fetch a vertical profile at a point from the live Level II volume. */
   const fetchVerticalProfile = useCallback(async (lat: number, lon: number) => {
     const near = nearestRadarSite(lat, lon);
@@ -2746,6 +2769,7 @@ export default function MesoVortexWorkstation() {
         <VolumetricRadar
           siteId={paneSite}
           onExit={() => { setTab('Radar'); }}
+          onSlice={openCrossSectionFrom3D}
         />
       ) : (
         <RadarMap

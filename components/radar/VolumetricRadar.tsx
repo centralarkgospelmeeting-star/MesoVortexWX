@@ -185,9 +185,11 @@ function colorForProduct(productDef: ProductDef, value: number): [number, number
 export function VolumetricRadar({
   siteId = 'KLZK',
   onExit,
+  onSlice,
 }: {
   siteId?: string;
   onExit?: () => void;
+  onSlice?: (siteId: string, product: string) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -454,6 +456,15 @@ export function VolumetricRadar({
           >
             Exit 3D
           </button>
+          {onSlice && (
+            <button
+              type="button"
+              onClick={() => onSlice(currentSiteId, product)}
+              className="rounded px-2 py-1 text-[10px] font-bold text-cyan-300 hover:text-white hover:bg-slate-800 transition"
+            >
+              Slice
+            </button>
+          )}
         </div>
 
         <div className="mb-2">

@@ -122,6 +122,12 @@ ok('page.tsx handles 3D Radar exit back to 2D', () => {
   assert.match(page, /onExit.*setTab.*'Radar'/);
 });
 
+ok('3D Radar slice integrates cross-section (Priority 3)', () => {
+  assert.match(page, /onSlice={openCrossSectionFrom3D}/);
+  assert.match(page, /openCrossSectionFrom3D/);
+  assert.match(page, /crossSectionRequest/);
+});
+
 ok('marching-cubes isosurface generator exists', () => {
   assert.match(mc, /export function buildIsosurface/);
   assert.match(mc, /EDGE_TABLE/);
