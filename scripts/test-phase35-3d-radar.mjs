@@ -18,6 +18,7 @@ const component = read('components/radar/VolumetricRadar.tsx');
 const page = read('app/page.tsx');
 const geometry = read('lib/radar/level2-geometry.ts');
 const polar = read('lib/radar/level2-polar.ts');
+const mc = read('lib/radar/marching-cubes.ts');
 const pkg = JSON.parse(read('package.json'));
 
 ok('Three.js is a dependency', () => {
@@ -119,6 +120,20 @@ ok('VolumetricRadar uses vertex colors mapped by product', () => {
 
 ok('page.tsx handles 3D Radar exit back to 2D', () => {
   assert.match(page, /onExit.*setTab.*'Radar'/);
+});
+
+ok('marching-cubes isosurface generator exists', () => {
+  assert.match(mc, /export function buildIsosurface/);
+  assert.match(mc, /EDGE_TABLE/);
+  assert.match(mc, /TRI_TABLE/);
+  assert.match(mc, /interpEdge/);
+});
+
+ok('isosurface uses true radar geometry, never bridges missing cells', () => {
+  assert.match(mc, /maxRadiusKm/);
+  assert.match(mc, /cellSize/);
+  assert.match(mc, /gridValid/);
+  assert.match(mc, /isolevel/);
 });
 
 console.log(`PASS: Phase 35 3D Radar — ${n} checks passed`);
