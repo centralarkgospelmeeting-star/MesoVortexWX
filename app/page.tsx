@@ -664,7 +664,15 @@ export default function MesoVortexWorkstation() {
   }, []);
   const [tilt, setTilt] = useState(initialPrefs.tilt);
   const [volumeInspectorOpen, setVolumeInspectorOpen] = useState(false);
+  const [camera3DOpen, setCamera3DOpen] = useState(false);
+  const [camera3DState, setCamera3DState] = useState<string>('AR');
   const [sounding3DOpen, setSounding3DOpen] = useState(false);
+
+  /** Phase 36 P7: map a camera's state to a representative NEXRAD site for 3D. */
+  const STATE_TO_SITE: Record<string, string> = {
+    AR: 'KLZK', TX: 'KFWS', TN: 'KNQA', OK: 'KTLX', MO: 'KSGF',
+    IA: 'KDMX', FL: 'KTBW', GA: 'KFFC', KY: 'KPAH',
+  };
   const [hodograph3DOpen, setHodograph3DOpen] = useState(false);
   const [rotationDetection, setRotationDetection] = useState<RotationDetectionResult | null>(null);
   // Rotation markers are scan-derived diagnostics; never leave them on the map
@@ -2802,6 +2810,7 @@ export default function MesoVortexWorkstation() {
           onToolDrawingsChange={setToolDrawings}
           onToolModeChange={setToolMode}
           onPaneActivate={paneLayout?.onFocus}
+          onOpen3D={(state) => { setCamera3DState(state); setCamera3DOpen(true); }}
         />
       )}
     </div>
@@ -3601,6 +3610,7 @@ export default function MesoVortexWorkstation() {
             onToolDrawingsChange={setToolDrawings}
             onToolModeChange={setToolMode}
             onRecoverProduct={(nextProduct) => selectRadarProduct(nextProduct)}
+            onOpen3D={(state) => { setCamera3DState(state); setCamera3DOpen(true); }}
           />
         )}
         {product === 'storm_analysis' && !quadMode && !expertMode && tab === 'Radar' && (
@@ -3634,7 +3644,13 @@ export default function MesoVortexWorkstation() {
             onClose={() => setHodograph3DOpen(false)}
           />
         )}
-        {!sounding3DOpen && !hodograph3DOpen && tab === 'Radar' && !quadMode && !expertMode && (
+        {camera3DOpen && !quadMode && !expertMode && tab === 'Radar' && (
+          <VolumetricRadar
+            siteId={STATE_TO_SITE[camera3DState] || 'KLZK'}
+            onExit={() => setCamera3DOpen(false)}
+          />
+        )}
+        {!sounding3DOpen && !hodograph3DOpen && !camera3DOpen && tab === 'Radar' && !quadMode && !expertMode && (
           <div className="absolute right-4 bottom-20 z-40 flex flex-col gap-1">
             <button
               type="button"

@@ -230,6 +230,8 @@ export interface RadarMapProps {
   toolDrawings?: MapToolDrawing[];
   onToolModeChange?: (mode: MapToolMode) => void;
   onSoundingPoint?: (lat: number, lon: number) => void;
+  /** Phase 36 P7: open the 3D radar volume for a camera's state. */
+  onOpen3D?: (state: string) => void;
   focusTarget?: { lat: number; lon: number; zoom?: number; ts?: number } | null;
   [key: string]: any;
 }
@@ -628,6 +630,8 @@ export function RadarMap({
   toolDrawings: controlledToolDrawings,
   onToolModeChange,
   onSoundingPoint,
+  /** Phase 36 P7: open the 3D radar volume for a camera's state. */
+  onOpen3D,
   focusTarget = null,
 }: RadarMapProps) {
   const [scanIngesting, setScanIngesting] = useState(false);
@@ -683,6 +687,7 @@ export function RadarMap({
   const onToolDrawingsChangeRef = useRef(onToolDrawingsChange);
   const onToolModeChangeRef = useRef(onToolModeChange);
   const onSoundingPointRef = useRef(onSoundingPoint);
+  const onOpen3DRef = useRef(onOpen3D);
   const onWeatherInspectRef = useRef(onWeatherInspect);
   const onSelectMcdRef = useRef(onSelectMcd);
   const setToolDrawings = useCallback((updater: MapToolDrawing[] | ((prev: MapToolDrawing[]) => MapToolDrawing[])) => {
@@ -840,6 +845,7 @@ export function RadarMap({
   useEffect(() => { onToolDrawingsChangeRef.current = onToolDrawingsChange; }, [onToolDrawingsChange]);
   useEffect(() => { onToolModeChangeRef.current = onToolModeChange; }, [onToolModeChange]);
   useEffect(() => { onSoundingPointRef.current = onSoundingPoint; }, [onSoundingPoint]);
+  useEffect(() => { onOpen3DRef.current = onOpen3D; }, [onOpen3D]);
   useEffect(() => { onWeatherInspectRef.current = onWeatherInspect; }, [onWeatherInspect]);
   useEffect(() => { onSelectMcdRef.current = onSelectMcd; }, [onSelectMcd]);
   useEffect(() => { toolDrawingsRef.current = toolDrawings; }, [toolDrawings]);
@@ -4107,7 +4113,11 @@ export function RadarMap({
         </div>
       )}
       {cameraModal && (
-        <CameraPopupModal data={cameraModal} onClose={() => setCameraModal(null)} />
+        <CameraPopupModal
+          data={cameraModal}
+          onClose={() => setCameraModal(null)}
+          onOpen3D={(state) => onOpen3DRef.current?.(state)}
+        />
       )}
     </div>
   );

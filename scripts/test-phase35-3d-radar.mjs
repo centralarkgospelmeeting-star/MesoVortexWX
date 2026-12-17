@@ -17,6 +17,8 @@ const route = read('app/api/radar/volume-gates/route.ts');
 const history = read('app/api/radar/volume-history/route.ts');
 const component = read('components/radar/VolumetricRadar.tsx');
 const hodo = read('components/sounding/Hodograph3D.tsx');
+const camModal = read('components/CameraPopupModal.tsx');
+const radarMap = read('components/RadarMap.tsx');
 const page = read('app/page.tsx');
 const geometry = read('lib/radar/level2-geometry.ts');
 const polar = read('lib/radar/level2-polar.ts');
@@ -191,6 +193,28 @@ ok('Hodograph3D cleans up WebGL resources', () => {
 ok('Hodograph3D integrates into page.tsx', () => {
   assert.match(page, /Hodograph3D/);
   assert.match(page, /setHodograph3DOpen/);
+});
+
+ok('P7: CameraPopupModal offers Open-in-3D link', () => {
+  assert.match(camModal, /onOpen3D/);
+  assert.match(camModal, /3D Radar/);
+});
+
+ok('P7: RadarMap threads onOpen3D to CameraPopupModal', () => {
+  assert.match(radarMap, /onOpen3D/);
+  assert.match(radarMap, /onOpen3DRef/);
+});
+
+ok('P7: page.tsx opens 3D radar from a camera click', () => {
+  assert.match(page, /STATE_TO_SITE/);
+  assert.match(page, /setCamera3DOpen/);
+  assert.match(page, /camera3DState/);
+});
+
+ok('P7: VolumetricRadar links to vertical profile', () => {
+  assert.match(component, /AtmosphericAnalysisPanel/);
+  assert.match(component, /Vertical Profile/);
+  assert.match(component, /RADAR_SITES/);
 });
 
 console.log(`PASS: Phase 35 3D Radar — ${n} checks passed`);

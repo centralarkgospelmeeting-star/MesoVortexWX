@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { AtmosphericAnalysisPanel } from '../sounding/AtmosphericAnalysisPanel';
+import { RADAR_SITES } from '../../lib/radar-config';
 
 /**
  * Phase 36 Priority 1 — GPU-accelerated volumetric radar renderer.
@@ -210,6 +212,9 @@ export function VolumetricRadar({
   const [opacity, setOpacity] = useState(0.8);
   const [pointSize, setPointSize] = useState(2);
   const [refreshKey, setRefreshKey] = useState(0);
+
+  // Vertical profile link (3D radar → 2D vertical profile).
+  const [vpOpen, setVpOpen] = useState(false);
 
   // 4D timeline state.
   const [timeHistory, setTimeHistory] = useState<Array<{ time: string; label: string }>>([]);
@@ -771,6 +776,16 @@ export function VolumetricRadar({
           >
             Reload
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              const site = RADAR_SITES.find((s) => s.id === currentSiteId || s.radarId === currentSiteId);
+              if (site) setVpOpen(true);
+            }}
+            className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-slate-200 hover:bg-slate-800 transition"
+          >
+            Vertical Profile
+          </button>
         </div>
 
         <div className="mt-2 text-[9px] text-slate-500">
@@ -784,6 +799,21 @@ export function VolumetricRadar({
           )}
         </div>
       </div>
+
+      {vpOpen && (
+        <AtmosphericAnalysisPanel
+          open={vpOpen}
+          lat={
+            RADAR_SITES.find((s) => s.id === currentSiteId || s.radarId === currentSiteId)
+              ?.lat ?? 35
+          }
+          lon={
+            RADAR_SITES.find((s) => s.id === currentSiteId || s.radarId === currentSiteId)
+              ?.lon ?? -95
+          }
+          onClose={() => setVpOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import type { CameraProperties } from './RadarMap';
 type Props = {
   data: CameraProperties;
   onClose: () => void;
+  onOpen3D?: (state: string) => void;
 };
 
 const STATE_COLORS: Record<string, string> = {
@@ -24,7 +25,7 @@ function stateColor(state: string): string {
   return STATE_COLORS[state.toUpperCase()] || '#94a3b8';
 }
 
-export function CameraPopupModal({ data, onClose }: Props) {
+export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPip, setIsPip] = useState(false);
   const [pipSupported, setPipSupported] = useState(false);
@@ -258,6 +259,16 @@ export function CameraPopupModal({ data, onClose }: Props) {
                 title="Open official camera viewer"
               >
                 ↗
+              </button>
+            )}
+            {data.state && onOpen3D && (
+              <button
+                type="button"
+                onClick={() => onOpen3D(data.state)}
+                className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-200 hover:bg-slate-700"
+                title={`Open 3D radar volume for ${data.state.toUpperCase()}`}
+              >
+                3D Radar
               </button>
             )}
             <button
