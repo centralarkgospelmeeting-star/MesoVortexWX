@@ -14,7 +14,7 @@ let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log('ok - ' + name); };
 
 const route = read('app/api/radar/volume-gates/route.ts');
-const component = read('components/radar/Radar3D.tsx');
+const component = read('components/radar/VolumetricRadar.tsx');
 const page = read('app/page.tsx');
 const geometry = read('lib/radar/level2-geometry.ts');
 const polar = read('lib/radar/level2-polar.ts');
@@ -34,9 +34,9 @@ ok('3D Radar appears in nav tabs', () => {
   assert.match(page, /\['Radar', '3D Radar', 'Composite'/);
 });
 
-ok('3D Radar renders Radar3D component in renderPane', () => {
+ok('3D Radar renders VolumetricRadar component in renderPane', () => {
   assert.match(page, /paneMode === '3D Radar'/);
-  assert.match(page, /<Radar3D/);
+  assert.match(page, /<VolumetricRadar/);
 });
 
 ok('volume-gates API route exists', () => {
@@ -80,21 +80,21 @@ ok('Level2Volume type is exported', () => {
   assert.match(polar, /export type Level2Volume/);
 });
 
-ok('Three.js scene setup in Radar3D component', () => {
+ok('Three.js scene setup in VolumetricRadar component', () => {
   assert.match(component, /new THREE\.Scene/);
   assert.match(component, /new THREE\.PerspectiveCamera/);
   assert.match(component, /new THREE\.WebGLRenderer/);
   assert.match(component, /OrbitControls/);
 });
 
-ok('Radar3D renders Points from real gate data', () => {
+ok('VolumetricRadar renders Points from real gate data', () => {
   assert.match(component, /new THREE\.Points/);
   assert.match(component, /BufferGeometry/);
   assert.match(component, /Float32BufferAttribute/);
   assert.match(component, /vertexColors/);
 });
 
-ok('Radar3D has required controls: Site, Product, Sweep, Threshold, Opacity, Reset, Exit', () => {
+ok('VolumetricRadar has required controls: Site, Product, Sweep, Threshold, Opacity, Reset, Exit', () => {
   assert.match(component, /Site/);
   assert.match(component, /Product/);
   assert.match(component, /Sweep/);
@@ -104,13 +104,13 @@ ok('Radar3D has required controls: Site, Product, Sweep, Threshold, Opacity, Res
   assert.match(component, /Exit 3D/);
 });
 
-ok('Radar3D cleans up WebGL resources on unmount', () => {
+ok('VolumetricRadar cleans up WebGL resources on unmount', () => {
   assert.match(component, /renderer\.dispose/);
   assert.match(component, /controls\.dispose/);
   assert.match(component, /geometry\.dispose/);
 });
 
-ok('Radar3D uses vertex colors mapped by product', () => {
+ok('VolumetricRadar uses vertex colors mapped by product', () => {
   assert.match(component, /colorForProduct/);
   assert.match(component, /reflectivityColor/);
   assert.match(component, /velocityColor/);

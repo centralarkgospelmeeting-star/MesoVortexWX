@@ -7,23 +7,24 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 /**
- * Phase 35 — Level II volume gates for 3D radar rendering.
+ * Phase 36 — Level II volume gates for true volumetric 3D radar.
  *
  * Fetches and decodes a real NEXRAD Level II volume from the NOAA AWS S3
- * archive, then returns gate positions and values in a compact form suitable
- * for Three.js volumetric rendering. All geometry uses the true radar
- * beam model (4/3 effective earth radius), never synthetic shapes.
+ * archive, then returns gate positions and values for GPU-accelerated
+ * volumetric rendering. All geometry uses true radar beam geometry
+ * (4/3 effective earth radius), never synthetic shapes.
  *
  * Query parameters:
- *   site      - NEXRAD site id (default KLZK)
- *   product   - ref | vel | sw | cc | zdr (default ref)
- *   sweeps    - comma-separated sweep indices (default 0,1,2,3,4)
- *   decimate  - gate/radial decimation factor (default 8)
- *   threshold - minimum value to include (default null = all)
+ *   site         - NEXRAD site id (default KLZK)
+ *   product      - ref | vel | sw | cc | zdr (default ref)
+ *   sweeps       - comma-separated sweep indices (default 0,1,2,3,4)
+ *   decimate     - gate/radial decimation factor (default 8)
+ *   threshold    - minimum value to include (default null = all)
+ *   coreThreshold - gates >= this value are marked as storm core (default null)
  */
 
-const MAX_SWEEPS = 8;
-const MAX_GATES_PER_SWEEP = 60_000;
+const MAX_SWEEPS = 12;
+const MAX_GATES_PER_SWEEP = 120_000;
 const DEFAULT_DECIMATE = 8;
 
 const MOMENT_FOR_PRODUCT: Record<string, 'reflect' | 'velocity' | 'rho' | 'zdr' | 'spectrum' | 'phi'> = {
@@ -38,7 +39,7 @@ const PRODUCT_LABEL: Record<string, { label: string; unit: string }> = {
   ref: { label: 'Reflectivity', unit: 'dBZ' },
   vel: { label: 'Radial Velocity', unit: 'm/s' },
   sw: { label: 'Spectrum Width', unit: 'm/s' },
-  cc: { label: 'Correlation Coefficient', unit: 'unitless' },
+  cc: { label: 'Correlation Coefficient', unit: 'unitless' } ,
   zdr: { label: 'Differential Reflectivity', unit: 'dB' },
 };
 
@@ -46,9 +47,7 @@ const PRODUCT_LABEL: Record<string, { label: string; unit: string }> = {
 function gatePosition(slantRangeKm: number, elevationDeg: number, azimuthDeg: number): { x: number; y: number; z: number } {
   const elev = (elevationDeg * Math.PI) / 180;
   const az = (azimuthDeg * Math.PI) / 180;
-  // Height above radar level using 4/3 effective earth radius (geometric, not AGL).
   const y = beamHeightKm(slantRangeKm, elevationDeg);
-  // Horizontal component of slant range.
   const horizontal = slantRangeKm * Math.cos(elev);
   return {
     x: horizontal * Math.sin(az), // east
@@ -62,9 +61,11 @@ export async function GET(request: Request) {
   const siteId = (searchParams.get('site') || 'KLZK').toUpperCase();
   const product = (searchParams.get('product') || 'ref').toLowerCase();
   const sweepParam = searchParams.get('sweeps') || '0,1,2,3,4';
-  const decimate = Math.max(1, Math.min(32, Number(searchParams.get('decimate')) || DEFAULT_DECIMATE));
+  const decimate = Math.max(1, Math.min(64, Number(searchParams.get('decimate')) || DEFAULT_DECIMATE));
   const threshold = searchParams.get('threshold');
   const thresholdValue = threshold == null ? null : Number(threshold);
+  const coreThreshold = searchParams.get('coreThreshold');
+  const coreThresholdValue = coreThreshold == null ? null : Number(coreThreshold);
 
   const site = RADAR_SITES.find(
     (candidate) =>
@@ -118,8 +119,11 @@ export async function GET(request: Request) {
     index: number;
     elevationDegrees: number;
     gateCount: number;
+    coreGateCount: number;
     positions: number[]; // Flat [x, y, z, x, y, z, ...]
     values: number[]; // Flat [v, v, v, ...]
+    corePositions: number[]; // Flat [x, y, z, ...] for storm-core gates
+    coreValues: number[]; // Flat [v, v, ...] for storm-core gates
   }> = [];
 
   for (const sweepIndex of sweepIndices) {
@@ -129,7 +133,10 @@ export async function GET(request: Request) {
 
     const positions: number[] = [];
     const values: number[] = [];
+    const corePositions: number[] = [];
+    const coreValues: number[] = [];
     let gateCount = 0;
+    let coreGateCount = 0;
 
     for (let r = 0; r < sweepData.length; r += decimate) {
       const item = sweepData[r];
@@ -155,6 +162,12 @@ export async function GET(request: Request) {
         values.push(value);
         gateCount += 1;
 
+        if (coreThresholdValue != null && value >= coreThresholdValue) {
+          corePositions.push(pos.x, pos.y, pos.z);
+          coreValues.push(value);
+          coreGateCount += 1;
+        }
+
         if (positions.length / 3 >= MAX_GATES_PER_SWEEP) break;
       }
       if (positions.length / 3 >= MAX_GATES_PER_SWEEP) break;
@@ -164,12 +177,16 @@ export async function GET(request: Request) {
       index: sweepIndex,
       elevationDegrees: Number.isFinite(elevationDeg) ? elevationDeg : 0,
       gateCount,
+      coreGateCount,
       positions,
       values,
+      corePositions,
+      coreValues,
     });
   }
 
   const totalGates = sweepsOut.reduce((sum, s) => sum + s.gateCount, 0);
+  const totalCoreGates = sweepsOut.reduce((sum, s) => sum + s.coreGateCount, 0);
 
   return NextResponse.json(
     {
@@ -185,8 +202,10 @@ export async function GET(request: Request) {
       unit: productInfo.unit,
       decimate,
       threshold: thresholdValue,
+      coreThreshold: coreThresholdValue,
       sweeps: sweepsOut,
       totalGates,
+      totalCoreGates,
       source: 'NOAA NEXRAD Level II (unidata-nexrad-level2 S3)',
       geometry: {
         beamModel: '4/3_EARTH_EFFECTIVE_RADIUS',

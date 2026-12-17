@@ -8,7 +8,7 @@ import { VerticalProfileModal } from '../components/VerticalProfileModal';
 import { StormAnalysisPanel } from '../components/radar/StormAnalysisPanel';
 import type { LiveCrossSectionResult } from '../lib/radar/cross-section-types';
 import { VolumeScanInspector } from '../components/radar/VolumeScanInspector';
-import { Radar3D } from '../components/radar/Radar3D';
+import { VolumetricRadar } from '../components/radar/VolumetricRadar';
 import { WeatherWiseRadarCard } from '../components/WeatherWiseRadarCard';
 import { MesoAIPanel } from '../components/MesoAIPanel';
 import { ToolboxPanel, type ToolMode } from '../components/map-tools/ToolboxPanel';
@@ -2743,7 +2743,7 @@ export default function MesoVortexWorkstation() {
       )}
 
       {paneMode === '3D Radar' ? (
-        <Radar3D
+        <VolumetricRadar
           siteId={paneSite}
           onExit={() => { setTab('Radar'); }}
         />
