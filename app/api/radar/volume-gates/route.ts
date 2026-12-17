@@ -1,7 +1,15 @@
 import { NextResponse } from 'next/server';
-import { fetchLevel2Frame, momentFor, type Level2Radial, type Level2Volume } from '../../../../lib/radar/level2-polar';
+import {
+  fetchLevel2Frame,
+  momentFor,
+  type Level2Radial,
+  type Level2Volume,
+  listVolumeKeys,
+  closestVolumeKey,
+} from '../../../../lib/radar/level2-polar';
+import { level2DecodeWorker, volumeFromPacked, type PackedVolume } from '../../../../lib/radar/level2-worker';
 import { beamHeightKm, EFFECTIVE_EARTH_KM, EARTH_KM, FT_PER_KM } from '../../../../lib/radar/level2-geometry';
-import { RADAR_SITES } from '../../../../lib/radar-config';
+import { RADAR_SITES, type RadarSite } from '../../../../lib/radar-config';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -21,6 +29,7 @@ export const runtime = 'nodejs';
  *   decimate     - gate/radial decimation factor (default 8)
  *   threshold    - minimum value to include (default null = all)
  *   coreThreshold - gates >= this value are marked as storm core (default null)
+ *   time      - ISO timestamp; fetch the volume closest to this time (4D history)
  */
 
 const MAX_SWEEPS = 12;
@@ -56,6 +65,37 @@ function gatePosition(slantRangeKm: number, elevationDeg: number, azimuthDeg: nu
   };
 }
 
+/**
+ * Phase 36 Priority 4: download and decode a specific historical Level II key.
+ *
+ * Mirrors the decode path in loadVolume (worker decode with main-thread
+ * fallback) so a 4D time-history request produces the same decoded volume.
+ */
+async function loadVolumeAtTime(site: RadarSite, key: string, time: Date) {
+  const url = `${'https://unidata-nexrad-level2.s3.amazonaws.com'}/${key.split('/').map(encodeURIComponent).join('/')}`;
+  const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(25_000) });
+  if (!res.ok) throw new Error(`Level II scan download returned ${res.status}`);
+  if (Number(res.headers.get('content-length') || 0) > 50_000_000) throw new Error('Level II scan exceeds the 50 MB safety limit');
+  const buffer = Buffer.from(await res.arrayBuffer());
+  if (buffer.length > 50_000_000) throw new Error('Level II scan exceeds the 50 MB safety limit');
+
+  const decodeStartedAt = Date.now();
+  let volume;
+  if (!level2DecodeWorker.unavailable) {
+    const arrayBuffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
+    const packed: PackedVolume = await level2DecodeWorker.decode(arrayBuffer, time.toISOString());
+    volume = volumeFromPacked(packed) as unknown as Level2Volume;
+  } else {
+    const { Level2Radar } = require('nexrad-level-2-data') as {
+      Level2Radar: new (file: Buffer, options: { logger: false }) => Level2Volume;
+    };
+    volume = new Level2Radar(buffer, { logger: false });
+  }
+  if (!volume.listElevations().length) throw new Error('Downloaded Level II volume contains no radar elevations');
+  const scanTimeISO = time.toISOString(); // provider scan metadata parsed from the S3 key filename
+  return { volume, time: scanTimeISO, site };
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const siteId = (searchParams.get('site') || 'KLZK').toUpperCase();
@@ -66,6 +106,8 @@ export async function GET(request: Request) {
   const thresholdValue = threshold == null ? null : Number(threshold);
   const coreThreshold = searchParams.get('coreThreshold');
   const coreThresholdValue = coreThreshold == null ? null : Number(coreThreshold);
+  const timeParam = searchParams.get('time');
+  const targetTime = timeParam == null ? null : new Date(timeParam);
 
   const site = RADAR_SITES.find(
     (candidate) =>
@@ -89,7 +131,20 @@ export async function GET(request: Request) {
 
   let frame;
   try {
-    frame = await fetchLevel2Frame(site.id);
+    if (targetTime) {
+      const keys = await listVolumeKeys(site.id);
+      const picked = closestVolumeKey(keys, targetTime);
+      if (!picked) {
+        return NextResponse.json(
+          { available: false, error: `No Level II volumes found for ${site.id}` },
+          { status: 502, headers: { 'Cache-Control': 'no-store' } },
+        );
+      }
+      const loaded = await loadVolumeAtTime(site, picked.key, picked.time);
+      frame = { volume: loaded.volume, time: loaded.time, site };
+    } else {
+      frame = await fetchLevel2Frame(site.id);
+    }
   } catch (error) {
     return NextResponse.json(
       { available: false, error: `Unable to load Level II volume for ${site.id}: ${error instanceof Error ? error.message : String(error)}` },

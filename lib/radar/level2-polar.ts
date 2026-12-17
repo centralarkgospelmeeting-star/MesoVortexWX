@@ -310,6 +310,51 @@ function s3Keys(xml: string): string[] {
   return Array.from(xml.matchAll(/<Key>([^<]+)<\/Key>/g), (match) => match[1]);
 }
 
+/**
+ * Phase 36 Priority 4: list all available Level II volume keys (with parse times)
+ * for a site, newest first, across today and yesterday. Used for 4D time-history
+ * lookup so an operator can step backward through real archived scans.
+ */
+export async function listVolumeKeys(siteId: string): Promise<Array<{ key: string; time: Date }>> {
+  const site = siteFor(siteId);
+  if (!site) throw new Error(`Unknown NEXRAD site "${siteId}"`);
+  const now = new Date();
+  const results: Array<{ key: string; time: Date }> = [];
+  for (const dayOffset of [0, 1]) {
+    const date = new Date(now.getTime() - dayOffset * 86_400_000);
+    const y = date.getUTCFullYear();
+    const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(date.getUTCDate()).padStart(2, '0');
+    const prefix = `${y}/${m}/${d}/${site.id}/`;
+    const url = `${LEVEL2}/?list-type=2&max-keys=1000&prefix=${encodeURIComponent(prefix)}`;
+    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(12_000) });
+    if (!res.ok) throw new Error(`Level II index returned ${res.status}`);
+    const keys = s3Keys(await res.text()).filter((key) => /_V0[0-9]$/.test(key));
+    for (const key of keys) {
+      const match = key.match(/(\d{8})_(\d{6})_V\d+$/);
+      if (!match) continue;
+      const time = new Date(`${match[1].slice(0, 4)}-${match[1].slice(4, 6)}-${match[1].slice(6, 8)}T${match[2].slice(0, 2)}:${match[2].slice(2, 4)}:${match[2].slice(4, 6)}Z`);
+      results.push({ key, time });
+    }
+  }
+  results.sort((a, b) => b.time.getTime() - a.time.getTime());
+  return results;
+}
+
+/** Return the key whose scan time is closest to targetTime. */
+export function closestVolumeKey(
+  keys: Array<{ key: string; time: Date }>,
+  targetTime: Date,
+): { key: string; time: Date } | null {
+  if (keys.length === 0) return null;
+  return keys.reduce((best, cur) =>
+    Math.abs(cur.time.getTime() - targetTime.getTime()) <
+    Math.abs(best.time.getTime() - targetTime.getTime())
+      ? cur
+      : best,
+  );
+}
+
 async function latestObject(site: RadarSite): Promise<{ key: string; time: Date }> {
   const failureKey = `index|${site.id}`;
   const failure = cachedFailure(failureKey);

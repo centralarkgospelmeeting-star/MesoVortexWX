@@ -142,4 +142,12 @@ ok('isosurface uses true radar geometry, never bridges missing cells', () => {
   assert.match(mc, /isolevel/);
 });
 
+ok('volume-gates API supports 4D time-history lookup', () => {
+  assert.match(route, /listVolumeKeys/);
+  assert.match(route, /closestVolumeKey/);
+  assert.match(route, /loadVolumeAtTime/);
+  assert.match(polar, /export async function listVolumeKeys/);
+  assert.match(polar, /export function closestVolumeKey/);
+});
+
 console.log(`PASS: Phase 35 3D Radar — ${n} checks passed`);
