@@ -201,6 +201,7 @@ export function VolumetricRadar({
   const controlsRef = useRef<any>(null);
   const pointsRef = useRef<THREE.Points | null>(null);
   const corePointsRef = useRef<THREE.Points | null>(null);
+  const glContextLostRef = useRef(false);
 
   const [volume, setVolume] = useState<VolumeData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -325,6 +326,18 @@ export function VolumetricRadar({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     container.appendChild(renderer.domElement);
 
+    // Phase 36 P9: WebGL context recovery. On context loss (GPU reset, driver
+    // restart, tab suspend) pause rendering to avoid errors; on restore resume.
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      glContextLostRef.current = true;
+    };
+    const onContextRestored = () => {
+      glContextLostRef.current = false;
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.05;
@@ -352,6 +365,10 @@ export function VolumetricRadar({
     controlsRef.current = controls;
 
     const animate = () => {
+      if (glContextLostRef.current) {
+        requestAnimationFrame(animate);
+        return;
+      }
       requestAnimationFrame(animate);
       controls.update();
       renderer.render(scene, camera);
@@ -359,6 +376,8 @@ export function VolumetricRadar({
     animate();
 
     return () => {
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.dispose();
       renderer.dispose();
       container.removeChild(renderer.domElement);

@@ -227,4 +227,27 @@ ok('P8: Advanced radar geometry display', () => {
   assert.match(component, /not AGL/);
 });
 
+ok('P9: Performance — volume caching bounded', () => {
+  assert.match(polar, /VOLUME_CACHE_MAX/);
+  assert.match(polar, /volumeCache/);
+  assert.match(polar, /VOLUME_TTL_MS/);
+});
+
+ok('P9: Performance — request cancellation (AbortSignal.timeout)', () => {
+  assert.match(polar, /AbortSignal\.timeout/);
+});
+
+ok('P9: Performance — GPU memory cleanup on unmount', () => {
+  assert.match(component, /renderer\.dispose/);
+  assert.match(component, /controls\.dispose/);
+  assert.match(component, /geometry\.dispose/);
+  assert.match(component, /as THREE\.Material\)/);
+});
+
+ok('P9: Performance — WebGL context loss/recovery', () => {
+  assert.match(component, /webglcontextlost/);
+  assert.match(component, /webglcontextrestored/);
+  assert.match(component, /glContextLostRef/);
+});
+
 console.log(`PASS: Phase 35 3D Radar — ${n} checks passed`);
