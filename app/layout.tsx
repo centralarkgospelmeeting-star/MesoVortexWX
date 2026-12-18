@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import './globals.css';
 import { PWAInstall } from '../components/PWAInstall';
+import ServiceWorkerRegistration from '../components/ServiceWorkerRegistration';
 
 export const metadata: Metadata = {
   title: 'MesoVortexWX | Weather Radar',
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         {children}
         <PWAInstall />
+        <ServiceWorkerRegistration />
       </body>
     </html>
   );

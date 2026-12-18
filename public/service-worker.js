@@ -1,23 +1,58 @@
-// Phase 28A live fix: bump on every deploy that changes the shell. With a
-// static v1 the browser never saw a SW update, and the offline '/' fallback
-// could serve a previous build's HTML+chunks after a server restart.
-// Phase 30: bumped again — cache-first static handling served stale dev
-// chunks (stable URLs) indefinitely; fetch handler is now network-first.
-const CACHE_NAME = 'mesovortexwx-shell-v5';
+/**
+ * Phase 37B P0 — Service worker with build-aware cache invalidation.
+ *
+ * The CACHE_NAME includes the build ID (injected at build time). A new
+ * deployment gets a fresh cache; old caches are purged on activate. This
+ * guarantees that a user never runs a stale application shell after a
+ * verified new deployment, while preserving user preferences (stored in
+ * localStorage, not in the cache).
+ *
+ * API requests (/api/*) are never cached by this worker — they go straight to
+ * the network with their own per-route cache headers.
+ */
+
+const CACHE_NAME = "mesovortexwx-shell-v5-1769225";
 const APP_SHELL = ['/'];
 
+const LOG_PREFIX = '[mesovortexwx-sw]';
+
+function log(...args) {
+  // Keep SW logging minimal; only errors and cache swaps.
+  console.log(LOG_PREFIX, ...args);
+}
+
+/**
+ * Returns true if the response is safe to cache (basic, GET, ok).
+ */
+function isCacheableResponse(response) {
+  return response.ok && response.type === 'basic' && response.status === 200;
+}
+
 self.addEventListener('install', (event) => {
+  log('install', { cache: CACHE_NAME });
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then((cache) => cache.addAll(APP_SHELL))
-      .then(() => self.skipWaiting())
+      .then(() => {
+        log('install complete, claiming immediately');
+        return self.skipWaiting();
+      })
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then((keys) => {
+        // Delete every cache that isn't the current build's cache. This
+        #purges stale shells, old assets, and any cache from a previous
+        #deployment so the user never runs outdated code.
+        const toDelete = keys.filter((key) => key !== CACHE_NAME);
+        return Promise.all(toDelete.map((key) => {
+          log('deleting old cache', { key });
+          return caches.delete(key);
+        }));
+      })
       .then(() => self.clients.claim())
   );
 });
@@ -26,13 +61,19 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
 
+  // Never proxy API requests through the service worker cache. API routes
+  // manage their own freshness/stale-while-revalidate headers and the client
+  // handles retries/backoff. Caching API responses here would risk serving
+  // stale weather data during an outage.
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
+    // Network-first for navigations so the latest HTML shell is always served.
+    // Offline falls back to the cached shell.
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
+          if (isCacheableResponse(response)) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put('/', copy));
           }
@@ -43,13 +84,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first (like navigations): hashed prod chunks still hit the HTTP
-  // cache, while dev/stable URLs and deploys never serve stale bundles.
-  // Offline falls back to cache.
+  // Network-first for static assets. Hashed prod chunks hit the HTTP cache;
+  // dev/stable URLs never serve stale bundles. Offline falls back to cache.
   event.respondWith(
     fetch(request)
       .then((response) => {
-        if (response.ok && response.type === 'basic') {
+        if (isCacheableResponse(response)) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
         }
@@ -57,4 +97,17 @@ self.addEventListener('fetch', (event) => {
       })
       .catch(async () => (await caches.match(request)) || Response.error())
   );
+});
+
+/**
+ * Diagnostic endpoint for the service worker. Exposes cache name and build
+ * info so operators can verify which version is running.
+ */
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'GET_SW_INFO') {
+    event.ports[0].postMessage({
+      cacheName: CACHE_NAME,
+      buildTime: '"2026-12-18T00:07:18.324Z"',
+    });
+  }
 });
