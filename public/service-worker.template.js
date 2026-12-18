@@ -68,7 +68,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
-    // Network-first for navigations so the latest HTML shell is always served.
+    // Network-first (like navigations) so the latest HTML shell is always served.
     // Offline falls back to the cached shell.
     event.respondWith(
       fetch(request)

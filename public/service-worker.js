@@ -11,7 +11,7 @@
  * the network with their own per-route cache headers.
  */
 
-const CACHE_NAME = "mesovortexwx-shell-v5-a7a8142";
+const CACHE_NAME = "mesovortexwx-shell-v5-6f33aca";
 const APP_SHELL = ['/'];
 
 const LOG_PREFIX = '[mesovortexwx-sw]';
@@ -68,7 +68,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
-    // Network-first for navigations so the latest HTML shell is always served.
+    // Network-first (like navigations) so the latest HTML shell is always served.
     // Offline falls back to the cached shell.
     event.respondWith(
       fetch(request)
@@ -107,7 +107,7 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'GET_SW_INFO') {
     event.ports[0].postMessage({
       cacheName: CACHE_NAME,
-      buildTime: '"2026-12-18T01:05:54.578Z"',
+      buildTime: '"2026-12-18T01:45:09.328Z"',
     });
   }
 });
