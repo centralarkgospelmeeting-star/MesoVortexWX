@@ -35,7 +35,17 @@ function buildWmsUrl(field: any, z: number, x: number, y: number): string | null
   const layer = field.wmsLayer;
   if (!layer || !baseUrl) return null;
 
-  const bbox = `${(x * 256 - 180)},${-(y * 256 - 90)},${((x + 1) * 256 - 180)},${-((y + 1) * 256 - 90)}`;
+  // Web Mercator (EPSG:3857) bounds in meters
+  const worldWidthM = 2 * Math.PI * 6378137; // ~40075016.68
+  const worldHeightM = 2 * Math.PI * 6378137; // ~40075016.68 (approximate)
+  const tileWidthM = worldWidthM / Math.pow(2, z);
+  const tileHeightM = worldHeightM / Math.pow(2, z);
+  const minX = -worldWidthM / 2 + x * tileWidthM;
+  const maxX = -worldWidthM / 2 + (x + 1) * tileWidthM;
+  const maxY = worldHeightM / 2 - y * tileHeightM;
+  const minY = worldHeightM / 2 - (y + 1) * tileHeightM;
+
+  const bbox = `${minX.toFixed(2)},${minY.toFixed(2)},${maxX.toFixed(2)},${maxY.toFixed(2)}`;
 
   const url = new URL(baseUrl);
   url.searchParams.set('SERVICE', 'WMS');
