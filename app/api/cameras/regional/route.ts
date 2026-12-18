@@ -507,56 +507,6 @@ async function georgia(): Promise<SourceResult> {
   }
 }
 
-async function louisiana(): Promise<SourceResult> {
-  const source = 'Louisiana DOT (iDrive Louisiana / 511LA) traffic cameras';
-  try {
-    const data = await fetchJson('https://511la.org/api/v2/get/cameras');
-    const features: CameraFeature[] = [];
-    for (const raw of Array.isArray(data) ? data : []) {
-      const p = raw?.properties || {};
-      const coords = point(p.Longitude, p.Latitude);
-      if (!coords) continue;
-      const image = text(p.Views?.[0]?.Url);
-      const video = text(p.Views?.[0]?.VideoUrl);
-      let videoUrl: string | null = null;
-      let videoType: 'hls' | 'dash' | 'mp4' | 'mjpeg' | null = null;
-      if (video) {
-        try {
-          const vu = new URL(video);
-          if (vu.protocol === 'https:') {
-            if (video.toLowerCase().endsWith('.m3u8')) videoType = 'hls';
-            else if (video.toLowerCase().endsWith('.mpd')) videoType = 'dash';
-            else if (video.toLowerCase().match(/\.(mp4|webm|ogg)(\?|$)/i)) videoType = 'mp4';
-            else if (/\.amp(\?|$)/i.test(video)) videoType = 'mjpeg';
-            else videoType = 'mp4';
-            videoUrl = `/api/cameras/regional/video?u=${encodeURIComponent(video)}`;
-          }
-        } catch { /* ignore invalid URL */ }
-      }
-      features.push({
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: coords },
-        properties: {
-          name: text(p.Location) || `Louisiana camera ${p.Id ?? ''}`.trim(),
-          state: 'LA',
-          route: text(p.Roadway),
-          direction: text(p.Direction),
-          status: text(p.Views?.[0]?.Status),
-          imageUrl: image ? `/api/cameras/regional/image?u=${encodeURIComponent(image)}` : null,
-          videoUrl,
-          videoType,
-          externalUrl: 'https://idrivearkansas.com/', // AR site shared - use LA DOT site instead
-          attribution: source,
-          stillAvailable: !!image,
-        },
-      });
-    }
-    return { status: { state: 'LA', available: true, count: features.length, source }, features };
-  } catch (error) {
-    return { status: { state: 'LA', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
-  }
-}
-
 const SOURCES: Record<string, () => Promise<SourceResult>> = {
   ar: arkansas,
   tx: texas,
@@ -567,12 +517,11 @@ const SOURCES: Record<string, () => Promise<SourceResult>> = {
   fl: florida,
   ky: kentucky,
   ga: georgia,
-  la: louisiana,
 };
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const requested = (searchParams.get('states') || 'ar,tx,tn,mo,ok,ia,fl,ky,ga,la')
+  const requested = (searchParams.get('states') || 'ar,tx,tn,mo,ok,ia,fl,ky,ga')
     .split(',')
     .map((value) => value.trim().toLowerCase())
     .filter((value) => value in SOURCES);
@@ -589,7 +538,7 @@ export async function GET(request: Request) {
         count: features.length,
         fetchedAt: new Date().toISOString(),
         sources: statuses,
-        attribution: 'State DOT camera services (AR/TX/TN/MO/OK/IA/FL/KY/GA/LA); images remain © their owners.',
+        attribution: 'State DOT camera services (AR/TX/TN/MO/OK/IA/FL/KY/GA); images remain © their owners.',
       },
     },
     { headers: { 'Cache-Control': 'public, max-age=120, stale-while-revalidate=300' } },
