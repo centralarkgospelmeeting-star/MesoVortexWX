@@ -5,6 +5,7 @@
  * AviationWeather.gov METAR observations. Only real stations with real
  * readings are emitted; missing values stay null. No station is invented.
  */
+import { resilientFetch } from '../recovery/resilience';
 import { fetchIemNetwork, type IemStation } from './iem-stations';
 
 export interface AwosResult {
@@ -47,14 +48,18 @@ export async function fetchAwosObservations(
     const features: any[] = [];
     for (let i = 0; i < awcIds.length; i += 20) {
       const chunk = awcIds.slice(i, i + 20);
-      const url = `https://aviationweather.gov/api/data/metar?format=geojson&hours=3&ids=${chunk.join(',')}`;
-      const res = await fetch(url, {
+      const metarUrl = `https://aviationweather.gov/api/data/metar?format=geojson&hours=3&ids=${chunk.join(',')}`;
+      const metarResult = await resilientFetch(metarUrl, {
+        provider: 'AWC METAR',
+        host: 'aviationweather.gov',
+        ttlMs: 300_000,
+        staleTtlMs: 900_000,
+        timeoutMs: 15_000,
         headers: { 'User-Agent': 'MesoVortexWX/2.0', Accept: 'application/geo+json' },
-        cache: 'no-store',
-        signal,
+        parse: (body) => JSON.parse(body) as any,
       });
-      if (!res.ok) continue;
-      const data = await res.json();
+      if (!metarResult.ok || !metarResult.data) continue;
+      const data = metarResult.data as any;
       for (const f of data?.features || []) {
         const p = f?.properties || {};
         const sid = String(p.icaoId || p.stationId || p.id || '').trim().toUpperCase();
@@ -72,7 +77,7 @@ export async function fetchAwosObservations(
             surfaceLayer: 'aviation',
             surfaceNetwork: 'awos',
             sourceLabel: SOURCE_LABEL,
-            sourceUrl: url,
+            sourceUrl: metarUrl,
           },
         });
       }

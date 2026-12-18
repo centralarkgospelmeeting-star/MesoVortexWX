@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { resilientFetch } from '@/lib/recovery/resilience';
 
 export const dynamic = 'force-dynamic';
 
@@ -206,24 +207,22 @@ function allMatches(input: string, pattern: RegExp): RegExpExecArray[] {
 }
 
 async function fetchFeed(url: string): Promise<string> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10_000);
-  try {
-    const res = await fetch(url, {
-      cache: 'no-store',
-      signal: controller.signal,
-      headers: {
-        Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
-        'User-Agent': 'MesoVortexWX/1.0 (+https://mesovortex-wx.vercel.app)',
-      },
-    });
-    if (!res.ok) {
-      throw Object.assign(new Error(`Upstream returned HTTP ${res.status}`), { status: res.status });
-    }
-    return await res.text();
-  } finally {
-    clearTimeout(timeout);
+  const result = await resilientFetch(url, {
+    provider: 'Spotter Network',
+    host: 'www.spotternetwork.org',
+    ttlMs: 300_000,
+    staleTtlMs: 900_000,
+    timeoutMs: 10_000,
+    headers: {
+      Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
+      'User-Agent': 'MesoVortexWX/1.0 (+https://mesovortex-wx.vercel.app)',
+    },
+    parse: (body) => body as string,
+  });
+  if (!result.ok || !result.data) {
+    throw Object.assign(new Error(result.error || `Upstream returned HTTP ${result.upstreamStatus ?? 'unknown'}`), { status: result.upstreamStatus });
   }
+  return result.data;
 }
 
 export async function GET(req: NextRequest) {

@@ -1,6 +1,7 @@
+import { resilientFetch } from '../recovery/resilience';
+
 export type GoesBird = 'goes-east' | 'goes-west';
 export type GoesHistoryProduct = 'GeoColor' | 'CMIPC' | 'CMIPF' | 'CMIPM' | 'ABI-L1b-RadC' | 'ABI-L1b-RadF' | 'GLM-L2-LCFA';
-
 export type GoesFrame = {
   key: string;
   url: string;
@@ -86,9 +87,17 @@ export async function fetchGoesArchiveInventory(opts: {
   const listPrefix = day ? `${productPfx}/${day}` : `${productPfx}/`;
   const url = `https://${bucket}.s3.amazonaws.com/?list-type=2&prefix=${encodeURIComponent(listPrefix)}&max-keys=${limit}`;
   try {
-    const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'MesoVortexWX/1.0' } });
-    if (!res.ok) throw new Error(`S3 HTTP ${res.status}`);
-    const xml = await res.text();
+    const result = await resilientFetch(url, {
+      provider: 'NOAA GOES AWS S3',
+      host: `${bucket}.s3.amazonaws.com`,
+      ttlMs: 300_000,
+      staleTtlMs: 900_000,
+      timeoutMs: 15_000,
+      headers: { 'User-Agent': 'MesoVortexWX/1.0' },
+      parse: (body) => body as string,
+    });
+    if (!result.ok || !result.data) throw new Error(result.error || `S3 HTTP error`);
+    const xml = result.data as string;
     // Pair Key/Size from the same <Contents> entry; S3 emits Size only for
     // objects, so separately scanning every <Key> and <Size> can misalign rows
     // when a common-prefix key appears before files.

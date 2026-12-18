@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { resilientFetch } from '@/lib/recovery/resilience';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +12,10 @@ export const dynamic = 'force-dynamic';
  * out of range of the point. The search therefore tries the closest stations in
  * order and reports which one answered and how far away it is, so the operator
  * knows how representative the profile is of their location.
+ *
+ * Phase 37C P0 — All upstream requests go through resilientFetch with
+ * per-host backoff, stale-while-revalidate, request dedup, and bounded
+ * retries. A single provider failure does not cascade.
  */
 
 const RAOB_NETWORK = 'https://mesonet.agron.iastate.edu/geojson/network.py?network=RAOB';
@@ -49,10 +54,31 @@ export async function GET(req: Request) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
     return NextResponse.json({ available: false, error: 'Valid lat and lon are required' }, { status: 400 });
   }
+
   try {
-    const networkRes = await fetch(RAOB_NETWORK, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
-    if (!networkRes.ok) throw new Error(`RAOB network HTTP ${networkRes.status}`);
-    const network = await networkRes.json();
+    // Fetch the RAOB station network with resilience.
+    const networkResult = await resilientFetch(RAOB_NETWORK, {
+      provider: 'IEM RAOB',
+      host: 'mesonet.agron.iastate.edu',
+      ttlMs: 300_000,
+      staleTtlMs: 900_000,
+      timeoutMs: 15_000,
+      headers: { Accept: 'application/json' },
+      parse: (body) => JSON.parse(body),
+    });
+    if (!networkResult.ok || !networkResult.data) {
+      return NextResponse.json(
+        {
+          available: false,
+          source: 'IEM RAOB',
+          error: networkResult.error || `RAOB network unavailable (${networkResult.state})`,
+          fetchedAt: new Date().toISOString(),
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    const network = networkResult.data;
     const stations: Station[] = (Array.isArray(network?.features) ? network.features : [])
       .map((f: any) => {
         const coords = f?.geometry?.coordinates;
@@ -66,46 +92,66 @@ export async function GET(req: Request) {
         };
       })
       .filter((s: Station) => s.sid && Number.isFinite(s.lat) && Number.isFinite(s.lon));
-    if (!stations.length) throw new Error('No RAOB stations published');
+
+    if (!stations.length) {
+      throw new Error('No RAOB stations published');
+    }
 
     const ranked = [...stations].sort((a, b) => distanceKm(lat, lon, a) - distanceKm(lat, lon, b)).slice(0, STATION_TRY_COUNT);
-    const tried: string[] = ranked.map((s) => s.sid);
+
     // Phase 29E: freshest cycle first across ALL tried stations (previously
     // the nearest station's 2-day-old profile beat a fresher profile from
     // the second station).
     for (const ts of candidateTimestamps()) {
       for (const station of ranked) {
-        const res = await fetch(`${RAOB_PROFILE}?ts=${ts}&station=${encodeURIComponent(station.sid)}`, {
-          cache: 'no-store',
-          signal: AbortSignal.timeout(12_000),
-          headers: { 'User-Agent': 'MesoVortexWX/2.0' },
+        const profileRes = await resilientFetch(`${RAOB_PROFILE}?ts=${ts}&station=${encodeURIComponent(station.sid)}`, {
+          provider: 'IEM RAOB',
+          host: 'mesonet.agron.iastate.edu',
+          ttlMs: 60_000,
+          staleTtlMs: 300_000,
+          timeoutMs: 12_000,
+          headers: { Accept: 'application/json', 'User-Agent': 'MesoVortexWX/2.0' },
+          parse: (body) => JSON.parse(body),
         });
-        if (!res.ok) continue;
-        const data = await res.json();
-        const profile = Array.isArray(data?.profiles) ? data.profiles.find((p: any) => p?.profile?.length) : null;
+
+        if (!profileRes.ok || !profileRes.data) continue;
+
+        const profile = Array.isArray(profileRes.data?.profiles)
+          ? profileRes.data.profiles.find((p: any) => p?.profile?.length)
+          : null;
         if (!profile) continue;
-        return NextResponse.json({
-          available: true,
-          source: 'IEM RAOB observed sounding',
-          station: profile.station || station.sid,
-          stationName: station.name,
-          stationElevationM: station.elevationM,
-          distanceKm: Math.round(distanceKm(lat, lon, station)),
-          observedAt: profile.valid || null,
-          ageHours: profile.valid && Number.isFinite(Date.parse(profile.valid)) ? Math.round(((Date.now() - Date.parse(profile.valid)) / 3600000) * 10) / 10 : null,
-          levels: profile.profile,
-          requested: { lat, lon },
-        }, { headers: { 'Cache-Control': 'no-store' } });
+
+        return NextResponse.json(
+          {
+            available: true,
+            source: 'IEM RAOB observed sounding',
+            station: profile.station || station.sid,
+            stationName: station.name,
+            stationElevationM: station.elevationM,
+            distanceKm: Math.round(distanceKm(lat, lon, station)),
+            observedAt: profile.valid || null,
+            ageHours:
+              profile.valid && Number.isFinite(Date.parse(profile.valid))
+                ? Math.round(((Date.now() - Date.parse(profile.valid)) / 3600000) * 10) / 10
+                : null,
+            levels: profile.profile,
+            requested: { lat, lon },
+          },
+          { headers: { 'Cache-Control': 'no-store' } }
+        );
       }
     }
 
-    return NextResponse.json({
-      available: false,
-      source: 'IEM RAOB',
-      error: `DATA UNAVAILABLE - no recent observed profile at the ${tried.length} closest stations (${tried.join(', ')}). Balloon launches that have not published today give no profile to draw.`,
-      station: ranked[0]?.sid,
-      distanceKm: Math.round(distanceKm(lat, lon, ranked[0])),
-    }, { status: 200 });
+    return NextResponse.json(
+      {
+        available: false,
+        source: 'IEM RAOB',
+        error: `DATA UNAVAILABLE - no recent observed profile at the ${ranked.length} closest stations (${ranked.map((s) => s.sid).join(', ')}). Balloon launches that have not published today give no profile to draw.`,
+        station: ranked[0]?.sid,
+        distanceKm: Math.round(distanceKm(lat, lon, ranked[0])),
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err: any) {
     return NextResponse.json({ available: false, source: 'IEM RAOB', error: String(err?.message || err) }, { status: 200 });
   }

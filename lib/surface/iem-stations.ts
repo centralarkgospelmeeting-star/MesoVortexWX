@@ -1,3 +1,5 @@
+import { resilientFetch } from '../recovery/resilience';
+
 /**
  * IEM station metadata adapter.
  *
@@ -17,13 +19,19 @@ export interface IemStation {
 
 export async function fetchIemNetwork(network: string, signal?: AbortSignal): Promise<IemStation[]> {
   const url = `https://mesonet.agron.iastate.edu/geojson/network.py?network=${encodeURIComponent(network)}`;
-  const res = await fetch(url, {
+  const result = await resilientFetch(url, {
+    provider: 'IEM',
+    host: 'mesonet.agron.iastate.edu',
+    ttlMs: 300_000,
+    staleTtlMs: 900_000,
+    timeoutMs: 15_000,
     headers: { 'User-Agent': 'MesoVortexWX/2.0', Accept: 'application/json' },
-    cache: 'no-store',
-    signal,
+    parse: (body) => JSON.parse(body) as any,
   });
-  if (!res.ok) throw new Error(`IEM network HTTP ${res.status}`);
-  const data = await res.json();
+  if (!result.ok || !result.data) {
+    throw new Error(`IEM network ${result.error || 'unavailable'}`);
+  }
+  const data = result.data as any;
   const out: IemStation[] = [];
   for (const f of data?.features || []) {
     const p = f?.properties || {};

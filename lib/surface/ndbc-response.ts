@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { resilientFetch } from '../recovery/resilience';
 import { validBbox } from '../metar/surface-feed';
 import { parseLatestObservations, type NdbcBbox, type NdbcNetwork } from './ndbc';
 
@@ -25,13 +26,19 @@ export async function getNdbcResponse(params: URLSearchParams, network: NdbcNetw
     : null;
 
   try {
-    const res = await fetch(SOURCE, {
+    const result = await resilientFetch(SOURCE, {
+      provider: 'NDBC',
+      host: 'www.ndbc.noaa.gov',
+      ttlMs: 300_000,
+      staleTtlMs: 900_000,
+      timeoutMs: 15_000,
       headers: { 'User-Agent': 'MesoVortexWX/2.0 (https://mesovortex-wx.vercel.app)' },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(15_000),
+      parse: (body) => body as string,
     });
-    if (!res.ok) return unavailable(`NDBC HTTP ${res.status}`, 502, network);
-    const features = parseLatestObservations(await res.text(), network, bbox);
+    if (!result.ok || !result.data) {
+      return unavailable(`NDBC ${result.error || 'unavailable'}`, 502, network);
+    }
+    const features = parseLatestObservations(result.data as string, network, bbox);
     return NextResponse.json(
       {
         type: 'FeatureCollection',
