@@ -6,6 +6,7 @@ import {
   normalizeNwsCollection,
   normalizeNwsAlert,
 } from '@/lib/alerts/model';
+import { resilientFetch } from '@/lib/recovery/resilience';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,18 +73,15 @@ async function resolveZonePlaces(feature: any): Promise<string[]> {
 // Resolve missing geometries in bounded batches to avoid hammering NWS.
 async function resolveMissingGeometries(features: any[]): Promise<any[]> {
   const missing = features.filter((f) => !f?.geometry);
-  // Unique zone URLs across all missing features.
   const zoneUrls = new Set<string>();
   for (const f of missing) {
     for (const z of f?.properties?.affectedZones || []) zoneUrls.add(z);
   }
-  // Fetch all unique zones with limited concurrency.
   const urls = Array.from(zoneUrls);
   const CONC = 8;
   for (let i = 0; i < urls.length; i += CONC) {
     await Promise.all(urls.slice(i, i + CONC).map((u) => fetchZone(u)));
   }
-  // Now assign geometry to each missing feature.
   for (const f of missing) {
     const geom = await resolveZoneGeometry(f);
     if (geom) f.geometry = geom;
@@ -93,36 +91,36 @@ async function resolveMissingGeometries(features: any[]): Promise<any[]> {
 
 export async function GET() {
   try {
-    const response = await fetch(NWS_ACTIVE_ALERTS, {
-      headers: {
-        'User-Agent': 'MesoVortexWX/2.0 (mesovortexwx@example.com)',
-        Accept: 'application/geo+json',
-      },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(12_000),
+    const result = await resilientFetch(NWS_ACTIVE_ALERTS, {
+      provider: 'NWS',
+      host: 'api.weather.gov',
+      ttlMs: 300_000,
+      staleTtlMs: 900_000,
+      timeoutMs: 12_000,
+      parse: (body) => JSON.parse(body),
     });
 
-    if (!response.ok) {
+    if (!result.ok || !result.data) {
       return NextResponse.json(
         {
           type: 'FeatureCollection',
           features: [],
           _meta: {
             ok: false,
-            error: `NWS alert feed returned HTTP ${response.status}`,
+            error: result.error || 'Alert feed unavailable',
             fetchedAt: new Date().toISOString(),
             source: NWS_ACTIVE_ALERTS,
+            cacheState: result.state,
+            retryCount: result.retryCount,
           },
         },
         { headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
-    const payload = await response.json();
+    const payload = result.data;
     const rawFeatures = Array.isArray(payload?.features) ? payload.features : [];
     await resolveMissingGeometries(rawFeatures);
-    // Zone names are real NWS forecast-zone labels for affectedZones, never
-    // inferred city names. Resolve for polygon and non-polygon alerts alike.
     for (const feature of rawFeatures) {
       const places = await resolveZonePlaces(feature);
       if (places.length) feature.properties = { ...(feature.properties || {}), places };
@@ -143,6 +141,8 @@ export async function GET() {
           rendered: collection.features.length,
           counts,
           zonesResolved: rawFeatures.filter((f: any) => f.geometry).length,
+          cacheState: result.state,
+          retryCount: result.retryCount,
         },
       },
       { headers: { 'Cache-Control': 'no-store' } }
