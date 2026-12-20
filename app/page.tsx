@@ -889,6 +889,17 @@ export default function MesoVortexWorkstation() {
   const [showWarnings, setShowWarnings] = useState(initialPrefs.showWarnings);
   const [showCameras, setShowCameras] = useState(initialPrefs.showCameras);
   const [cameraGeoJson, setCameraGeoJson] = useState<any>({ type: 'FeatureCollection', features: [] });
+  const [cameraTypeFilter, setCameraTypeFilter] = useState<string | null>(null);
+  // Only camera-type categories backed by verified metadata in the loaded
+  // inventory are offered as filters. New states contribute Traffic only.
+  const availableCameraTypes = useMemo(() => {
+    const types = new Set<string>();
+    for (const f of Array.isArray(cameraGeoJson?.features) ? cameraGeoJson.features : []) {
+      const t = f.properties?.cameraType;
+      if (t) types.add(t);
+    }
+    return Array.from(types).sort();
+  }, [cameraGeoJson]);
   const [showMCD, setShowMCD] = useState(initialPrefs.showMCD);
   const [showSpotters, setShowSpotters] = useState(initialPrefs.showSpotters);
   const [showHurricanes, setShowHurricanes] = useState(initialPrefs.showHurricanes);
@@ -2331,7 +2342,14 @@ export default function MesoVortexWorkstation() {
     showMetars: mapObservations.metar,
     surfaceLayers: mapObservations,
     surfaceGeoJson,
-    cameraGeoJson: showCameras ? cameraGeoJson : undefined,
+    cameraGeoJson: showCameras ? (() => {
+      const feats = Array.isArray(cameraGeoJson?.features) ? cameraGeoJson.features : [];
+      if (!cameraTypeFilter) return cameraGeoJson;
+      return {
+        ...cameraGeoJson,
+        features: feats.filter((f: any) => (f.properties?.cameraType || null) === cameraTypeFilter),
+      };
+    })() : undefined,
     onCameraChange: (next: { lat: number; lon: number; zoom: number }) => setMapCenter((prev) => (
       Math.abs(prev.lat - next.lat) < 1e-6
       && Math.abs(prev.lon - next.lon) < 1e-6
@@ -4092,6 +4110,31 @@ export default function MesoVortexWorkstation() {
               >
                 {showCameras ? 'Hide' : 'Show'} Weather &amp; Traffic Cameras
               </button>
+              {showCameras && availableCameraTypes.length > 0 && (
+                <div className="mt-3 border-t border-slate-800 pt-3 px-2">
+                  <div className="text-[10px] uppercase text-slate-500 mb-1 px-1">Camera type</div>
+                  <div className="flex flex-wrap gap-1">
+                    <button
+                      key="CamTypeAll"
+                      type="button"
+                      onClick={() => setCameraTypeFilter(null)}
+                      className={`rounded px-2 py-1 text-[10px] font-bold transition ${cameraTypeFilter === null ? 'bg-cyan-900/30 text-cyan-200 border border-cyan-700' : 'border-slate-700 bg-slate-800/50 text-slate-300 hover:bg-slate-700'}`}
+                    >
+                      All
+                    </button>
+                    {availableCameraTypes.map((t) => (
+                      <button
+                        key={`CamType-${t}`}
+                        type="button"
+                        onClick={() => setCameraTypeFilter(t)}
+                        className={`rounded px-2 py-1 text-[10px] font-bold transition ${cameraTypeFilter === t ? 'bg-amber-900/30 text-amber-200 border border-amber-700' : 'border-slate-700 bg-slate-800/50 text-slate-300 hover:bg-slate-700'}`}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
             <div className="mt-4 border-t border-slate-800 pt-3">
               <button

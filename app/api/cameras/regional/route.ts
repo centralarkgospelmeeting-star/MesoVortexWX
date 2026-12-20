@@ -38,6 +38,7 @@ type CameraFeature = {
     imageUrl?: string | null;
     videoUrl?: string | null;
     videoType?: 'hls' | 'dash' | 'mp4' | 'mjpeg' | null;
+    cameraType?: 'Traffic' | 'Weather' | 'Tower' | 'Hazard' | 'Wildfire' | 'Coastal' | null;
     externalUrl?: string | null;
     attribution: string;
     stillAvailable: boolean;
@@ -507,6 +508,293 @@ async function georgia(): Promise<SourceResult> {
   }
 }
 
+async function minnesota(): Promise<SourceResult> {
+  const source = 'Minnesota 511 (MnDOT) traffic cameras';
+  // Minnesota 511 publishes camera inventory via the 511x platform API used
+  // by the official public app (api-511x-mn.carsprogram.org). Each camera
+  // carries a live HLS stream (video.dot.state.mn.us) plus a preview still
+  // (public.carsprogram.org). No API key is required.
+  try {
+    const data = await fetchJson('https://api-511x-mn.carsprogram.org/cameras/map-features');
+    const features: CameraFeature[] = [];
+    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+      const p = raw?.properties || {};
+      const coords = point(raw?.geometry?.coordinates?.[0], raw?.geometry?.coordinates?.[1]);
+      if (!coords) continue;
+      const views = Array.isArray(p.views) ? p.views : [];
+      const hlsView = views.find((v: any) => v && v.type === 'WMP' && v.url && /\.m3u8$/i.test(v.url));
+      const previewView = views.find((v: any) => v && v.videoPreviewUrl);
+      let videoUrl: string | null = null;
+      let imageUrl: string | null = null;
+      if (hlsView) {
+        try {
+          const vu = new URL(hlsView.url);
+          if (vu.protocol === 'https:') {
+            videoUrl = `/api/cameras/regional/video?u=${encodeURIComponent(hlsView.url)}`;
+          }
+        } catch { /* ignore invalid URL */ }
+      }
+      if (previewView?.videoPreviewUrl) {
+        try {
+          const vu = new URL(previewView.videoPreviewUrl);
+          if (vu.protocol === 'https:' && vu.hostname === 'public.carsprogram.org') {
+            imageUrl = `/api/cameras/regional/image?u=${encodeURIComponent(previewView.videoPreviewUrl)}`;
+          }
+        } catch { /* ignore invalid URL */ }
+      }
+      const anyBroken = views.some((v: any) => v && v.broken === true);
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          name: text(p.name) || `Minnesota camera ${p.id ?? ''}`.trim(),
+          state: 'MN',
+          route: text(p.location?.routeId) || null,
+          direction: null,
+          status: anyBroken ? 'degraded' : 'online',
+          imageUrl,
+          videoUrl,
+          videoType: videoUrl ? 'hls' : null,
+          cameraType: 'Traffic',
+          externalUrl: 'https://511mn.org/',
+          attribution: source,
+          stillAvailable: !!imageUrl,
+          lastUpdated: isoFromMs(p.lastUpdated),
+        },
+      });
+    }
+    return { status: { state: 'MN', available: features.length > 0, count: features.length, source }, features };
+  } catch (error) {
+    return { status: { state: 'MN', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
+async function newYork(): Promise<SourceResult> {
+  const source = 'New York 511NY (NYSDOT / NYC DOT) traffic cameras';
+  // 511NY runs on the same 511x platform as Minnesota 511. NYC DOT cameras
+  // publish still images (nyctmc.org); NYSDOT cameras publish live HLS
+  // streams (skyvdn.com) plus preview stills (public.carsprogram.org).
+  try {
+    const data = await fetchJson('https://api-511x-nysdot.carsprogram.org/cameras/map-features');
+    const features: CameraFeature[] = [];
+    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+      const p = raw?.properties || {};
+      const coords = point(raw?.geometry?.coordinates?.[0], raw?.geometry?.coordinates?.[1]);
+      if (!coords) continue;
+      const views = Array.isArray(p.views) ? p.views : [];
+      const stillView = views.find((v: any) => v && v.type === 'STILL_IMAGE' && v.url);
+      const hlsView = views.find((v: any) => v && v.type === 'WMP' && v.url && /\.m3u8$/i.test(v.url));
+      let imageUrl: string | null = null;
+      let videoUrl: string | null = null;
+      let videoType: 'hls' | 'dash' | 'mp4' | 'mjpeg' | null = null;
+      if (stillView) {
+        try {
+          const vu = new URL(stillView.url);
+          if (vu.protocol === 'https:' && vu.hostname === 'nyctmc.org') {
+            imageUrl = `/api/cameras/regional/image?u=${encodeURIComponent(stillView.url)}`;
+          }
+        } catch { /* ignore invalid URL */ }
+      } else if (hlsView) {
+        try {
+          const vu = new URL(hlsView.url);
+          if (vu.protocol === 'https:') {
+            videoUrl = `/api/cameras/regional/video?u=${encodeURIComponent(hlsView.url)}`;
+            videoType = 'hls';
+          }
+        } catch { /* ignore invalid URL */ }
+        const previewView = views.find((v: any) => v && v.videoPreviewUrl);
+        if (previewView?.videoPreviewUrl) {
+          try {
+            const vu = new URL(previewView.videoPreviewUrl);
+            if (vu.protocol === 'https:' && vu.hostname === 'public.carsprogram.org') {
+              imageUrl = `/api/cameras/regional/image?u=${encodeURIComponent(previewView.videoPreviewUrl)}`;
+            }
+          } catch { /* ignore invalid URL */ }
+        }
+      }
+      const anyBroken = views.some((v: any) => v && v.broken === true);
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          name: text(p.name) || `New York camera ${p.id ?? ''}`.trim(),
+          state: 'NY',
+          route: null,
+          direction: null,
+          status: anyBroken ? 'degraded' : 'online',
+          imageUrl,
+          videoUrl,
+          videoType,
+          cameraType: 'Traffic',
+          externalUrl: 'https://511ny.org/',
+          attribution: source,
+          stillAvailable: !!imageUrl,
+          lastUpdated: null,
+        },
+      });
+    }
+    return { status: { state: 'NY', available: features.length > 0, count: features.length, source }, features };
+  } catch (error) {
+    return { status: { state: 'NY', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
+async function northDakota(): Promise<SourceResult> {
+  const source = 'North Dakota DOT travel cameras';
+  // NDDOT publishes a public GeoJSON camera inventory at
+  // travelfiles.dot.nd.gov/geojson/cameras/cameras.json. Each site carries
+  // multiple directional still images (N/S/E/W/pavement) at www.dot.nd.gov.
+  try {
+    const data = await fetchJson('https://travelfiles.dot.nd.gov/geojson/cameras/cameras.json');
+    const features: CameraFeature[] = [];
+    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+      const p = raw?.properties || {};
+      const coords = point(raw?.geometry?.coordinates?.[0], raw?.geometry?.coordinates?.[1]);
+      if (!coords) continue;
+      const cameras = Array.isArray(p.Cameras) ? p.Cameras : [];
+      // One feature per directional view so each still can be proxied
+      // independently through the host-restricted image proxy.
+      for (const cam of cameras) {
+        const image = text(cam.LinkPath || cam.FullPath);
+        if (!image) continue;
+        try {
+          const vu = new URL(image);
+          if (vu.protocol !== 'https:' || vu.hostname !== 'www.dot.nd.gov') continue;
+        } catch { continue; }
+        features.push({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: coords },
+          properties: {
+            name: text(cam.Description) || `North Dakota camera ${p.ObjectID ?? ''}`.trim(),
+            state: 'ND',
+            route: null,
+            direction: text(cam.Direction),
+            status: 'online',
+            imageUrl: `/api/cameras/regional/image?u=${encodeURIComponent(image)}`,
+            videoUrl: null,
+            videoType: null,
+            cameraType: 'Traffic',
+            externalUrl: 'https://travel.dot.nd.gov/',
+            attribution: source,
+            stillAvailable: true,
+            lastUpdated: null,
+          },
+        });
+      }
+    }
+    return { status: { state: 'ND', available: features.length > 0, count: features.length, source }, features };
+  } catch (error) {
+    return { status: { state: 'ND', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
+async function southDakota(): Promise<SourceResult> {
+  const source = 'South Dakota 511 travel cameras';
+  // SD 511 publishes camera metadata at
+  // sd.cdn.iteris-atis.com/geojson/icons/metadata/icons.cameras.geojson.
+  // Each site carries multi-directional still images with update times.
+  try {
+    const data = await fetchJson('https://sd.cdn.iteris-atis.com/geojson/icons/metadata/icons.cameras.geojson');
+    const features: CameraFeature[] = [];
+    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+      const p = raw?.properties || {};
+      const coords = point(raw?.geometry?.coordinates?.[0], raw?.geometry?.coordinates?.[1]);
+      if (!coords) continue;
+      const cameras = Array.isArray(p.cameras) ? p.cameras : [];
+      for (const cam of cameras) {
+        const image = text(cam.image);
+        if (!image) continue;
+        try {
+          const vu = new URL(image);
+          if (vu.protocol !== 'https:' || !vu.hostname.endsWith('.iteris-atis.com')) continue;
+        } catch { continue; }
+        const updateTime = Number(cam.updateTime);
+        features.push({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: coords },
+          properties: {
+            name: text(cam.name) || `South Dakota camera ${p.id ?? ''}`.trim(),
+            state: 'SD',
+            route: text(p.route) || null,
+            direction: null,
+            status: 'online',
+            imageUrl: `/api/cameras/regional/image?u=${encodeURIComponent(image)}`,
+            videoUrl: null,
+            videoType: null,
+            cameraType: 'Traffic',
+            externalUrl: 'https://www.sd511.org/',
+            attribution: source,
+            stillAvailable: true,
+            lastUpdated: Number.isFinite(updateTime) ? new Date(updateTime * 1000).toISOString() : null,
+          },
+        });
+      }
+    }
+    return { status: { state: 'SD', available: features.length > 0, count: features.length, source }, features };
+  } catch (error) {
+    return { status: { state: 'SD', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
+async function mississippi(): Promise<SourceResult> {
+  const source = 'Mississippi DOT traffic cameras';
+  // MDOT publishes camera site inventory via an ASP.NET JSON endpoint
+  // (default.aspx/LoadCameraData, POST). Live HLS streams exist per site
+  // (streaming*.mdottraffic.com/rtplive/<cam>.stream/playlist.m3u8) but the
+  // stream cam-id is only discoverable by scraping each camerasite.aspx
+  // page, so this build publishes locations plus the official viewer link
+  // and classifies them as LOCATION ONLY.
+  try {
+    const resp = await fetch('https://www.mdottraffic.com/default.aspx/LoadCameraData', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8', Accept: 'application/json' },
+      body: '{}',
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    const markers = Array.isArray(data?.d) ? data.d : [];
+    const features: CameraFeature[] = [];
+    for (const m of markers) {
+      const lat = Number(m.lat);
+      const lon = Number(m.lon);
+      const coords = point(lon, lat);
+      if (!coords) continue;
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          name: text(m.tooltip) || `Mississippi camera ${m.markerid ?? ''}`.trim(),
+          state: 'MS',
+          route: null,
+          direction: null,
+          status: 'location only',
+          imageUrl: null,
+          videoUrl: null,
+          videoType: null,
+          cameraType: 'Traffic',
+          externalUrl: 'https://www.mdottraffic.com/',
+          attribution: source,
+          stillAvailable: false,
+          lastUpdated: null,
+        },
+      });
+    }
+    return {
+      status: {
+        state: 'MS',
+        available: features.length > 0,
+        count: features.length,
+        source,
+        reason: 'Locations verified; live HLS streams exist per site but per-camera stream URLs require per-site discovery.',
+      },
+      features,
+    };
+  } catch (error) {
+    return { status: { state: 'MS', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
 const SOURCES: Record<string, () => Promise<SourceResult>> = {
   ar: arkansas,
   tx: texas,
@@ -517,11 +805,16 @@ const SOURCES: Record<string, () => Promise<SourceResult>> = {
   fl: florida,
   ky: kentucky,
   ga: georgia,
+  mn: minnesota,
+  ny: newYork,
+  nd: northDakota,
+  sd: southDakota,
+  ms: mississippi,
 };
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const requested = (searchParams.get('states') || 'ar,tx,tn,mo,ok,ia,fl,ky,ga')
+  const requested = (searchParams.get('states') || 'ar,tx,tn,mo,ok,ia,fl,ky,ga,mn,ny,nd,sd,ms')
     .split(',')
     .map((value) => value.trim().toLowerCase())
     .filter((value) => value in SOURCES);
@@ -538,7 +831,7 @@ export async function GET(request: Request) {
         count: features.length,
         fetchedAt: new Date().toISOString(),
         sources: statuses,
-        attribution: 'State DOT camera services (AR/TX/TN/MO/OK/IA/FL/KY/GA); images remain © their owners.',
+        attribution: 'State DOT camera services (AR/TX/TN/MO/OK/IA/FL/KY/GA/MN/NY/ND/SD/MS); images and streams remain © their owners.',
       },
     },
     { headers: { 'Cache-Control': 'public, max-age=120, stale-while-revalidate=300' } },

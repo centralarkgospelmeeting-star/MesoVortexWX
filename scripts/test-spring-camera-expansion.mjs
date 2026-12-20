@@ -1,31 +1,32 @@
 #!/usr/bin/env node
 /** Phase A — Camera Expansion contracts.
  *
- * Verifies the expanded regional camera endpoint aggregates all 9 state DOT
- * sources (AR/TX/TN/MO/OK/IA/FL/KY/GA), that still images are proxied through
- * the host-restricted image route, and that camera features carry honest
- * attribution and per-source status.
+ * Verifies the expanded regional camera endpoint aggregates all 14 state DOT
+ * sources (AR/TX/TN/MO/OK/IA/FL/KY/GA/MN/NY/ND/SD/MS), that still images and
+ * HLS video are proxied through host-restricted routes, and that camera
+ * features carry honest attribution, per-source status, and camera type.
  */
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 
 const route = fs.readFileSync('app/api/cameras/regional/route.ts', 'utf8');
 const image = fs.readFileSync('app/api/cameras/regional/image/route.ts', 'utf8');
+const video = fs.readFileSync('app/api/cameras/regional/video/route.ts', 'utf8');
 
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log('ok - ' + name); };
 
-ok('all 9 state sources are registered', () => {
-  for (const state of ['ar', 'tx', 'tn', 'mo', 'ok', 'ia', 'fl', 'ky', 'ga']) {
+ok('all 14 state sources are registered', () => {
+  for (const state of ['ar', 'tx', 'tn', 'mo', 'ok', 'ia', 'fl', 'ky', 'ga', 'mn', 'ny', 'nd', 'sd', 'ms']) {
     assert.match(route, new RegExp(`${state}: [a-z]+`,), `${state} source registered`);
   }
 });
 
-ok('default states include all 9 states', () => {
-  assert.match(route, /'ar,tx,tn,mo,ok,ia,fl,ky,ga'/);
+ok('default states include all 14 states', () => {
+  assert.match(route, /'ar,tx,tn,mo,ok,ia,fl,ky,ga,mn,ny,nd,sd,ms'/);
 });
 
-ok('source functions exist for all 9 states', () => {
+ok('source functions exist for all 14 states', () => {
   assert.match(route, /async function iowa\(\)/);
   assert.match(route, /async function florida\(\)/);
   assert.match(route, /async function kentucky\(\)/);
@@ -35,6 +36,42 @@ ok('source functions exist for all 9 states', () => {
   assert.match(route, /async function tennessee\(\)/);
   assert.match(route, /async function missouri\(\)/);
   assert.match(route, /async function oklahoma\(\)/);
+  assert.match(route, /async function minnesota\(\)/);
+  assert.match(route, /async function newYork\(\)/);
+  assert.match(route, /async function northDakota\(\)/);
+  assert.match(route, /async function southDakota\(\)/);
+  assert.match(route, /async function mississippi\(\)/);
+});
+
+ok('Minnesota uses 511x API with HLS video and preview stills', () => {
+  assert.match(route, /api-511x-mn\.carsprogram\.org/);
+  assert.match(route, /video\.dot\.state\.mn\.us/);
+  assert.match(route, /public\.carsprogram\.org/);
+  assert.match(route, /cameraType: 'Traffic'/);
+});
+
+ok('New York uses 511x API with HLS video and NYC stills', () => {
+  assert.match(route, /api-511x-nysdot\.carsprogram\.org/);
+  assert.match(route, /skyvdn\.com/);
+  assert.match(route, /nyctmc\.org/);
+  assert.match(route, /cameraType: 'Traffic'/);
+});
+
+ok('North Dakota uses travelfiles GeoJSON with ND stills', () => {
+  assert.match(route, /travelfiles\.dot\.nd\.gov/);
+  assert.match(route, /www\.dot\.nd\.gov/);
+  assert.match(route, /cameraType: 'Traffic'/);
+});
+
+ok('South Dakota uses iteris-atis GeoJSON with SD stills', () => {
+  assert.match(route, /iteris-atis\.com/);
+  assert.match(route, /cameraType: 'Traffic'/);
+});
+
+ok('Mississippi is location-only with official viewer link', () => {
+  assert.match(route, /mdottraffic\.com/);
+  assert.match(route, /location only/);
+  assert.match(route, /stillAvailable: false/);
 });
 
 ok('Iowa source uses ImageURL field and atmsqf host filter', () => {
@@ -57,7 +94,7 @@ ok('Georgia source uses URL field and navigator host filter', () => {
   assert.match(route, /snapshot\.navigator\.dot\.ga\.gov/);
 });
 
-ok('image proxy allowlist includes all 7 hosts', () => {
+ok('image proxy allowlist includes all 13 hosts', () => {
   assert.match(image, /'layers\.idrivearkansas\.com'/);
   assert.match(image, /'images-webcams\.windy\.com'/);
   assert.match(image, /'tnsnapshots\.com'/);
@@ -67,6 +104,16 @@ ok('image proxy allowlist includes all 7 hosts', () => {
   assert.match(image, /'www\.trimarc\.org'/);
   assert.match(image, /'snapshot\.navigator\.dot\.ga\.gov'/);
   assert.match(image, /'atmsqf\.iowadot\.gov'/);
+  assert.match(image, /'public\.carsprogram\.org'/);
+  assert.match(image, /'nyctmc\.org'/);
+  assert.match(image, /'www\.dot\.nd\.gov'/);
+  assert.match(image, /'sd\.cdn\.iteris-atis\.com'/);
+});
+
+ok('image proxy allows extension-less preview endpoints', () => {
+  assert.match(image, /isPreviewEndpoint/);
+  assert.match(image, /public\.carsprogram\.org/);
+  assert.match(image, /nyctmc\.org/);
 });
 
 ok('image proxy rejects non-allowlisted hosts', () => {
@@ -74,9 +121,25 @@ ok('image proxy rejects non-allowlisted hosts', () => {
   assert.match(image, /status: 403/);
 });
 
+ok('video proxy allowlist includes MN, NY, MS hosts', () => {
+  assert.match(video, /video\.dot\.state\.mn\.us/);
+  assert.match(video, /VIDEO_HOST_SUFFIXES/);
+  assert.match(video, /\.nysdot\.skyvdn\.com/);
+  assert.match(video, /\.mdottraffic\.com/);
+});
+
+ok('video proxy rejects non-allowlisted hosts', () => {
+  assert.match(video, /video host not allowed/);
+  assert.match(video, /status: 403/);
+});
+
 ok('camera features carry attribution and lastUpdated', () => {
   assert.match(route, /attribution: source,/);
   assert.match(route, /lastUpdated:/);
+});
+
+ok('camera features carry cameraType', () => {
+  assert.match(route, /cameraType:/);
 });
 
 ok('no fabricated cameras — sources never invent image URLs', () => {
@@ -84,7 +147,7 @@ ok('no fabricated cameras — sources never invent image URLs', () => {
   assert.match(route, /host !==/);
 });
 
-ok('MO/OK/KY are location-only with external viewer links', () => {
+ok('MO/OK/KY/MS are location-only with external viewer links', () => {
   assert.match(route, /stillAvailable: false/);
   assert.match(route, /externalUrl:/);
 });

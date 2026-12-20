@@ -21,6 +21,15 @@ export const dynamic = 'force-dynamic';
  *   www.trimarc.org             (KY Memphis-area camera snapshots)
  *   snapshot.navigator.dot.ga.gov (GA, PNG at /thumbs/GDOT-CCTV-<id>.flv.png)
  *   atmsqf.iowadot.gov          (IA, JPEG at /SNAPSHOTS/PUBLIC/<region>/<id>.jpeg)
+ *   public.carsprogram.org      (MN/NY preview stills at /cameras/<state>/<id>; no file extension)
+ *   nyctmc.org                  (NYC DOT stills at /api/cameras/<uuid>/image; no file extension)
+ *   www.dot.nd.gov              (ND stills at /travel-info/cameras/*.jpg)
+ *   sd.cdn.iteris-atis.com      (SD stills at /camera_images/<id>/<view>/latest.jpg)
+ *
+ * Some preview endpoints serve images without a file extension in the URL
+ * (public.carsprogram.org camera paths, nyctmc.org API camera paths).
+ * Those are allowed explicitly; the content-type is still verified after
+ * the fetch so only real images are served.
  *
  * The final URL is checked after redirects as well, so a compromised upstream
  * cannot turn this into an open proxy.
@@ -41,6 +50,10 @@ const IMAGE_HOSTS = new Set([
   'www.trimarc.org',
   'snapshot.navigator.dot.ga.gov',
   'atmsqf.iowadot.gov',
+  'public.carsprogram.org',
+  'nyctmc.org',
+  'www.dot.nd.gov',
+  'sd.cdn.iteris-atis.com',
 ]);
 
 const PROVIDER_BY_HOST: Record<string, string> = {
@@ -53,6 +66,10 @@ const PROVIDER_BY_HOST: Record<string, string> = {
   'www.trimarc.org': 'KY Trimarc',
   'snapshot.navigator.dot.ga.gov': 'GA NaviGAtor',
   'atmsqf.iowadot.gov': 'IA DOT',
+  'public.carsprogram.org': 'MN/NY 511x preview',
+  'nyctmc.org': 'NYC DOT',
+  'www.dot.nd.gov': 'ND DOT',
+  'sd.cdn.iteris-atis.com': 'SD 511',
 };
 
 export async function GET(req: NextRequest) {
@@ -63,7 +80,13 @@ export async function GET(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'DATA UNAVAILABLE - invalid camera image URL' }, { status: 400 });
   }
-  if (url.protocol !== 'https:' || !IMAGE_HOSTS.has(url.hostname) || !/\.(jpe?g|png)$/i.test(url.pathname)) {
+  const hasImageExtension = /\.(jpe?g|png)$/i.test(url.pathname);
+  // Preview stills from public.carsprogram.org and nyctmc.org carry no file
+  // extension in the URL but serve real images (verified content-type below).
+  const isPreviewEndpoint =
+    (url.hostname === 'public.carsprogram.org' && url.pathname.startsWith('/cameras/')) ||
+    (url.hostname === 'nyctmc.org' && url.pathname.startsWith('/api/cameras/'));
+  if (url.protocol !== 'https:' || !IMAGE_HOSTS.has(url.hostname) || !(hasImageExtension || isPreviewEndpoint)) {
     return NextResponse.json({ error: 'DATA UNAVAILABLE - camera image host not allowed' }, { status: 403 });
   }
 

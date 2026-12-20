@@ -19,6 +19,13 @@ export const dynamic = 'force-dynamic';
  *   video.iowadot.gov              (IA, HLS playlists + segments)
  *   oktraffic.org                  (OK, Axis MJPEG via urlVar)
  *   s2.ozarkstrafficoneview.com    (MO, HLS playlists + segments)
+ *   video.dot.state.mn.us          (MN, HLS live streams)
+ *   *.nysdot.skyvdn.com            (NY, HLS live streams; suffix-matched)
+ *   *.mdottraffic.com              (MS, HLS live streams; suffix-matched)
+ *
+ * Suffix-matched hosts are allowed by hostname ending rather than exact
+ * match because the subdomain (s51/s52/s53..., streamingjxn4/streaming3...)
+ * is allocated dynamically by the origin.
  *
  * The proxy rewrites every URI in HLS manifests (master playlists, variant
  * playlists, segment lines, EXT-X-KEY/MEDIA/MAP attributes) so the browser never
@@ -36,7 +43,10 @@ const VIDEO_HOSTS = new Set([
   'video.iowadot.gov',
   'oktraffic.org',
   's2.ozarkstrafficoneview.com',
+  'video.dot.state.mn.us',
 ]);
+
+const VIDEO_HOST_SUFFIXES = new Set(['.nysdot.skyvdn.com', '.mdottraffic.com']);
 
 function rewriteUri(uri: string, baseUrl: string): string {
   const abs = new URL(uri, baseUrl).toString();
@@ -107,7 +117,11 @@ export async function GET(req: NextRequest) {
   // Check hostname (without port) and host (with port) for flexibility.
   const hostname = url.hostname;
   const host = url.host;
-  if (url.protocol !== 'https:' || (!VIDEO_HOSTS.has(hostname) && !VIDEO_HOSTS.has(host))) {
+  const hostAllowed =
+    VIDEO_HOSTS.has(hostname) ||
+    VIDEO_HOSTS.has(host) ||
+    Array.from(VIDEO_HOST_SUFFIXES).some((suffix) => hostname.endsWith(suffix));
+  if (url.protocol !== 'https:' || !hostAllowed) {
     return NextResponse.json({ error: 'DATA UNAVAILABLE - video host not allowed' }, { status: 403 });
   }
 
@@ -172,7 +186,10 @@ export async function GET(req: NextRequest) {
     timeoutMs: 15_000,
     headers: { Accept: '*/*' },
     responseType: isManifest ? 'text' : 'buffer',
-    validateFinalUrl: (finalUrl) => finalUrl.protocol === 'https:' && VIDEO_HOSTS.has(finalUrl.hostname),
+    validateFinalUrl: (finalUrl) =>
+      finalUrl.protocol === 'https:' &&
+      (VIDEO_HOSTS.has(finalUrl.hostname) ||
+        Array.from(VIDEO_HOST_SUFFIXES).some((suffix) => finalUrl.hostname.endsWith(suffix))),
   });
   const headers = proxyInstrumentationHeaders(result);
 

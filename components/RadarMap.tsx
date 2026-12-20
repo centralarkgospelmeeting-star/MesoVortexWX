@@ -534,6 +534,7 @@ export type CameraProperties = {
   imageUrl?: string | null;
   videoUrl?: string | null;
   videoType?: 'hls' | 'dash' | 'mp4' | 'mjpeg' | null;
+  cameraType?: 'Traffic' | 'Weather' | 'Tower' | 'Hazard' | 'Wildfire' | 'Coastal' | null;
   externalUrl?: string | null;
   attribution: string;
   stillAvailable: boolean;
@@ -1589,6 +1590,7 @@ export function RadarMap({
         imageUrl: p.imageUrl || null,
         videoUrl: p.videoUrl || null,
         videoType: p.videoType || null,
+        cameraType: p.cameraType || null,
         externalUrl: p.externalUrl || null,
         attribution: p.attribution || 'State DOT camera',
         stillAvailable: p.stillAvailable === true,
