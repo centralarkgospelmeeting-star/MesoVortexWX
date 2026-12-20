@@ -12,7 +12,10 @@ import assert from 'node:assert/strict';
 const route = fs.readFileSync('app/api/cameras/regional/route.ts', 'utf8');
 const image = fs.readFileSync('app/api/cameras/regional/image/route.ts', 'utf8');
 const video = fs.readFileSync('app/api/cameras/regional/video/route.ts', 'utf8');
+const cap = fs.readFileSync('lib/radar/capability-matrix.ts', 'utf8');
+const cat = fs.readFileSync('lib/radar/product-catalog.ts', 'utf8');
 
+const read = (p) => fs.readFileSync(p, 'utf8');
 let n = 0;
 const ok = (name, fn) => { fn(); n++; console.log('ok - ' + name); };
 
@@ -133,6 +136,31 @@ ok('video proxy rejects non-allowlisted hosts', () => {
   assert.match(video, /status: 403/);
 });
 
+ok('ref_x capability matrix entry exists', () => {
+  assert.match(cap, /id: 'ref_x'/);
+  assert.match(cap, /name: 'Reflectivity X'/);
+  assert.match(cap, /availability: 'PARTIAL'/);
+  assert.match(cap, /source: \{[\s\S]{0,200}?type: 'DERIVED'/);
+});
+
+ok('ref_x product catalog entry exists', () => {
+  assert.match(cat, /key: 'ref_x', capId: 'ref_x'/);
+  assert.match(cat, /label: 'Reflectivity X/);
+});
+
+ok('max_ref capability matrix entry exists', () => {
+  assert.match(cap, /id: 'max_ref'/);
+  assert.match(cap, /name: 'Maximum Reflectivity'/);
+  assert.match(cap, /availability: 'PARTIAL'/);
+  assert.match(cap, /source: \{[\s\S]{0,200}?type: 'DERIVED'/);
+});
+
+ok('nrot is honestly unavailable', () => {
+  assert.match(cap, /id: 'nrot'/);
+  assert.match(cap, /availability: 'UNAVAILABLE'/);
+  assert.match(cap, /no verified distinct NROT source/);
+});
+
 ok('camera features carry attribution and lastUpdated', () => {
   assert.match(route, /attribution: source,/);
   assert.match(route, /lastUpdated:/);
@@ -150,6 +178,13 @@ ok('no fabricated cameras — sources never invent image URLs', () => {
 ok('MO/OK/KY/MS are location-only with external viewer links', () => {
   assert.match(route, /stillAvailable: false/);
   assert.match(route, /externalUrl:/);
+});
+
+ok('3D radar volume-gates route exists', () => {
+  const vol = fs.readFileSync('app/api/radar/volume-gates/route.ts', 'utf8');
+  assert.match(vol, /fetchLevel2Frame|listVolumeKeys|loadVolumeAtTime/);
+  assert.match(vol, /unidata-nexrad-level2/);
+  assert.match(vol, /NOAA NEXRAD Level II/);
 });
 
 console.log(`PASS: Phase A camera expansion — ${n} checks passed`);

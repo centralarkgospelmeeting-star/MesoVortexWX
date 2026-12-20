@@ -99,6 +99,33 @@ export const RADAR_CAPABILITY_MATRIX: readonly RadarProductCapability[] = [
     },
   },
   {
+    id: 'ref_x',
+    name: 'Reflectivity X',
+    shortLabel: 'REF-X',
+    source: {
+      type: 'DERIVED',
+      provider: 'Derived from IEM / NOAA NEXRAD reflectivity',
+      notes: 'Sub-frame linear interpolation (morph) between two consecutive real reflectivity scans (t0 and t1). Produces an intermediate frame at the user-selected playback position. No synthetic data; availability depends on verified reflectivity source frames having at least two frames.',
+    },
+    availability: 'PARTIAL',
+    archiveSupport: 'NONE',
+    superResolutionSupport: 'UNKNOWN',
+    playbackSupport: 'LIVE_ONLY',
+    networks: ['NEXRAD'],
+    tiltSupport: [],
+    dataHonesty: {
+      realData: true,
+      substitute: false,
+      synthetic: false,
+      reason: 'Interpolates between two real reflectivity frames; no synthetic/fabricated values. Requires at least two frames to interpolate.',
+    },
+    verification: {
+      level: 'PARTIALLY_VERIFIED',
+      lastCheckedAt: CHECKED_AT,
+      evidence: ['lib/max-reflectivity.ts interpolateReflectivityFrames performs linear morph between two real REF frames', 'RadarMap.tsx product === ref_x path fetches REF frames and interpolates', 'depends on ref capability/source availability; no independent source/archive endpoint'],
+    },
+  },
+  {
     id: 'vel',
     name: 'Base Velocity',
     shortLabel: 'BV',

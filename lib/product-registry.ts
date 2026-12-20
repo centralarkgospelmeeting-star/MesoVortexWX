@@ -3,6 +3,7 @@ import { RADAR_CAPABILITY_MATRIX, type RadarCapabilityStatus } from './radar/cap
 export type RadarProductKey =
   | 'ref'
   | 'max_ref'
+  | 'ref_x'
   | 'vel'
   | 'srvel'
   | 'cc'
@@ -76,6 +77,7 @@ function toDef(key: RadarProductKey, id: string, description: string, short?: st
 export const RADAR_PRODUCTS: readonly RadarProductDef[] = [
   toDef('ref', 'ref', 'Super-resolution base reflectivity'),
   toDef('max_ref', 'max_ref', 'Maximum reflectivity derived from recent real reflectivity frames'),
+  toDef('ref_x', 'ref_x', 'Reflectivity X — sub-frame interpolation between two real reflectivity scans'),
   toDef('vel', 'vel', 'Super-resolution base velocity'),
   toDef('srvel', 'srvel', 'Storm-relative velocity'),
   toDef('cc', 'cc', 'Correlation coefficient'),

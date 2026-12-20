@@ -82,6 +82,7 @@ export const PRODUCT_CATALOG: readonly CatalogProduct[] = [
   { key: 'ref', capId: 'ref', short: 'REF', label: 'Base Reflectivity (N0B family)', domain: 'RADAR', category: 'Reflectivity' },
   { key: 'super_res_ref', capId: 'super_res_ref', short: 'SR-R', label: 'Super-Resolution Reflectivity', domain: 'RADAR', category: 'Reflectivity' },
   { key: 'max_ref', capId: 'max_ref', short: 'MAX', label: 'Maximum Reflectivity', domain: 'RADAR', category: 'Reflectivity' },
+  { key: 'ref_x', capId: 'ref_x', short: 'REF-X', label: 'Reflectivity X (frame interpolation)', domain: 'RADAR', category: 'Reflectivity' },
   { key: 'vel', capId: 'vel', short: 'VEL', label: 'Base Velocity', domain: 'RADAR', category: 'Velocity' },
   { key: 'super_res_vel', capId: 'super_res_vel', short: 'SR-V', label: 'Super-Resolution Velocity', domain: 'RADAR', category: 'Velocity' },
   { key: 'srvel', capId: 'srvel', short: 'SRV', label: 'Storm-Relative Velocity', domain: 'RADAR', category: 'Velocity' },
