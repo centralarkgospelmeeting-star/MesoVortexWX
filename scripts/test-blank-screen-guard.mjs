@@ -11,9 +11,22 @@ const ok = (name, fn) => { fn(); n++; console.log('ok - ' + name); };
 ok('mounted gate: first client render matches the server shell', () => {
   assert.match(page, /const \[hydrated, setHydrated\] = useState\(false\);/);
   assert.match(page, /useEffect\(\(\) => \{ setHydrated\(true\); \}, \[\]\);/);
-  assert.match(page, /if \(!hydrated\) \{\s*return \(/);
+  // Phase 37C P0: the gate may carry an explanatory comment before the return,
+  // but it must still return the static shell markup directly (no component
+  // that lives inside the failing bundle — the inline watchdog in layout.tsx
+  // is what watches this shell when chunks never load).
+  assert.match(page, /if \(!hydrated\) \{[\s\S]{0,900}?return \(/);
   assert.match(page, /data-hydration-shell="true"/);
   assert.match(page, /bg-\[#0b1220\]/);
+});
+
+ok('hydration watchdog is inlined in the SSR HTML, not inside a chunk', () => {
+  const layout = read('app/layout.tsx');
+  assert.match(layout, /mesovortex-hydration-watchdog/);
+  assert.match(layout, /data-hydration-shell/);
+  assert.match(layout, /api\/build-info/);
+  assert.match(layout, /caches\.delete|caches\.keys/);
+  assert.match(layout, /serviceWorker/);
 });
 
 ok('gate sits after all hooks, immediately before the workspace return', () => {

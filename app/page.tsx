@@ -2853,6 +2853,13 @@ export default function MesoVortexWorkstation() {
   const bannerProduct = activeProduct;
 
   if (!hydrated) {
+    // Phase 37C P0: the static shell is watched by an inline bootstrap script
+    // in app/layout.tsx (mesovortex-hydration-watchdog). That script runs even
+    // when every JavaScript chunk fails to load — server down under a
+    // service-worker-controlled tab, or a stale/broken chunk — and explains
+    // what happened with recovery actions instead of "Loading workspace…"
+    // forever. Keep the data-hydration-shell marker: it is the watchdog's
+    // signal that React has not taken over yet.
     return (
       <div data-hydration-shell="true" className="relative flex h-screen w-screen items-center justify-center bg-[#0b1220] font-sans text-slate-200">
         <div className="text-center">

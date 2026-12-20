@@ -45,8 +45,8 @@ self.addEventListener('activate', (event) => {
     caches.keys()
       .then((keys) => {
         // Delete every cache that isn't the current build's cache. This
-        #purges stale shells, old assets, and any cache from a previous
-        #deployment so the user never runs outdated code.
+        // purges stale shells, old assets, and any cache from a previous
+        // deployment so the user never runs outdated code.
         const toDelete = keys.filter((key) => key !== CACHE_NAME);
         return Promise.all(toDelete.map((key) => {
           log('deleting old cache', { key });
@@ -68,18 +68,24 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
-    // Network-first (like navigations) so the latest HTML shell is always served.
-    // Offline falls back to the cached shell.
+    // Network-first (like navigations) so the latest HTML shell is always
+    // served. A hung or unreachable server must not leave the navigation
+    // pending forever, so the network attempt is bounded: after 3 seconds the
+    // cached shell is served instead and the page's own hydration watchdog
+    // explains what happened and offers recovery.
     event.respondWith(
-      fetch(request)
-        .then((response) => {
+      (async () => {
+        try {
+          const response = await fetch(request, { signal: AbortSignal.timeout(3000) });
           if (isCacheableResponse(response)) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put('/', copy));
           }
           return response;
-        })
-        .catch(async () => (await caches.match('/')) || Response.error())
+        } catch {
+          return (await caches.match('/')) || Response.error();
+        }
+      })()
     );
     return;
   }

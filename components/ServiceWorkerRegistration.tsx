@@ -57,6 +57,14 @@ export default function ServiceWorkerRegistration() {
         registration.active?.postMessage({ type: 'GET_SW_INFO' }, [messageChannel.port2]);
       })
       .catch((error) => {
+        // Phase 37C P0: a failed registration used to disappear silently here,
+        // which is exactly how a syntax error in the served service-worker.js
+        // went unnoticed while stale workers kept controlling tabs. Log loudly
+        // and raise a window event so diagnostics can surface it.
+        console.error('[mesovortexwx] service worker registration failed:', error);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('mesovortex:sw-registration-error', { detail: String(error) }));
+        }
         setSwState((prev) => ({
           ...(prev ?? { registered: false, controlling: false, updateFound: false, cacheName: null, error: null }),
           error: error.message,
