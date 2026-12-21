@@ -738,6 +738,16 @@ export function RadarMap({
   useEffect(() => { if (glmStatus.state === 'ready') setGlmStatusDismissed(false); }, [glmStatus.state]);
   const [liveOnlyDismissed, setLiveOnlyDismissed] = useState(false);
   const [flashDismissed, setFlashDismissed] = useState(false);
+  // Phase 37E P0 — IEM → Level II fallback.
+  const [level2FallbackActive, setLevel2FallbackActive] = useState(false);
+  const level2TileUrlRef = useRef<string>('');
+  const iemTileUrlRef = useRef<string>('');
+  const level2FallbackAttemptedRef = useRef(false);
+  function buildLevel2TileUrl(product: string, tilt: string): string | null {
+    const moment = level2MomentForProduct(product);
+    if (!moment) return null;
+    return `/api/radar/level2-tile?product=${encodeURIComponent(moment)}&tilt=${encodeURIComponent(tilt)}&z={z}&x={x}&y={y}`;
+  }
   // Phase 30B/31: Level II feed health visible on the main map (not buried in
   // the workspace drawer) so operators can see at a glance whether radar is
   // healthy, degraded, or failing.
@@ -1104,6 +1114,16 @@ export function RadarMap({
         // Show an honest status-based sentence immediately…
         setTileError(describeRadarFailure(status, context));
         if (sourceId !== RADAR_SOURCE_ID || !context.site) return;
+        // Phase 37E: when IEM tiles fail and Level II fallback is available,
+        // switch automatically so the operator still sees radar imagery.
+        if (!level2FallbackAttemptedRef.current && level2TileUrlRef.current && iemTileUrlRef.current.includes('mesonet.agron.iastate.edu')) {
+          level2FallbackAttemptedRef.current = true;
+          setLevel2FallbackActive(true);
+          // After switching, the sourcedata handler will clear the error
+          // once a Level II tile loads. Do not show a permanent error.
+          setTileError(null);
+          return;
+        }
         // …then refine it with the route's measured reason and action. The
         // volume/negative caches make this probe cheap even during an outage.
         try {
@@ -2342,6 +2362,12 @@ export function RadarMap({
         clearTimeout(tileErrorTimerRef.current);
         tileErrorTimerRef.current = null;
       }
+      // Phase 37E: when the site/product/tilt changes, try IEM first again.
+      // Only fall back to Level II if IEM tiles fail on the new context.
+      if (level2FallbackActive || level2FallbackAttemptedRef.current) {
+        setLevel2FallbackActive(false);
+        level2FallbackAttemptedRef.current = false;
+      }
       radarErrorContextRef.current = {
         site: site.radarId,
         // Probe availability with the Level II moment the tile URL actually
@@ -2516,6 +2542,7 @@ export function RadarMap({
             source: data.scanTimeSource ? String(data.scanTimeSource) : null,
           });
           pendingScanKeyRef.current = scanKey;
+          iemTileUrlRef.current = tileUrl;
         } catch {
           if (map.getLayer(rasterLayerId)) map.removeLayer(rasterLayerId);
           if (map.getSource(rasterSourceId)) map.removeSource(rasterSourceId);
@@ -2526,6 +2553,19 @@ export function RadarMap({
       }
 
       setLiveOnly(Boolean(playbackActive && !archiveAvailable));
+
+      // Pre-compute the Level II fallback URL (NOAA AWS S3, reachable when
+      // IEM is not). Stored in a ref so the tile error handler can switch
+      // to it without re-running this effect.
+      const l2Url = buildLevel2TileUrl(product, tilt);
+      if (l2Url) level2TileUrlRef.current = l2Url;
+
+      // Phase 37E: fall back to Level II tiles when IEM is unreachable.
+      // IEM tile URLs contain mesonet.agron.iastate.edu; if that host is
+      // down the radar appears broken even though the API returns 200.
+      if (level2FallbackActive && level2TileUrlRef.current) {
+        tileUrl = level2TileUrlRef.current;
+      }
 
       if (!tileUrl) return;
 
