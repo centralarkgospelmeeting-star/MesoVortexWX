@@ -18,7 +18,6 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 import uvicorn
-import httpx
 
 # Import HRRR decoder
 from hrrr_decoder import build_hrrr_url, parse_hrrr_run, extract_hrrr_sounding, HRRR_PRESSURE_LEVELS
@@ -375,11 +374,12 @@ class SharppyCalculator:
         prev_t_env = None
         prev_p_env = None
 
-        for level in valid_levels_sorted := sorted(
+        valid_levels_sorted = sorted(
             [l for l in levels if l.pressure is not None and l.tempC is not None],
             key=lambda l: l.pressure,
             reverse=True
-        ):
+        )
+        for level in valid_levels_sorted:
             p = level.pressure
             t_env = level.tempC
 

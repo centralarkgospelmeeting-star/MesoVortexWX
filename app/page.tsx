@@ -51,6 +51,7 @@ import { getCompositeSource, COMPOSITE_SOURCES } from '../lib/radar/composite-so
 import { ProductInfoBanner } from '../components/ProductInfoBanner';
 import { ReportDetailPopup, type ReportDetail } from '../components/reports/ReportDetailPopup';
 import { AtmosphericAnalysisPanel } from '../components/sounding/AtmosphericAnalysisPanel';
+import { analyzeSounding, type SoundingRequest } from '../lib/sounding/sharppy-types';
 import { HsiPanel } from '../components/hsi/HsiPanel';
 import { RadarWorkspace, type RadarOverlayKey } from '../components/RadarWorkspace';
 import { LightningWorkspace } from '../components/LightningWorkspace';
@@ -676,6 +677,52 @@ export default function MesoVortexWorkstation() {
   };
   const [hodograph3DOpen, setHodograph3DOpen] = useState(false);
   const [skewtOpen, setSkewtOpen] = useState(false);
+  const [skewtData, setSkewtData] = useState<any>(null);
+  const [skewtLoading, setSkewtLoading] = useState(false);
+
+  // Phase 39: Fetch HRRR model sounding and run SHARPpy analysis.
+  // Returns the full SoundingResponse (parameters + skewt traces + hodograph).
+  const fetchHRRRSounding = useCallback(async (lat: number, lon: number, run: string, hour: number) => {
+    setSkewtLoading(true);
+    setSkewtData(null);
+    try {
+      // Step 1: Get HRRR pressure-level sounding from Next.js API route
+      const hrrrResp = await fetch(
+        `/api/sounding/hrrr?lat=${encodeURIComponent(lat.toFixed(3))}&lon=${encodeURIComponent(lon.toFixed(3))}&run=${encodeURIComponent(run)}&hour=${hour}`,
+        { cache: 'no-store', signal: AbortSignal.timeout(120_000) }
+      );
+      if (!hrrrResp.ok) throw new Error(`HRRR request failed (${hrrrResp.status})`);
+      const hrrr = await hrrrResp.json();
+      if (!hrrr.available || !hrrr.levels?.length) {
+        throw new Error(hrrr.error || 'HRRR sounding unavailable');
+      }
+
+      // Step 2: Analyze via SHARPpy service for CAPE/CIN/LCL/LFC/EL/shear/SRH/etc.
+      const request: SoundingRequest = {
+        siteId: 'HRRR',
+        siteName: `HRRR Model Grid (${lat.toFixed(2)}°N, ${Math.abs(lon).toFixed(2)}°W)`,
+        lat,
+        lon,
+        elevationM: hrrr.elevationM,
+        observedAt: hrrr.observedAt,
+        source: 'HRRR',
+        levels: hrrr.levels.map((l: any) => ({
+          pressure: l.pressure,
+          height: l.height,
+          tempC: l.tempC,
+          dwpc: l.dwpc,
+          windDirDeg: l.windDirDeg,
+          windSpdKt: l.windSpdKt,
+        })),
+      };
+      const analysis = await analyzeSounding(request);
+      setSkewtData(analysis);
+    } catch (err: any) {
+      setSkewtData({ available: false, error: err?.message || 'HRRR sounding failed' });
+    } finally {
+      setSkewtLoading(false);
+    }
+  }, []);
   const [rotationDetection, setRotationDetection] = useState<RotationDetectionResult | null>(null);
   // Rotation markers are scan-derived diagnostics; never leave them on the map
   // after the analysis workspace is closed or the product changes.
@@ -3673,9 +3720,9 @@ export default function MesoVortexWorkstation() {
         )}
         {skewtOpen && !quadMode && !expertMode && tab === 'Radar' && (
           <SkewTCanvas
-            lat={currentSite.lat}
-            lon={currentSite.lon}
-            onClose={() => setSkewtOpen(false)}
+            data={skewtData?.skewt}
+            width={560}
+            height={700}
           />
         )}
         {camera3DOpen && !quadMode && !expertMode && tab === 'Radar' && (
@@ -3692,33 +3739,54 @@ export default function MesoVortexWorkstation() {
         )}
         {!sounding3DOpen && !hodograph3DOpen && !camera3DOpen && tab === 'Radar' && !quadMode && !expertMode && (
           <div className="absolute right-4 bottom-20 z-40 flex flex-col gap-1">
-            <button
-              type="button"
-              onClick={() => { setSounding3DOpen(true); }}
-              className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
-              title="Open 3D Sounding (observed RAOB profile)"
-              aria-label="Open 3D Sounding"
-            >
-              🎛️ 3D Sounding
-            </button>
-            <button
-              type="button"
-              onClick={() => { setHodograph3DOpen(true); }}
-              className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
-              title="Open 3D Hodograph (wind profile)"
-              aria-label="Open 3D Hodograph"
-            >
-              💨 3D Hodograph
-            </button>
-            <button
-              type="button"
-              onClick={() => { setSkewtOpen(true); }}
-              className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
-              title="Open Skew-T Log-P diagram"
-              aria-label="Open Skew-T Log-P diagram"
-            >
-              📊 Skew-T
-            </button>
+            {!skewtOpen && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => { setSounding3DOpen(true); }}
+                  className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
+                  title="Open 3D Sounding (observed RAOB profile)"
+                  aria-label="Open 3D Sounding"
+                >
+                  🎛️ 3D Sounding
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setHodograph3DOpen(true); }}
+                  className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
+                  title="Open 3D Hodograph (wind profile)"
+                  aria-label="Open 3D Hodograph"
+                >
+                  💨 3D Hodograph
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const now = new Date();
+                    const dateStr = now.toISOString().slice(0, 8);
+                    const run = `${dateStr}${String(now.getUTCHours()).padStart(2, '0')}`;
+                    await fetchHRRRSounding(currentSite.lat, currentSite.lon, run, 1);
+                    setSkewtOpen(true);
+                  }}
+                  className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
+                  title="Open Skew-T Log-P diagram (HRRR model)"
+                  aria-label="Open Skew-T Log-P diagram"
+                >
+                  📊 Skew-T
+                </button>
+              </>
+            )}
+            {skewtOpen && (
+              <button
+                type="button"
+                onClick={() => setSkewtOpen(false)}
+                className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
+                title="Close Skew-T"
+                aria-label="Close Skew-T"
+              >
+                ✕ Close
+              </button>
+            )}
           </div>
         )}
       </div>

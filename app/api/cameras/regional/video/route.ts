@@ -84,7 +84,7 @@ function isAllowedFormat(pathname: string, hostname: string): boolean {
   // extension (e.g. oktraffic.org camera poles, MoDOT HLS streams). The
   // hostname is already validated upstream, so this cannot be used as an
   // open proxy.
-  if (VIDEO_HOSTS.has(hostname) || VIDEO_HOSTS.has(url.host) ||
+  if (VIDEO_HOSTS.has(hostname) ||
       Array.from(VIDEO_HOST_SUFFIXES).some((suffix) => hostname.endsWith(suffix))) {
     return true;
   }

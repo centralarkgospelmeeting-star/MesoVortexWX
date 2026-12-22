@@ -72,8 +72,10 @@ export function SkewTCanvas({
         const rect = canvasRef.current.getBoundingClientRect();
         const x = e.clientX - rect.left;
         const y = e.clientY - rect.top;
+        const ctx = canvasRef.current.getContext('2d');
+        if (!ctx) return;
         // Convert click position back to pressure/temperature
-        const clicked = pixelToData(ctx, canvas, x, y, data);
+        const clicked = pixelToData(ctx, canvasRef.current, x, y, data);
         if (clicked) {
           onLevelClick(clicked.pressure, clicked.tempC);
         }
@@ -423,4 +425,55 @@ function moistAdiabatTemp(tStartC: number, pStart: number, pEnd: number): number
   const hDiff = -(273.15 + tStartC) * 29.3 * Math.log(pEnd / pStart);
   const tEndK = tK - gamma * hDiff;
   return tEndK - 273.15;
+}
+
+/**
+ * Convert canvas pixel coordinates back to pressure/temperature data.
+ * Reverses the Skew-T coordinate transformation.
+ */
+function pixelToData(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  x: number,
+  y: number,
+  data: {
+    pressure: number[];
+    temperature: number[];
+    dewpoint: number[];
+    parcelTrace: number[];
+    windBarbs?: Array<{ pressure: number; direction: number; speed: number }>;
+  }
+): { pressure: number; tempC: number } | null {
+  const w = canvas.width;
+  const h = canvas.height;
+
+  const marginLeft = 100;
+  const marginRight = 50;
+  const marginTop = 40;
+  const marginBottom = 60;
+
+  const plotW = w - marginLeft - marginRight;
+  const plotH = h - marginTop - marginBottom;
+  const skewPixels = plotW * 0.3;
+
+  const logP0 = Math.log(PRESSURE_BOTTOM);
+  const logP1 = Math.log(PRESSURE_TOP);
+  const logRange = logP0 - logP1;
+  const tempRange = TEMP_MAX - TEMP_MIN;
+
+  // Y pixel → pressure
+  const t = (y - marginTop) / plotH;
+  const logP = logP0 - t * logRange;
+  const pressure = Math.exp(logP);
+
+  if (pressure < PRESSURE_TOP || pressure > PRESSURE_BOTTOM) return null;
+
+  // X pixel → temperature (reverse the skew)
+  const skewOffset = skewPixels * (1 - (y - marginTop) / plotH);
+  const tNormalized = (x - marginLeft - skewOffset) / plotW;
+  const tempC = TEMP_MIN + tNormalized * tempRange;
+
+  if (tempC < TEMP_MIN - 5 || tempC > TEMP_MAX + 5) return null;
+
+  return { pressure, tempC };
 }
