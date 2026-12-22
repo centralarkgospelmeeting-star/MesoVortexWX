@@ -14,8 +14,13 @@ let serverProcess;
 let mainWindow;
 let serverOutput = '';
 let serverExitDetails = '';
+let focusWhenReady = false;
 
 app.setAppUserModelId('org.mesovortexwx.desktop');
+
+// Prevent Windows (or another launcher) from starting multiple app processes.
+// A second launch will ask the first instance to focus its existing window.
+const gotTheLock = app.requestSingleInstanceLock();
 
 function mark(label) {
   STARTUP_MARKS[label] = performance.now();
@@ -131,6 +136,13 @@ async function createWindow() {
     const total = (STARTUP_MARKS['did-finish-load'] - STARTUP_MARKS['app-ready']).toFixed(0);
     console.log(`[startup] TOTAL app-ready → did-finish-load: ${total}ms`);
   });
+
+  if (focusWhenReady && mainWindow && !mainWindow.isDestroyed()) {
+    focusWhenReady = false;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  }
 }
 
 // Any webContents created later (e.g. a stray window) gets the same rules.
@@ -139,15 +151,32 @@ app.on('web-contents-created', (event, contents) => {
   contents.on('will-navigate', blockExternalNavigation);
 });
 
-app.whenReady().then(() => {
-  mark('app-ready');
-  createWindow();
-}).catch((error) => {
-  dialog.showErrorBox('MesoVortexWX could not start', error.message);
+if (!gotTheLock) {
+  // Another MesoVortexWX process is already running. Exit without starting
+  // another local server or creating another BrowserWindow.
   app.quit();
-});
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    } else {
+      // The first instance may still be waiting for its local server.
+      focusWhenReady = true;
+    }
+  });
 
-app.on('window-all-closed', () => app.quit());
-app.on('before-quit', () => {
-  if (serverProcess && serverProcess.exitCode == null) serverProcess.kill();
-});
+  app.whenReady().then(() => {
+    mark('app-ready');
+    createWindow();
+  }).catch((error) => {
+    dialog.showErrorBox('MesoVortexWX could not start', error.message);
+    app.quit();
+  });
+
+  app.on('window-all-closed', () => app.quit());
+  app.on('before-quit', () => {
+    if (serverProcess && serverProcess.exitCode == null) serverProcess.kill();
+  });
+}
