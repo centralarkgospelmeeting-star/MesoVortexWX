@@ -14,20 +14,16 @@ export const dynamic = 'force-dynamic';
  *
  * Data source: NOAA/NCEP HRRR on AWS S3 (public, no API key required)
  *
+ * This route proxies to the SHARPpy Python service which performs
+ * GRIB2 decoding and returns decoded sounding levels.
+ *
  * Endpoint: GET /api/sounding/hrrr?lat=35.23&lon=-97.46&run=2026122112&hour=3
  *
  * Returns sounding levels in the same format as the RAOB endpoint,
  * ready for consumption by the SHARPpy analysis service.
  */
 
-const HRRR_BASE = 'https://hrrr.ncep.noaa.gov';
-const HRRR_S3 = 'https://hrrr.ncep.noaa.gov';
-
-// HRRR forecast hours available (0-18 for CONUS)
-const HRRR_FORECAST_HOURS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
-
-// HRRR vertical levels available (pressure levels in hPa)
-const HRRR_LEVELS = [1000, 975, 950, 925, 900, 875, 850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200, 150, 100, 50];
+const SHARPPY_SERVICE_URL = process.env.NEXT_PUBLIC_SHARPPY_SERVICE_URL || 'http://localhost:8000';
 
 type HRRRLevel = {
   pressure: number;
@@ -52,29 +48,6 @@ type SoundingResponse = {
 };
 
 /**
- * Parse HRRR GRIB2 data to extract sounding at nearest grid point.
- * In production, this would use a GRIB2 decoder (e.g., eccodes or pygrib).
- * For now, we construct the URL pattern and return a structured response
- * indicating the data source, with actual data extraction to be implemented
- * against the NOAA HRRR AWS S3 archive.
- */
-function buildHRRRUrl(
-  run: string,     // YYYYMMDDHH
-  hour: number,    // Forecast hour
-  level: number    // Pressure level in hPa
-): string {
-  // HRRR CONUS files on AWS S3:
-  // https://hrrr.ncep.noaa.gov/hrrr.YYYYMMDD/conus/hrrr.tHHZ.wrfnatcfXX.grib2
-  // or via NOMADS:
-  // https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr.pl?file=hrrr.tHHZ.wrfnatcfXX.grib2&lev_1000_mb=on&var_UGRD=on&var_VGRD=on&var_TMP=on&var_DPT=on&dir=%2Fhrrr.YYYYMMDD%2Fconus
-  const dateStr = run.slice(0, 8);  // YYYYMMDD
-  const hourStr = run.slice(8, 10); // HH
-  const fxx = String(hour).padStart(2, '0');
-
-  return `https://hrrr.ncep.noaa.gov/hrrr.${dateStr}/conus/hrrr.t${hourStr}z.wrfnatcf${fxx}.grib2`;
-}
-
-/**
  * Find nearest HRRR grid point to given lat/lon.
  * HRRR CONUS grid: 0.03° resolution, approximately 3 km.
  * Latitude range: ~15°N to 55°N, Longitude: ~130°W to 60°W
@@ -95,48 +68,6 @@ function findNearestGridPoint(lat: number, lon: number): { lat: number; lon: num
   const gridLon = Math.round((clampedLon - lonMin) / resolution) * resolution + lonMin;
 
   return { lat: gridLat, lon: gridLon };
-}
-
-/**
- * Simulate extracting sounding from HRRR at a grid point.
- * In production, this would download and parse the GRIB2 file.
- * For now, returns a structured response indicating the data source
- * with placeholder data marked as model output.
- */
-function extractHRRRSounding(
-  lat: number,
-  lon: number,
-  run: string,
-  hour: number
-): SoundingResponse {
-  const gridPoint = findNearestGridPoint(lat, lon);
-  const levels: HRRRLevel[] = [];
-
-  // For each HRRR pressure level, construct a synthetic sounding level
-  // In production, this would read actual GRIB2 data
-  for (const p of HRRR_LEVELS) {
-    levels.push({
-      pressure: p,
-      height: 0,          // Would come from GRIB geopotential height
-      tempC: null,        // Would come from GRIB temperature
-      dwpc: null,         // Would come from GRIB dewpoint
-      windDirDeg: null,   // Would come from GRIB wind components
-      windSpdKt: null,
-    });
-  }
-
-  return {
-    available: false, // Not yet implemented - no actual data extraction
-    siteId: 'HRRR',
-    siteName: 'HRRR Model Grid',
-    lat: gridPoint.lat,
-    lon: gridPoint.lon,
-    elevationM: null,
-    observedAt: `${run} +${hour}h`,
-    source: 'HRRR',
-    levels,
-    error: 'HRRR sounding extraction not yet implemented - requires GRIB2 decoding',
-  };
 }
 
 /**
@@ -174,6 +105,7 @@ export async function GET(request: NextRequest) {
   }
 
   // Validate forecast hour
+  const HRRR_FORECAST_HOURS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
   if (!Number.isFinite(hour) || hour < 0 || hour > 18 || !HRRR_FORECAST_HOURS.includes(hour)) {
     return NextResponse.json(
       { available: false, error: `Invalid forecast hour. Valid hours: ${HRRR_FORECAST_HOURS.join(', ')}` },
@@ -182,9 +114,23 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const result = extractHRRRSounding(lat, lon, runStr, hour);
+    // Call the SHARPpy Python service for HRRR data extraction
+    const hrrrUrl = `${SHARPPY_SERVICE_URL}/api/sounding/hrrr?lat=${encodeURIComponent(lat.toString())}&lon=${encodeURIComponent(lon.toString())}&run=${encodeURIComponent(runStr)}&hour=${hour}`;
+    
+    const resp = await fetch(hrrrUrl, {
+      method: 'GET',
+      headers: { 'Accept': 'application/json' },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(30_000),
+    });
 
-    return NextResponse.json(result, {
+    if (!resp.ok) {
+      throw new Error(`HRRR service returned ${resp.status}`);
+    }
+
+    const data = await resp.json();
+
+    return NextResponse.json(data, {
       headers: {
         'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
         'Access-Control-Allow-Origin': '*',
@@ -193,7 +139,7 @@ export async function GET(request: NextRequest) {
   } catch (err: any) {
     return NextResponse.json(
       { available: false, error: String(err?.message || err), source: 'HRRR' },
-      { status: 500, headers: { 'Cache-Control': 'no-store' } }
+      { status: 502, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }

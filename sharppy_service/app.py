@@ -12,12 +12,19 @@ License: SHARPpy is open source. See https://github.com/sharppy/SHARPpy
 import math
 import logging
 from typing import List, Optional, Dict, Any, Tuple
-from datetime import datetime
+from datetime import datetime, timedelta
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 import uvicorn
+import httpx
+
+# Import HRRR decoder
+from hrrr_decoder import build_hrrr_url, parse_hrrr_run, extract_hrrr_sounding, HRRR_PRESSURE_LEVELS
+
+# HRRR forecast hours available (0-18 for CONUS)
+HRRR_FORECAST_HOURS = list(range(0, 19))  # 0 through 18
 
 # Try to import SHARPpy; fall back to built-in calculations if not available
 try:
@@ -862,5 +869,95 @@ async def analyze_sounding(request: SoundingRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+@app.get("/api/sounding/hrrr")
+async def get_hrrr_sounding(
+    lat: float,
+    lon: float,
+    run: str = None,
+    hour: int = 1
+):
+    """
+    Get HRRR model sounding at a given lat/lon for a specific run and forecast hour.
+    
+    Args:
+        lat: Latitude in degrees N
+        lon: Longitude in degrees E
+        run: HRRR run string YYYYMMDDHH (optional, defaults to latest)
+        hour: Forecast hour (0-18)
+    
+    Returns:
+        Sounding data from HRRR model
+    """
+    try:
+        # Validate coordinates
+        if not math.isfinite(lat) or not math.isfinite(lon) or abs(lat) > 90 or abs(lon) > 180:
+            raise HTTPException(status_code=400, detail="Valid lat and lon are required")
+        
+        # Determine run time
+        if run:
+            run_str = run
+        else:
+            now = datetime.utcnow()
+            date_str = now.strftime("%Y%m%d")
+            run_str = f"{date_str}{now.hour:02d}"
+        
+        # Validate forecast hour
+        if not math.isfinite(hour) or hour < 0 or hour > 18 or hour not in HRRR_FORECAST_HOURS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid forecast hour. Valid hours: {HRRR_FORECAST_HOURS}"
+            )
+        
+        # Build URL and extract sounding
+        url = build_hrrr_url(run_str[:8], int(run_str[8:10]), hour)
+        
+        try:
+            result = extract_hrrr_sounding(url, lat, lon, hour)
+        except Exception as e:
+            logger.error(f"HRRR extraction error: {e}")
+            raise HTTPException(status_code=502, detail=f"HRRR data extraction failed: {e}")
+        
+        if not result["available"]:
+            return {
+                "available": False,
+                "siteId": "HRRR",
+                "siteName": "HRRR Model Grid",
+                "lat": lat,
+                "lon": lon,
+                "elevationM": None,
+                "observedAt": f"{run_str} +{hour}h",
+                "source": "HRRR",
+                "levels": [],
+                "error": result.get("error", "HRRR data unavailable")
+            }
+        
+        # Convert HRRR levels to SoundingLevel format
+        levels = []
+        for lvl in result["levels"]:
+            levels.append(SoundingLevel(
+                pressure=lvl["pressure"],
+                height=lvl.get("height"),
+                tempC=lvl.get("tempC"),
+                dwpc=lvl.get("dwpc"),
+                windDirDeg=lvl.get("windDirDeg"),
+                windSpdKt=lvl.get("windSpdKt")
+            ))
+        
+        return {
+            "available": True,
+            "siteId": "HRRR",
+            "siteName": "HRRR Model Grid",
+            "lat": lat,
+            "lon": lon,
+            "elevationM": None,
+            "observedAt": f"{run_str} +{hour}h",
+            "source": "HRRR",
+            "levels": levels,
+            "error": None
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("Error fetching HRRR sounding")
+        raise HTTPException(status_code=500, detail=str(e))

@@ -225,7 +225,7 @@ function drawSkewT(
     const points: { x: number; y: number }[] = [];
     for (let p = PRESSURE_BOTTOM; p >= PRESSURE_TOP; p -= 25) {
       // Approximate moist adiabat (simplified)
-      const tAtP = moistAdiabatTemp(t0, p_start: 1000, p_end: p);
+      const tAtP = moistAdiabatTemp(t0, 1000, p);
       if (tAtP === null || tAtP < TEMP_MIN - 10 || tAtP > TEMP_MAX + 10) continue;
       const x = tToX(tAtP, p);
       const y = pToY(p);
