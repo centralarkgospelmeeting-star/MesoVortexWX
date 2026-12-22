@@ -223,6 +223,11 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
             <span className={`rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-bold ${stateColor(data.state)}`}>
               {data.status || 'Live'}
             </span>
+            {data.cameraType && (
+              <span className={`rounded border border-slate-700 bg-amber-900/40 px-2 py-0.5 text-[10px] font-bold text-amber-200`}>
+                {data.cameraType}
+              </span>
+            )}
             {data.route && (
               <span className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-300">
                 {data.route}

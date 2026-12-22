@@ -74,12 +74,21 @@ function parseManifest(text: string, baseUrl: string): string {
     .join('\n');
 }
 
-function isAllowedFormat(pathname: string): boolean {
+function isAllowedFormat(pathname: string, hostname: string): boolean {
   const p = pathname.toLowerCase();
+  // Recognized video/manifest extensions are always allowed.
   if (p.endsWith('.m3u8') || p.endsWith('.mpd') || p.endsWith('.amp')) return true;
   if (p.includes('media.amp')) return true;
-  // HLS/DASH media playlists and segment files.
-  return /\.(mp4|webm|ogg|ts|m4s|m4v|aac|key|vtt|cmfv|cmfa)$/i.test(p);
+  if (/\.(mp4|webm|ogg|ts|m4s|m4v|aac|key|vtt|cmfv|cmfa)$/i.test(p)) return true;
+  // Allow listed video hosts to serve stream URLs without a recognized
+  // extension (e.g. oktraffic.org camera poles, MoDOT HLS streams). The
+  // hostname is already validated upstream, so this cannot be used as an
+  // open proxy.
+  if (VIDEO_HOSTS.has(hostname) || VIDEO_HOSTS.has(url.host) ||
+      Array.from(VIDEO_HOST_SUFFIXES).some((suffix) => hostname.endsWith(suffix))) {
+    return true;
+  }
+  return false;
 }
 
 function rateLimitedJson(provider: string, host: string, retryAfterMs: number, retryCount: number) {
@@ -130,7 +139,7 @@ export async function GET(req: NextRequest) {
   const isDash = pathname.endsWith('.mpd');
   const isMjpeg = pathname.endsWith('.amp') || pathname.includes('media.amp');
 
-  if (!isAllowedFormat(url.pathname)) {
+  if (!isAllowedFormat(url.pathname, hostname)) {
     return NextResponse.json({ error: 'DATA UNAVAILABLE - unsupported video format' }, { status: 400 });
   }
 

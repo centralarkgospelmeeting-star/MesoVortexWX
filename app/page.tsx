@@ -11,6 +11,7 @@ import { VolumeScanInspector } from '../components/radar/VolumeScanInspector';
 import { VolumetricRadar } from '../components/radar/VolumetricRadar';
 import { Sounding3D } from '../components/sounding/Sounding3D';
 import { Hodograph3D } from '../components/sounding/Hodograph3D';
+import { SkewTCanvas } from '../components/sounding/SkewTCanvas';
 import { WeatherWiseRadarCard } from '../components/WeatherWiseRadarCard';
 import { MesoAIPanel } from '../components/MesoAIPanel';
 import { ToolboxPanel, type ToolMode } from '../components/map-tools/ToolboxPanel';
@@ -674,6 +675,7 @@ export default function MesoVortexWorkstation() {
     IA: 'KDMX', FL: 'KTBW', GA: 'KFFC', KY: 'KPAH',
   };
   const [hodograph3DOpen, setHodograph3DOpen] = useState(false);
+  const [skewtOpen, setSkewtOpen] = useState(false);
   const [rotationDetection, setRotationDetection] = useState<RotationDetectionResult | null>(null);
   // Rotation markers are scan-derived diagnostics; never leave them on the map
   // after the analysis workspace is closed or the product changes.
@@ -3669,10 +3671,23 @@ export default function MesoVortexWorkstation() {
             onClose={() => setHodograph3DOpen(false)}
           />
         )}
+        {skewtOpen && !quadMode && !expertMode && tab === 'Radar' && (
+          <SkewTCanvas
+            lat={currentSite.lat}
+            lon={currentSite.lon}
+            onClose={() => setSkewtOpen(false)}
+          />
+        )}
         {camera3DOpen && !quadMode && !expertMode && tab === 'Radar' && (
           <VolumetricRadar
             siteId={STATE_TO_SITE[camera3DState] || 'KLZK'}
             onExit={() => setCamera3DOpen(false)}
+          />
+        )}
+        {tab === '3D Radar' && !quadMode && !expertMode && !sounding3DOpen && !hodograph3DOpen && (
+          <VolumetricRadar
+            siteId={currentSite.id}
+            onExit={() => { setTab('Radar'); }}
           />
         )}
         {!sounding3DOpen && !hodograph3DOpen && !camera3DOpen && tab === 'Radar' && !quadMode && !expertMode && (
@@ -3694,6 +3709,15 @@ export default function MesoVortexWorkstation() {
               aria-label="Open 3D Hodograph"
             >
               💨 3D Hodograph
+            </button>
+            <button
+              type="button"
+              onClick={() => { setSkewtOpen(true); }}
+              className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
+              title="Open Skew-T Log-P diagram"
+              aria-label="Open Skew-T Log-P diagram"
+            >
+              📊 Skew-T
             </button>
           </div>
         )}

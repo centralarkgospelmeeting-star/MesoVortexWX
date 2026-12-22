@@ -71,6 +71,7 @@ export function Hodograph3D({
   const [currentLon, setCurrentLon] = useState(lon);
   const [stormMotion, setStormMotion] = useState<{ dirDeg: number | null; speedKt: number | null } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const mountedRef = useRef(false);
 
   const fetchSounding = useCallback(async () => {
     setLoading(true);
@@ -83,19 +84,23 @@ export function Hodograph3D({
       if (!response.ok) throw new Error(`Sounding request failed (${response.status})`);
       const result = (await response.json()) as SoundingData;
       if (!result.available) throw new Error(result.error || 'Sounding unavailable');
+      if (!mountedRef.current) return;
       setData(result);
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : 'Failed to load hodograph');
     } finally {
+      if (!mountedRef.current) return;
       setLoading(false);
     }
-  }, [currentLat, currentLon, refreshKey]);
+  }, [currentLat, currentLon, refreshKey, mountedRef]);
 
   useEffect(() => {
     void fetchSounding();
   }, [fetchSounding]);
 
   useEffect(() => {
+    mountedRef.current = true;
     const container = containerRef.current;
     if (!container) return;
 
@@ -175,6 +180,7 @@ export function Hodograph3D({
     animate();
 
     return () => {
+      mountedRef.current = false;
       controls.dispose();
       renderer.dispose();
       container.removeChild(renderer.domElement);
@@ -189,14 +195,19 @@ export function Hodograph3D({
     if (!data || !rendererRef.current || !sceneRef.current) return;
 
     // Clear previous hodograph geometry (keep axis/rings).
-    sceneRef.current.traverse((obj) => {
-      if (obj.userData?.hodo && obj.userData?.kind !== 'base') {
-        sceneRef.current!.remove(obj);
-        const mesh = obj as THREE.Mesh | THREE.Line | THREE.Points;
-        if (mesh.geometry) (mesh.geometry as THREE.BufferGeometry).dispose();
-        if (mesh.material) (mesh.material as THREE.Material).dispose();
-      }
-    });
+    try {
+      sceneRef.current!.traverse((obj) => {
+        if (obj.userData?.hodo && obj.userData?.kind !== 'base') {
+          sceneRef.current!.remove(obj);
+          const mesh = obj as THREE.Mesh | THREE.Line | THREE.Points;
+          if (mesh.geometry) (mesh.geometry as THREE.BufferGeometry).dispose();
+          if (mesh.material) (mesh.material as THREE.Material).dispose();
+        }
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to render hodograph geometry');
+      return;
+    }
 
     const levels = (data.levels || [])
       .filter((l) => l.heightM != null && l.windSpdKt != null && l.windDirDeg != null && Number.isFinite(l.heightM) && Number.isFinite(l.windSpdKt) && Number.isFinite(l.windDirDeg))

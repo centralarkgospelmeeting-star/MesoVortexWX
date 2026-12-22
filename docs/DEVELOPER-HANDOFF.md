@@ -361,3 +361,116 @@ Run individually or via `npm run test:verify`:
 - **Server not responding:** Check `lsof -ti:3000`, restart with `npm run dev`
 - **Service worker stale:** Check `caches.keys()` in DevTools, old caches purge on new build
 - **Radar not loading:** Check `/api/build-info` for feed health; IEM may be unreachable — Level II fallback is automatic
+- **3D Radar not showing:** Click the "3D Radar" tab in the layer bar (top of workstation) — it opens the volumetric Level II viewer directly from NOAA AWS S3 (reachable even when IEM is down)
+- **Hodograph crash:** If the 3D Hodograph fails to load, check that `/api/sounding/nearest` is reachable and the site has weather balloon data
+
+---
+
+## Phase 38 — Camera Network Expansion
+
+### Verified Camera Sources (14 states)
+
+| State | Cameras | Media Type | Source | Status |
+|-------|---------|------------|--------|--------|
+| AR | ~500 | Still images | iDrive Arkansas | WORKING |
+| TX | ~185 | Still images | TxDOT/Windy | WORKING |
+| TN | ~100 | Still images | TDOT SmartWay | WORKING |
+| MO | ~100 | HLS video only | MoDOT | WORKING (video only) |
+| OK | ~100 | HLS/MJPEG video | oktraffic.org | WORKING (video only) |
+| IA | ~400 | Still + HLS | Iowa DOT | WORKING |
+| FL | ~100 | Still images | FL511 | WORKING |
+| KY | Location only | None | KYTC | LOCATION ONLY |
+| GA | ~100 | Still images | GDOT NaviGAtor | WORKING |
+| MN | ~1,550 | HLS + JPEG | Minnesota 511x | WORKING |
+| NY | ~2,900 | HLS + JPEG | 511NY / NYC DOT | WORKING |
+| ND | ~800 | Still images | NDDOT | WORKING |
+| SD | ~170 | Still images | SD 511/Iteris | WORKING |
+| MS | ~490 | Location only | MDOT | LOCATION ONLY |
+
+**BLOCKED camera providers:**
+- Louisiana 511LA — requires API key (removed)
+- FAA WeatherCams — requires authentication
+- ALERTCalifornia — CloudFront blocked
+- WebCOOS — requires Mapbox token
+
+### New Camera Sources Under Investigation
+
+#### Canadian Radar Expansion (P1)
+**Status: Research in progress**
+
+Environment Canada (ECCC) publishes radar data through the MSC Open Data portal:
+- Provider: Environment and Climate Change Canada (ECCC) / Meteorological Service of Canada
+- Data type: NEXRAD-style radar reflectivity (PRECIP-ET, CAPPI products)
+- Coverage: Canadian radar network (~30 sites)
+- License: Open Government Licence - Canada
+- Format: GIF tiles
+- Update frequency: ~10 minutes
+
+**Access pattern (to be verified):** `https://dd.weather.gc.ca/radar/[product]/[site_id]/[timestamp].gif`
+
+**Status:** NOT YET IMPLEMENTED — requires URL pattern verification and integration testing.
+
+#### Mexican Radar Research (P2)
+**Status: Research pending**
+
+Investigation needed into:
+- CONAGUA (Comisión Nacional del Agua) radar network
+- SMN (Servicio Meteorológico Nacional) radar data
+- Coverage, products, public access, licensing
+
+**Status:** NOT YET INVESTIGATED
+
+---
+
+## 16. Testing Instructions
+
+### Pre-commit verification
+```bash
+npm run typecheck      # tsc --noEmit
+npm run test:verify    # All 50+ test suites
+npm run build          # Production build
+```
+
+### Browser acceptance
+1. Open http://localhost:3000
+2. Verify map renders with basemap
+3. Enable cameras (menu → Show Weather & Traffic Cameras)
+4. Verify camera markers appear on map
+5. Click a camera — verify image/video modal opens
+6. Switch radar products — verify imagery changes
+7. Switch to 3D Radar — verify volumetric point cloud renders
+8. Switch to Outlooks — verify SPC polygons appear
+9. Reload page — verify workstation restores correctly
+
+### Test suites (50+ individual scripts)
+Run individually or via `npm run test:verify`:
+- `test-capability-matrix` — Radar product availability
+- `test-satellite-capability-matrix` — Satellite provider verification
+- `test-observation-capabilities` — Observation network verification
+- `test-severe-capabilities` — Severe weather product verification
+- `test-spring-camera-expansion` — 14-state camera coverage
+- `test-phase35-3d-radar` — 3D radar contracts
+- `test-blank-screen-guard` — Hydration shell integrity
+- And 45+ more...
+
+### Known camera API failures to monitor
+- `api/nexrad/frames?site=MIA` — 404 (known NEXRAD data gap)
+- `api/mping` — 503 (upstream MesoPIPE outage)
+- `api/surface/awos` / `api/surface/mesonet` — 502 (upstream Iowa Mesonet outage)
+- IEM RIDGE tiles — may be unreachable from some networks; Level II fallback is automatic
+
+---
+
+## 17. Release Process
+
+1. Create feature branch from `main`
+2. Implement changes
+3. Run `npm run typecheck`, `npm run test:verify`, `npm run build`
+4. Verify in browser (manual acceptance)
+5. Commit with descriptive message
+6. Push to `origin/main`
+7. For Windows release: `npm run dist:windows`
+
+---
+
+## 18. Support
