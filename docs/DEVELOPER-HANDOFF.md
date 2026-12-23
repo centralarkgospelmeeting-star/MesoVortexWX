@@ -473,4 +473,76 @@ Run individually or via `npm run test:verify`:
 
 ---
 
+## 19. Phase 41 — Advanced Radar Analysis & Storm X-Ray
+
+### Storm X-Ray Workstation (`components/radar/StormXRay.tsx`)
+
+Click any point on the radar map (right-click) to open the Storm X-Ray
+interrogation workstation. Seven synchronized analysis panels provide
+real-time storm diagnostics from verified upstream sources:
+
+| Panel | Data Source | Products |
+|-------|-------------|----------|
+| Reflectivity | `/api/radar/vertical-profile` | NEXRAD Level II reflectivity by sweep |
+| Velocity | `/api/radar/vertical-profile` | NEXRAD Level II velocity by sweep |
+| Dual Polarization | `/api/radar/storm-analysis` | CC, ZDR, KDP moment statistics |
+| Rotation Analysis | `/api/radar/storm-analysis` | Couplets, azimuthal shear, NROT-style |
+| Hail Analysis | MRMS tiles | MESH, SHI, VIL, VIL Density |
+| Lightning | `/api/lightning/glm` | GOES-R GLM optical flashes (5 min) |
+| Atmospheric Environment | `/api/sounding/hrrr`, `/api/sounding/nearest` | HRRR pinpoint + observed RAOB |
+
+### Data Sources (all verified live)
+
+| Provider | Endpoint | Products | Status |
+|----------|----------|----------|--------|
+| NOAA NEXRAD Level II | `/api/radar/level2-tile` | sr_ref, sr_vel, cc, zdr, kdp, sw, phi | WORKING |
+| NOAA MRMS | `/api/radar/mrms-tile` | mesh, azshear, vil, tops, qpe, rate | WORKING |
+| NOAA GOES-R GLM | `/api/lightning/glm` | Optical flash density | WORKING |
+| NOAA HRRR | `/api/sounding/hrrr` | Pinpoint model soundings | WORKING |
+| IEM RAOB | `/api/sounding/nearest` | Nearest observed sounding | WORKING |
+
+### Verified Radar Sites (5-site spot check)
+
+| Site | Product | Scan Time | Status |
+|------|---------|-----------|--------|
+| KLZK (Little Rock) | sr_ref | 2026-12-23T02:22Z | WORKING |
+| KTLX (Oklahoma City) | sr_ref | 2026-12-23T02:20Z | WORKING |
+| KSGF (Springfield) | sr_ref | 2026-12-23T02:21Z | WORKING |
+| KFWS (Dallas/Fort Worth) | sr_ref | 2026-12-23T02:19Z | WORKING |
+| KDGX (Jackson) | sr_ref | 2026-12-23T02:21Z | WORKING |
+
+### Multi-Panel Radar (Expert Mode)
+
+Expert mode (`tab` → Expert) supports 2, 3, or 4 independent panes with:
+- Independent radar site per pane
+- Independent product per pane
+- Independent tilt per pane
+- Synchronized or independent map navigation
+- Comparison workflows (Reflectivity + Velocity, Reflectivity + CC, etc.)
+
+### Radar Capability Matrix (`lib/radar/capability-matrix.ts`)
+
+28 radar products catalogued with:
+- Source type and endpoint
+- Availability status (WORKING/PARTIAL/UNAVAILABLE)
+- Archive support and playback capability
+- Data honesty declarations (real/substitute/synthetic)
+- Verification level and evidence
+
+### Testing
+
+```bash
+npx tsc --noEmit          # TypeScript type check
+npm run test:verify       # All test suites (50+)
+npm run build             # Production build
+```
+
+Key test suites for Phase 41:
+- `test-capability-matrix` — Radar product availability (28 entries)
+- `test-phase35-3d-radar` — 3D/4D radar contracts (37 checks)
+- `test-radar-render-config` — Radar render config integrity
+- `test-sounding-capabilities` — Sounding capability verification (251 entries)
+
+---
+
 ## 18. Support
