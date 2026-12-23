@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, utilityProcess } = require('electron');
+const { app, BrowserWindow, dialog, utilityProcess, ipcMain } = require('electron');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -25,11 +25,20 @@ app.setAppUserModelId('org.mesovortexwx.desktop');
 // --- Python SHARPpy service paths ---
 const isDev = process.env.NODE_ENV !== 'production' || !app.isPackaged;
 const PYTHON_DIR = isDev
-  ? path.join(process.resourcesPath, '..', 'sharppy_service')
+  ? path.join(process.cwd(), 'sharppy_service')
   : path.join(process.resourcesPath, 'python');
 const PYTHON_EXE = isDev
-  ? path.join(process.cwd(), 'sharppy_service', 'venv', 'bin', 'python')
-  : path.join(PYTHON_DIR, process.platform === 'win32' ? 'python.exe' : 'bin/python');
+  ? path.join(
+      process.cwd(),
+      'sharppy_service',
+      'venv',
+      process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'
+    )
+  : path.join(
+      PYTHON_DIR,
+      'venv',
+      process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'
+    );
 const PYTHON_SCRIPT = path.join(PYTHON_DIR, 'app.py');
 
 // Prevent Windows (or another launcher) from starting multiple app processes.
@@ -164,7 +173,7 @@ async function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      preload: path.join(__dirname, 'preload.cjs')
     }
   });
   mark('window-created');
@@ -224,5 +233,15 @@ if (!gotTheLock) {
   app.on('before-quit', () => {
     if (serverProcess && serverProcess.exitCode == null) serverProcess.kill();
     if (pythonProcess && pythonProcess.exitCode == null) pythonProcess.kill();
+  });
+
+  // IPC handler: expose service status to renderer
+  ipcMain.handle('get-service-status', async () => {
+    return {
+      nextRunning: serverProcess !== null && serverProcess.exitCode == null,
+      pythonRunning: pythonProcess !== null && pythonProcess.exitCode == null,
+      nextPort: PORT,
+      sharppyPort: SHARPPY_PORT,
+    };
   });
 }

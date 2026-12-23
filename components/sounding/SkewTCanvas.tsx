@@ -40,6 +40,8 @@ interface SkewTCanvasProps {
     cin?: number;           // J/kg (negative)
     freezingLevelPressure?: number; // hPa where T=0
   };
+  /** Error message when data is unavailable (e.g. Python service failure). */
+  error?: string | null;
   width?: number;
   height?: number;
   onLevelClick?: (pressure: number, tempC: number) => void;
@@ -55,6 +57,7 @@ const SKEW_DEG_PER_DECADE = 45; // °C of skew per pressure decade
 export function SkewTCanvas({
   data,
   params,
+  error,
   width = 560,
   height = 700,
   onLevelClick,
@@ -86,13 +89,29 @@ export function SkewTCanvas({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !data) return;
+    if (!canvas) return;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    // Phase 40C error handling: if data is unavailable or there's an error,
+    // draw an honest message instead of a blank or misleading chart.
+    if (error || !data) {
+      ctx.fillStyle = '#08101c';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = error ? '#f87171' : '#fbbf24';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(error || 'NO SOUNDING DATA', canvas.width / 2, canvas.height / 2 - 10);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '12px sans-serif';
+      ctx.fillText(error ? 'Scientific calculation unavailable' : 'Temperature/pressure levels unavailable', canvas.width / 2, canvas.height / 2 + 10);
+      ctx.textAlign = 'left';
+      return;
+    }
+
     drawSkewT(ctx, canvas, data, params, hover);
-  }, [data, params, width, height, hover]);
+  }, [data, params, width, height, hover, error]);
 
   return (
     <canvas

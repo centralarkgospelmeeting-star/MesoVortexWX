@@ -228,7 +228,14 @@ function parcelEnergy(levels: SoundingLevel[], start: { tempC: number; dewC: num
     .sort((a, b) => (a.heightM as number) - (b.heightM as number));
   if (!surface.length) return { cape: 0, cin: 0, lfcM: null, elM: null };
   const origin = surface[0];
-  const lclM = liftedCondensationLevelM(start.tempC, start.dewC);
+  const surfaceHeight = origin.heightM as number;
+  // Phase 40C correctness: liftedCondensationLevelM returns height AGL above
+  // the surface parcel. Compare against absolute height (ASL) by adding the
+  // surface elevation. Previously lclM (AGL) was compared directly against
+  // heightM (ASL), so the dry-adiabatic layer below LCL was never entered and
+  // CIN was severely underestimated.
+  const lclM_agl = liftedCondensationLevelM(start.tempC, start.dewC);
+  const lclM = surfaceHeight + lclM_agl;
   let parcelT = start.tempC;
   let cape = 0;
   let cin = 0;
@@ -467,7 +474,10 @@ export function parcelPath(levels: SoundingLevel[], start: { tempC: number; dewC
   const surface = levels.filter((l) => l.heightM !== null && l.tempC !== null && (l.heightM as number) <= ceiling)
     .sort((a, b) => (a.heightM as number) - (b.heightM as number));
   if (!surface.length) return [];
-  const lclM = liftedCondensationLevelM(start.tempC, start.dewC);
+  const surfaceHeight = surface[0].heightM as number;
+  // Phase 40C: lclM is AGL above surface; convert to ASL for height comparison.
+  const lclM_agl = liftedCondensationLevelM(start.tempC, start.dewC);
+  const lclM = surfaceHeight + lclM_agl;
   let parcelT = start.tempC;
   let prevHeight = surface[0].heightM as number;
   const out: Array<{ heightM: number; tempC: number }> = [{ heightM: prevHeight, tempC: parcelT }];

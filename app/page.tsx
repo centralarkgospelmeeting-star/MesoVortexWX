@@ -3781,6 +3781,7 @@ export default function MesoVortexWorkstation() {
                 skewtData?.skewt?.temperature
               ) ?? undefined,
             }}
+            error={skewtData?.error ?? null}
             width={560}
             height={700}
           />
