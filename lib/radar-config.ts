@@ -222,6 +222,12 @@ export const RADAR_SITES: RadarSite[] = [
 export const NEXRAD_SITE_LIST = RADAR_SITES.filter((s) => s.network === 'NEXRAD');
 export const TDWR_SITE_LIST = RADAR_SITES.filter((s) => s.network === 'TDWR');
 
+/** Find a radar site by its 4-letter ID (case-insensitive). */
+export function getRadarSiteById(siteId: string): RadarSite | null {
+  const id = siteId.trim().toUpperCase();
+  return RADAR_SITES.find((s) => s.id === id) ?? null;
+}
+
 export type { RadarProductKey, RadarProductDef, FrameProvenance } from './product-registry';
 export { RADAR_PRODUCTS, getProductDef } from './product-registry';
 

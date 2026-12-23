@@ -24,7 +24,8 @@ import { AFDWorkspace } from '../components/AFDWorkspace';
 import { MCDModal } from '../components/MCDModal';
 import { SatelliteHistoryPanel } from '../components/satellite/SatelliteHistoryPanel';
 import { AlertSettingsPanel } from '../components/AlertSettingsPanel';
-import { RADAR_SITES } from '../lib/radar-config';
+import { RADAR_SITES, getRadarSiteById } from '../lib/radar-config';
+import { StormXRay } from '../components/radar/StormXRay';
 import { isDaytimeAt, sunTimes } from '../lib/solar';
 import { getRadarCapability } from '../lib/radar/capability-matrix';
 import { useFastAlerts } from '../lib/alerts/use-fast-alerts';
@@ -681,6 +682,19 @@ export default function MesoVortexWorkstation() {
   const [skewtLoading, setSkewtLoading] = useState(false);
   const [hodographData, setHodographData] = useState<{ levels: any[]; source: string; validAt: string | null } | null>(null);
   const [forecastHour, setForecastHour] = useState(1);
+
+  // Phase 41D: Storm X-Ray interrogation workstation
+  const [stormXRayOpen, setStormXRayOpen] = useState(false);
+  const [selectedStorm, setSelectedStorm] = useState<{
+    lat: number;
+    lon: number;
+    siteId: string;
+    siteName: string;
+    product: string;
+    timestamp: string | null;
+    rangeKm?: number | null;
+    bearingDegrees?: number | null;
+  } | null>(null);
 
   // Phase 39: Fetch HRRR model sounding and run SHARPpy analysis.
   // Returns the full SoundingResponse (parameters + skewt traces + hodograph).
@@ -2536,6 +2550,20 @@ export default function MesoVortexWorkstation() {
       setSelectedAlertId(null);
       setLocationContext(null);
       if (alertSettings.sidebarAutoHide && !alertSettings.sidebarPinned) setAlertsOpen(false);
+
+      // Phase 41D: right-click on the map opens Storm X-Ray for the clicked
+      // location using the nearest radar site.
+      const site = getRadarSiteById(radarSite) || RADAR_SITES[0];
+      const nearest = nearestRadarSite(lat, lon, { network: 'NEXRAD' })?.site ?? site;
+      setSelectedStorm({
+        lat,
+        lon,
+        siteId: nearest.id,
+        siteName: nearest.name,
+        product: tab === 'Composite' ? compositeProduct : product,
+        timestamp: null,
+      });
+      setStormXRayOpen(true);
     },
     onCursorMove: (lat: number, lon: number) => setCursor({ lat, lon }),
     onSoundingPoint: (lat: number, lon: number) => {
@@ -3784,6 +3812,13 @@ export default function MesoVortexWorkstation() {
             error={skewtData?.error ?? null}
             width={560}
             height={700}
+          />
+        )}
+        {stormXRayOpen && selectedStorm && !quadMode && !expertMode && tab === 'Radar' && (
+          <StormXRay
+            open={stormXRayOpen}
+            storm={selectedStorm}
+            onClose={() => setStormXRayOpen(false)}
           />
         )}
         {camera3DOpen && !quadMode && !expertMode && tab === 'Radar' && (
