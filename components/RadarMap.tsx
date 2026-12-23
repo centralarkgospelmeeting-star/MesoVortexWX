@@ -72,7 +72,7 @@ import type { SurfaceLayerId, StationPlot } from '../lib/surface/types';
 // (scripts/copy-maplibre-worker.mjs copies it on install).
 maplibregl.setWorkerUrl('/maplibre/maplibre-gl-worker.mjs');
 
-export type ModeTab = 'Radar' | '3D Radar' | 'Composite' | 'Satellite' | 'Models' | 'Outlooks';
+export type ModeTab = 'Radar' | '3D Radar' | 'Composite' | 'Satellite' | 'Outlooks' | 'Models' | 'Soundings';
 export type BasemapType = 'satellite-streets' | 'custom-weather' | 'mapbox' | 'satellite' | 'hybrid' | 'light';
 export type BasemapId = BasemapType;
 

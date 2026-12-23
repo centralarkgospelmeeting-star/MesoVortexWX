@@ -12,7 +12,7 @@ import {
   type ProductDomain,
 } from '../lib/radar/product-catalog';
 
-export type ModeTab = 'Radar' | '3D Radar' | 'Composite' | 'Satellite' | 'Models' | 'Outlooks';
+export type ModeTab = 'Radar' | '3D Radar' | 'Composite' | 'Satellite' | 'Models' | 'Outlooks' | 'Soundings';
 
 export type FrameMetadata = {
   provider?: string;
@@ -646,57 +646,31 @@ export function WeatherWiseRadarCard({
         data-frame-metadata-scope="master-timeline"
         data-frame-metadata={frameMetadata ? JSON.stringify(frameMetadata) : undefined}
         title={frameTitle}
-        className="flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-700/80 bg-[#0b1220] px-2.5 py-1.5 shadow-2xl [&>*]:shrink-0"
+        className="flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-slate-700/80 bg-[#0b1220] px-2 py-1 shadow-2xl [&>*]:shrink-0"
       >
         <div className="min-w-0 pr-1">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{isRadarMode ? 'Radar Site' : mode}</div>
-          <div className="flex items-center gap-1 text-xs font-black leading-tight text-white">
+          <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">{isRadarMode ? 'Radar Site' : mode}</div>
+          <div className="flex items-center gap-1 text-[10px] font-black leading-tight text-white">
             {isRadarMode ? siteId : (isSatellite ? 'Satellite' : isModels ? 'Models' : isComposite ? 'Composite' : 'Outlooks')}
             {isRadarMode && radarLocked && <span className="rounded bg-amber-500/20 px-1 text-[9px] font-black uppercase text-amber-200" data-radar-lock-badge="true" title="Radar locked: panning will not change the site">Locked</span>}
           </div>
         </div>
         <div className="min-w-0 border-l border-slate-800 pl-2 pr-1">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{isRadarMode ? 'Product' : 'Selection'}</div>
+          <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">{isRadarMode ? 'Product' : 'Selection'}</div>
           <div className="max-w-[10rem] truncate text-xs font-bold text-slate-200" title={activeProduct.reason || activeProduct.warning || activeProduct.label}>{isRadarMode ? `${!activeProduct.available ? '⛔ ' : activeProduct.warning ? '⚠ ' : ''}${activeProduct.label}` : isSatellite ? (satelliteProductId || '') : isModels ? (modelField || '') : isOutlooks ? spcDay : activeProduct.label}</div>
           {isRadarMode && <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{activeProduct.domain === 'RADAR' ? 'Single radar' : 'Multi-radar / MRMS'}</div>}
         </div>
         {isRadarMode && (
-          <div className="min-w-0 border-l border-slate-800 pl-2 pr-1">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Elevation</div>
-            <div className="max-w-[6rem] truncate text-xs font-bold text-cyan-200" title={tiltLabel}>{tiltLabel}</div>
-          </div>
+          <button type="button" onClick={onTogglePlay} disabled={!loopAvailable} title={loopAvailable ? (isPlaying ? 'Pause' : 'Play') : 'LIVE ONLY - no verified archive loop'} className={`rounded-md px-2 py-1 text-[10px] font-bold ${loopAvailable ? 'bg-cyan-600 text-white hover:bg-cyan-500' : 'cursor-not-allowed bg-slate-800 text-slate-500'}`}>{isPlaying ? '❚❚' : '▶'}</button>
         )}
+        <button type="button" onClick={onTogglePlay} disabled={!loopAvailable} title={loopAvailable ? 'Loop' : 'LIVE ONLY - no verified archive loop'} className={`rounded-md border px-2 py-1 text-[10px] font-bold ${!loopAvailable ? 'cursor-not-allowed border-slate-800 bg-slate-900 text-slate-600' : isPlaying ? 'border-sky-600 bg-sky-900/25 text-cyan-200' : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'}`}>↻</button>
 
         {isRadarMode && (
-          <div className="flex items-center gap-1 border-l border-slate-800 pl-2" data-quick-products="true">
-            {([['super_res_ref', 'SR-R'], ['super_res_vel', 'SR-V']] as const).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                data-quick-product={key}
-                onClick={() => onSelectProduct(key)}
-                title={key === 'super_res_ref' ? 'Super-Resolution Reflectivity' : 'Super-Resolution Velocity'}
-                className={`rounded-md px-2 py-1 text-[11px] font-bold border ${activeProduct.key === key ? 'border-sky-500 bg-sky-900/40 text-sky-200' : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-700'}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <button type="button" onClick={onToggleRadarPills} title="Radar Tower Pills Toggle" className={`rounded-md border px-2 py-1 text-[10px] font-bold ${showRadarPills ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300' : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800'}`}>⌖</button>
         )}
 
-        {isRadarMode && (
-          <button type="button" onClick={onToggleInspection} title="Inspection / Sampling Tool" className={`rounded-lg px-2 py-1.5 text-[11px] font-bold border ${inspectionMode ? 'border-cyan-500 bg-sky-900/30 text-cyan-200' : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'}`}>◎</button>
-        )}
-
-        <button type="button" onClick={onTogglePlay} disabled={!loopAvailable} title={loopAvailable ? (isPlaying ? 'Pause' : 'Play') : 'LIVE ONLY - no verified archive loop'} className={`rounded-lg px-2.5 py-1.5 text-[11px] font-black ${loopAvailable ? 'bg-cyan-600 text-white hover:bg-cyan-500' : 'cursor-not-allowed bg-slate-800 text-slate-500'}`}>{isPlaying ? '❚❚' : '▶'}</button>
-        <button type="button" onClick={onTogglePlay} disabled={!loopAvailable} title={loopAvailable ? 'Loop' : 'LIVE ONLY - no verified archive loop'} className={`rounded-lg border px-2 py-1.5 text-[11px] font-bold ${!loopAvailable ? 'cursor-not-allowed border-slate-800 bg-slate-900 text-slate-600' : isPlaying ? 'border-sky-600 bg-sky-900/25 text-cyan-200' : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'}`}>↻</button>
-
-        {isRadarMode && (
-          <button type="button" onClick={onToggleRadarPills} title="Radar Tower Pills Toggle" className={`rounded-lg border px-2 py-1.5 text-[11px] font-bold ${showRadarPills ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300' : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800'}`}>⌖</button>
-        )}
-
-        <button type="button" onClick={() => setExpanded((v) => !v)} title={expanded ? 'Collapse' : 'Expand'} className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px] font-bold text-slate-200 hover:bg-slate-800">{expanded ? '▾' : '▴'}</button>
-        {onClose && <button type="button" onClick={onClose} className="rounded-lg px-1.5 py-1.5 text-slate-400 hover:bg-slate-800 hover:text-white" aria-label="Close controls">✕</button>}
+        <button type="button" onClick={() => setExpanded((v) => !v)} title={expanded ? 'Collapse' : 'Expand'} className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] font-bold text-slate-200 hover:bg-slate-800">{expanded ? '▾' : '▴'}</button>
+        {onClose && <button type="button" onClick={onClose} className="rounded-md px-1.5 py-1 text-slate-400 hover:bg-slate-800 hover:text-white" aria-label="Close controls">✕</button>}
       </div>
     </div>
   );

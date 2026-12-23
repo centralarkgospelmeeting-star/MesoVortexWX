@@ -3073,7 +3073,7 @@ export default function MesoVortexWorkstation() {
             </button>
 
             <div className="flex min-w-0 flex-nowrap items-center justify-start gap-1 overflow-x-auto font-bold text-xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
-              {(['Radar', '3D Radar', 'Composite', 'Satellite', 'Outlooks', 'Models'] as ModeTab[]).map((modeTab) => (
+              {(['Radar', '3D Radar', 'Composite', 'Satellite', 'Outlooks', 'Models', 'Soundings'] as ModeTab[]).map((modeTab) => (
                 <button
                   key={modeTab}
                   onClick={() => {
@@ -3814,6 +3814,82 @@ export default function MesoVortexWorkstation() {
             height={700}
           />
         )}
+        {tab === 'Soundings' && !quadMode && !expertMode && (
+          <div className="absolute right-4 bottom-20 z-40 flex flex-col gap-1 shadow-2xl">
+            <div className="bg-[#0b1220]/90 backdrop-blur rounded border border-slate-700 px-2 py-1 flex items-center gap-1">
+              <span className="text-[9px] text-slate-400 font-mono">Soundings</span>
+              <button
+                type="button"
+                onClick={() => setTab('Radar')}
+                className="rounded px-1 py-0.5 text-[9px] font-bold text-slate-300 hover:bg-slate-800 hover:text-white"
+                title="Return to Radar workspace"
+              >
+                ← Radar
+              </button>
+            </div>
+            <div className="bg-[#0b1220]/90 backdrop-blur rounded border border-slate-700 px-2.5 py-2 shadow-2xl">
+              <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">HRRR Forecast Hour</div>
+              {[0, 1, 2, 3, 6, 9, 12].map((hr) => (
+                <button
+                  key={hr}
+                  type="button"
+                  onClick={() => setForecastHour(hr)}
+                  aria-pressed={forecastHour === hr}
+                  className={`rounded px-1 py-0.5 text-[9px] font-bold ${
+                    forecastHour === hr
+                      ? 'bg-cyan-600 text-white'
+                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                  }`}
+                  title={`Forecast hour +${hr}h`}
+                >
+                  +{hr}h
+                </button>
+              ))}
+            </div>
+            <div className="bg-[#0b1220]/90 backdrop-blur rounded border border-slate-700 px-2.5 py-2 shadow-2xl mt-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Profile Tools</div>
+              <button
+                type="button"
+                onClick={() => { setSounding3DOpen(true); }}
+                className="w-full rounded border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition text-left"
+                title="Open 3D Sounding (observed RAOB profile)"
+                aria-label="Open 3D Sounding"
+              >
+                🎛️ 3D Sounding
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const now = new Date();
+                  const dateStr = now.toISOString().slice(0, 8);
+                  const run = `${dateStr}${String(now.getUTCHours()).padStart(2, '0')}`;
+                  await fetchHRRRForHodograph(currentSite.lat, currentSite.lon, run, forecastHour);
+                  setHodograph3DOpen(true);
+                }}
+                className="w-full rounded border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition text-left mt-1"
+                title="Open 3D Hodograph (HRRR wind profile)"
+                aria-label="Open 3D Hodograph"
+              >
+                💨 3D Hodograph
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const now = new Date();
+                  const dateStr = now.toISOString().slice(0, 8);
+                  const run = `${dateStr}${String(now.getUTCHours()).padStart(2, '0')}`;
+                  await fetchHRRRSounding(currentSite.lat, currentSite.lon, run, forecastHour);
+                  setSkewtOpen(true);
+                }}
+                className="w-full rounded border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition text-left mt-1"
+                title="Open Skew-T Log-P diagram (HRRR model)"
+                aria-label="Open Skew-T Log-P diagram"
+              >
+                📊 Skew-T
+              </button>
+            </div>
+          </div>
+        )}
         {stormXRayOpen && selectedStorm && !quadMode && !expertMode && tab === 'Radar' && (
           <StormXRay
             open={stormXRayOpen}
@@ -3833,83 +3909,16 @@ export default function MesoVortexWorkstation() {
             onExit={() => { setTab('Radar'); }}
           />
         )}
-        {!sounding3DOpen && !hodograph3DOpen && !camera3DOpen && tab === 'Radar' && !quadMode && !expertMode && (
-          <div className="absolute right-4 bottom-20 z-40 flex flex-col gap-1">
-            {/* Phase 40B P1: forecast hour selector for HRRR soundings. */}
-            <div className="bg-[#0b1220]/90 backdrop-blur rounded border border-slate-700 px-2 py-1 flex items-center gap-1 shadow-2xl">
-              <span className="text-[9px] text-slate-400 font-mono">HRRR +</span>
-              {[0, 1, 2, 3, 6, 9, 12].map((hr) => (
-                <button
-                  key={hr}
-                  type="button"
-                  onClick={() => setForecastHour(hr)}
-                  aria-pressed={forecastHour === hr}
-                  className={`rounded px-1 py-0.5 text-[9px] font-bold ${
-                    forecastHour === hr
-                      ? 'bg-cyan-600 text-white'
-                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                  }`}
-                  title={`Forecast hour +${hr}`}
-                >
-                  +{hr}h
-                </button>
-              ))}
-            </div>
-            {!skewtOpen && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => { setSounding3DOpen(true); }}
-                  className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
-                  title="Open 3D Sounding (observed RAOB profile)"
-                  aria-label="Open 3D Sounding"
-                >
-                  🎛️ 3D Sounding
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const now = new Date();
-                    const dateStr = now.toISOString().slice(0, 8);
-                    const run = `${dateStr}${String(now.getUTCHours()).padStart(2, '0')}`;
-                    await fetchHRRRForHodograph(currentSite.lat, currentSite.lon, run, forecastHour);
-                    setHodograph3DOpen(true);
-                  }}
-                  className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
-                  title="Open 3D Hodograph (HRRR wind profile)"
-                  aria-label="Open 3D Hodograph"
-                >
-                  💨 3D Hodograph
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const now = new Date();
-                    const dateStr = now.toISOString().slice(0, 8);
-                    const run = `${dateStr}${String(now.getUTCHours()).padStart(2, '0')}`;
-                    await fetchHRRRSounding(currentSite.lat, currentSite.lon, run, forecastHour);
-                    setSkewtOpen(true);
-                  }}
-                  className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
-                  title="Open Skew-T Log-P diagram (HRRR model)"
-                  aria-label="Open Skew-T Log-P diagram"
-                >
-                  📊 Skew-T
-                </button>
-              </>
-            )}
-            {skewtOpen && (
-              <button
-                type="button"
-                onClick={() => setSkewtOpen(false)}
-                className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
-                title="Close Skew-T"
-                aria-label="Close Skew-T"
-              >
-                ✕ Close
-              </button>
-            )}
-          </div>
+        {skewtOpen && !quadMode && !expertMode && tab === 'Radar' && (
+          <button
+            type="button"
+            onClick={() => setSkewtOpen(false)}
+            className="absolute right-4 bottom-20 z-40 rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
+            title="Close Skew-T"
+            aria-label="Close Skew-T"
+          >
+            ✕ Close
+          </button>
         )}
       </div>
 
