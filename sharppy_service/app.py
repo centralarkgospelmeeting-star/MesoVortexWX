@@ -37,6 +37,60 @@ except ImportError:
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("sharppy_service")
 
+# Physical constants
+DRY_LAPSE_K_PER_KM = 9.81 / 1004.0 * 1000.0  # 9.77 K/km
+GRAVITY = 9.81  # m/s^2
+RD = 287.05  # J/(kg·K), gas constant for dry air
+CP = 1004.0  # J/(kg·K), specific heat of dry air at constant pressure
+RV = 461.5  # J/(kg·K), gas constant for water vapor
+EPSILON = 0.622  # RD/RV
+
+
+def vapour_pressure_hpa(dew_c: float) -> float:
+    """Bolton vapour pressure (hPa) from dew point (C)."""
+    # Clamp to physically realistic range to prevent math overflow
+    dc = max(-100.0, min(60.0, dew_c))
+    return 6.112 * math.exp((17.67 * dc) / (243.5 + dc))
+
+
+def mixing_ratio(pressure_hpa: float, dew_c: float) -> float:
+    """Mixing ratio (kg/kg) at pressure (hPa) and dew point (C)."""
+    e = vapour_pressure_hpa(dew_c)
+    return max(0.0, EPSILON * e / (pressure_hpa - 0.378 * e))
+
+
+def saturation_mixing_ratio(temp_c: float, pressure_hpa: float) -> float:
+    """Saturation mixing ratio (kg/kg) at temperature (C) and pressure (hPa)."""
+    e = vapour_pressure_hpa(temp_c)
+    return max(0.0, EPSILON * e / (pressure_hpa - 0.378 * e))
+
+
+def virtual_temperature(temp_c: float, mixing_ratio_kgkg: float) -> float:
+    """Virtual temperature (K) from temperature (C) and mixing ratio (kg/kg)."""
+    T = temp_c + 273.15
+    return T * (1 + 0.61 * mixing_ratio_kgkg)
+
+
+def moist_lapse_rate_k_per_km(temp_c: float, pressure_hpa: float) -> float:
+    """Moist adiabatic lapse rate (K/km) from Bolton."""
+    T = temp_c + 273.15
+    rs = saturation_mixing_ratio(temp_c, pressure_hpa)
+    L = 2.501e6 - 2360 * temp_c
+    numerator = 1 + (L * rs) / (RD * T)
+    denominator = 1 + (L * L * rs * EPSILON) / (CP * RD * T * T)
+    return (GRAVITY / CP) * 1000.0 * (numerator / denominator)
+
+
+def lcl_meters(temp_c: float, dew_c: float) -> float:
+    """Lifted Condensation Level height (m AGL) — Bolton approximation."""
+    return max(0.0, 125.0 * (temp_c - dew_c))
+
+
+def pressure_to_height_m(pressure_hpa: float) -> float:
+    """Standard atmosphere approximation: height (m) from pressure (hPa)."""
+    return 44330.0 * (1.0 - (pressure_hpa / 1013.25) ** 0.1903)
+
+
 app = FastAPI(
     title="MesoVortexWX SHARPpy Sounding Service",
     description="Scientific sounding analysis using SHARPpy algorithms",
@@ -119,6 +173,8 @@ class SoundingParameters(BaseModel):
     showalterIndex: Optional[float] = Field(None, description="Showalter Index (C)")
     kIndex: Optional[float] = Field(None, description="K-Index")
     totalsIndex: Optional[float] = Field(None, description="Total Totals Index")
+    scp: Optional[float] = Field(None, description="Supercell Composite Parameter")
+    stp: Optional[float] = Field(None, description="Significant Tornado Parameter")
 
 
 class SoundingResponse(BaseModel):
@@ -346,9 +402,12 @@ class SharppyCalculator:
 
         if params.get("mlcape") is not None and params.get("srh01") is not None and params.get("bulkShear06") is not None:
             if params.get("lcl") is not None and params.get("mlcin") is not None:
+                # STP expects LCL in meters AGL; convert from hPa
+                lcl_hpa = params["lcl"]
+                lcl_height_m = pressure_to_height_m(lcl_hpa)
                 stp = SharppyCalculator._calculate_stp(
                     params["mlcape"], params["srh01"], params["bulkShear06"],
-                    params["lcl"], params["mlcin"]
+                    lcl_height_m, params["mlcin"]
                 )
                 if stp is not None:
                     params["stp"] = stp
@@ -357,86 +416,132 @@ class SharppyCalculator:
 
     @staticmethod
     def _lift_parcel(levels: List[SoundingLevel], p_start: float, t_start: float, td_start: float) -> Optional[Dict]:
-        """Lift a parcel and calculate CAPE, CIN, LCL, LFC, EL."""
+        """Lift a parcel and calculate CAPE, CIN, LCL, LFC, EL.
+
+        Uses height-based integration over the profile's actual geopotential
+        heights with virtual temperature correction for buoyancy — matching
+        the frontend analysis.ts implementation.
+
+        Phase 40D: replaced the old pressure-based integration with constant-density
+        height estimates (which produced large CIN/CAPE errors) with proper
+        height-based integration using real geopotential heights from each level.
+        """
         if not levels:
             return None
 
-        # Calculate LCL
-        lcl_p, lcl_t = SharppyCalculator._calculate_lcl(p_start, t_start, td_start)
+        # Sort by pressure (descending = surface first), then filter to levels
+        # that have pressure, temperature, and height.
+        valid_levels = sorted(
+            [l for l in levels if l.pressure is not None and l.tempC is not None and l.height is not None],
+            key=lambda l: l.pressure,
+            reverse=True
+        )
+        if not valid_levels:
+            return None
 
-        # Find LFC and EL by parcel tracing
+        sfc = valid_levels[0]
+        # Find the starting level's height (may differ from surface for MUCAPE/MLCAPE)
+        start_height = None
+        for l in valid_levels:
+            if l.pressure is not None and abs(l.pressure - p_start) < 1.0:
+                start_height = l.height
+                break
+        if start_height is None:
+            start_height = sfc.height or 0.0
+
+        # Calculate LCL (AGL above the starting level)
+        lcl_p, lcl_t = SharppyCalculator._calculate_lcl(p_start, t_start, td_start)
+        lcl_agl = lcl_meters(t_start, td_start)
+        lcl_asl = start_height + lcl_agl
+
+        # Parcel mixing ratio — conserved below LCL, saturation above LCL
+        sfc_mixing_ratio = mixing_ratio(p_start, td_start) if td_start is not None else 0.0
+        parcel_mixing_ratio = sfc_mixing_ratio
+
+        # Integrate parcel upward over the profile's height steps
         cape = 0.0
         cin = 0.0
         lfc_p = None
         el_p = None
         in_cin = True  # Start in CIN region (below LFC)
 
-        prev_t_env = None
-        prev_p_env = None
+        parcel_t = t_start
+        prev_height = start_height
 
-        valid_levels_sorted = sorted(
-            [l for l in levels if l.pressure is not None and l.tempC is not None],
-            key=lambda l: l.pressure,
-            reverse=True
-        )
-        for level in valid_levels_sorted:
+        for level in valid_levels[1:]:
+            height = level.height
+            if height is None or height <= prev_height:
+                continue
+            dz_km = (height - prev_height) / 1000.0
             p = level.pressure
             t_env = level.tempC
 
-            if p > p_start:
-                continue  # Below surface
-
-            # Parcel temperature at this level
-            if p >= lcl_p:
-                # Below LCL - dry adiabat
-                t_parcel = SharppyCalculator._dry_adiabat(t_start, p_start, p)
+            # Lift parcel: dry adiabat below LCL, moist adiabat above.
+            # If the step crosses the LCL, split it at LCL for accuracy.
+            if prev_height < lcl_asl:
+                # Step starts below LCL — dry adiabat up to LCL, then moist above.
+                dz_dry_km = max(0, lcl_asl - prev_height) / 1000.0
+                parcel_t = SharppyCalculator._dry_adiabat_step(parcel_t, prev_height, lcl_asl)
+                dz_moist_km = max(0, height - lcl_asl) / 1000.0
+                if dz_moist_km > 0:
+                    parcel_t = SharppyCalculator._moist_adiabat_step(parcel_t, lcl_asl, height, p or 1000)
+                    parcel_mixing_ratio = saturation_mixing_ratio(parcel_t, p or 1000)
+            elif height <= lcl_asl:
+                # Entire step below LCL — dry adiabat.
+                parcel_t = SharppyCalculator._dry_adiabat_step(parcel_t, prev_height, height)
             else:
-                # Above LCL - moist adiabat
-                t_parcel = SharppyCalculator._moist_adiabat(lcl_t, lcl_p, p)
+                # Entire step above LCL — moist adiabat.
+                parcel_t = SharppyCalculator._moist_adiabat_step(parcel_t, prev_height, height, p or 1000)
+                parcel_mixing_ratio = saturation_mixing_ratio(parcel_t, p or 1000)
 
-            if t_parcel is None:
-                continue
+            # Virtual temperature correction for buoyancy
+            tv_parcel = virtual_temperature(parcel_t, parcel_mixing_ratio)
+            env_dew = level.dwpc
+            env_mixing_ratio = mixing_ratio(p or 1000, env_dew) if env_dew is not None else 0.0
+            tv_env = virtual_temperature(t_env, env_mixing_ratio)
 
-            # Buoyancy
-            if prev_t_env is not None and prev_p_env is not None:
-                # Virtual temperature correction (simplified)
-                tv_parcel = t_parcel + 273.15
-                tv_env = t_env + 273.15
+            buoyancy = (tv_parcel - tv_env) / tv_env  # dimensionless
+            energy = GRAVITY * buoyancy * (height - prev_height)  # J/kg
 
-                buoyancy = 9.81 * (tv_parcel - tv_env) / tv_env  # m/s^2
+            if energy > 0:
+                if lfc_p is None:
+                    lfc_p = p
+                    in_cin = False
+                    cape = 0.0  # Reset CAPE at LFC
+                cape += energy
+                el_p = p
+            elif lfc_p is None:
+                # Still below LFC: accumulate CIN (negative buoyancy)
+                cin += energy if energy < 0 else 0.0
+            else:
+                # Above LFC, parcel became negatively buoyant: EL reached
+                el_p = p
+                break
 
-                delta_p = abs(prev_p_env - p)
-                if delta_p > 0:
-                    delta_z = delta_p * 100 / (1.225 * 9.81)  # Approximate height diff
-                    energy = buoyancy * delta_z  # J/kg
-
-                    if in_cin:
-                        if t_parcel > t_env:
-                            # Reached LFC
-                            lfc_p = p
-                            in_cin = False
-                            cape = 0.0
-                        else:
-                            cin += energy if energy < 0 else 0
-                    else:
-                        if t_parcel <= t_env:
-                            # Reached EL
-                            el_p = p
-                            break
-                        else:
-                            cape += energy if energy > 0 else 0
-
-            prev_t_env = t_env
-            prev_p_env = p
+            prev_height = height
 
         return {
             "cape": round(cape, 1) if cape > 0 else 0.0,
             "cin": round(cin, 1) if cin < 0 else 0.0,
             "lcl_pressure": lcl_p,
             "lcl_temperature": lcl_t,
+            "lcl_height_m": round(pressure_to_height_m(lcl_p), 1) if lcl_p else None,
             "lfc_pressure": lfc_p,
             "el_pressure": el_p,
         }
+
+    @staticmethod
+    def _dry_adiabat_step(t_start_c: float, prev_height_m: float, next_height_m: float) -> float:
+        """Dry adiabatic temperature change over a height step."""
+        dz_km = max(0, next_height_m - prev_height_m) / 1000.0
+        return t_start_c - DRY_LAPSE_K_PER_KM * dz_km
+
+    @staticmethod
+    def _moist_adiabat_step(t_start_c: float, prev_height_m: float, next_height_m: float, pressure_hpa: float) -> float:
+        """Moist adiabatic temperature change over a height step."""
+        dz_km = max(0, next_height_m - prev_height_m) / 1000.0
+        gamma_m = moist_lapse_rate_k_per_km(t_start_c, pressure_hpa)
+        return t_start_c - gamma_m * dz_km
 
     @staticmethod
     def _calculate_mixed_layer_parcel(levels: List[SoundingLevel]) -> Optional[Dict]:
@@ -517,45 +622,141 @@ class SharppyCalculator:
         return round(shear, 1)
 
     @staticmethod
+    def _wind_components(dir_deg: float | None, spd_kt: float | None) -> Optional[tuple[float, float]]:
+        """Convert meteorological wind direction (FROM) to u, v components (knots)."""
+        if dir_deg is None or spd_kt is None:
+            return None
+        rad = math.radians(dir_deg)
+        u = -spd_kt * math.sin(rad)  # east (+u = toward east)
+        v = -spd_kt * math.cos(rad)  # north (+v = toward north)
+        return (u, v)
+
+    @staticmethod
+    def _wind_at_levels(levels: List[SoundingLevel], target_height_m: float) -> Optional[tuple[float, float]]:
+        """Interpolate wind (u, v) at a height above ground level."""
+        with_wind = [
+            l for l in levels
+            if l.height is not None and l.windDirDeg is not None and l.windSpdKt is not None
+        ]
+        with_wind.sort(key=lambda l: l.height)
+        if not with_wind:
+            return None
+        if len(with_wind) == 1:
+            return SharppyCalculator._wind_components(with_wind[0].windDirDeg, with_wind[0].windSpdKt)
+
+        below_idx = -1
+        for i, l in enumerate(with_wind):
+            if (l.height or 0) <= target_height_m:
+                below_idx = i
+            else:
+                break
+        above_idx = -1
+        for i, l in enumerate(with_wind):
+            if (l.height or 0) >= target_height_m:
+                above_idx = i
+                break
+
+        if below_idx >= 0 and above_idx >= 0:
+            below = with_wind[below_idx]
+            above = with_wind[above_idx]
+            if (below.height or 0) == (above.height or 0):
+                return SharppyCalculator._wind_components(below.windDirDeg, below.windSpdKt)
+            t = (target_height_m - (below.height or 0)) / ((above.height or 0) - (below.height or 0))
+            u1, v1 = SharppyCalculator._wind_components(below.windDirDeg, below.windSpdKt)
+            u2, v2 = SharppyCalculator._wind_components(above.windDirDeg, above.windSpdKt)
+            return (u1 + (u2 - u1) * t, v1 + (v2 - v1) * t)
+
+        nearest = with_wind[below_idx] if below_idx >= 0 else with_wind[above_idx if above_idx >= 0 else 0]
+        return SharppyCalculator._wind_components(nearest.windDirDeg, nearest.windSpdKt)
+
+    @staticmethod
+    def _bunkers_storm_motion(levels: List[SoundingLevel], ground_m: float) -> Optional[tuple[float, float]]:
+        """Bunkers right-mover storm motion: (dir_deg, speed_kt).
+
+        0-6 km layer-mean wind (sampled every 500 m) + 7.5 m/s deviant
+        90° right of the 0-6 km shear vector.
+        """
+        surface_wind = SharppyCalculator._wind_at_levels(levels, ground_m)
+        shear_top = SharppyCalculator._wind_at_levels(levels, ground_m + 6000)
+        if surface_wind is None or shear_top is None:
+            return None
+
+        su = sv = 0.0
+        n = 0
+        for h in range(0, 6001, 500):
+            w = SharppyCalculator._wind_at_levels(levels, ground_m + h)
+            if w:
+                su += w[0]
+                sv += w[1]
+                n += 1
+        if n == 0:
+            return None
+        mean_u = su / n
+        mean_v = sv / n
+
+        dx = shear_top[0] - surface_wind[0]
+        dy = shear_top[1] - surface_wind[1]
+        mag = math.hypot(dx, dy) or 1.0
+        deviant_kt = 7.5 / 0.514444  # ~14.6 kt
+
+        su_m = mean_u + deviant_kt * (dy / mag)
+        sv_m = mean_v - deviant_kt * (dx / mag)
+
+        speed = math.hypot(su_m, sv_m)
+        dir_deg = (math.degrees(math.atan2(-su_m, -sv_m)) + 360) % 360
+        return (dir_deg, speed)
+
+    @staticmethod
     def _calculate_srh(levels: List[SoundingLevel], bottom_m: float, top_m: float) -> Optional[float]:
-        """Calculate Storm Relative Helicity."""
-        # Simplified SRH calculation
-        # In production, this should use storm motion and proper integration
-        bottom = None
-        top = None
-        for l in levels:
-            if l.height is not None:
-                if bottom is None or abs(l.height - bottom_m) < abs(bottom.height - bottom_m):
-                    bottom = l
-                if top is None or abs(l.height - top_m) < abs(top.height - top_m):
-                    top = l
+        """Calculate Storm Relative Helicity (m^2/s^2) using proper hodograph integration.
 
-        if not bottom or not top:
+        Phase 40D: replaced the rough 0.5*shear*depth approximation with
+        proper trapezoidal integration at 250 m sampling, matching the
+        frontend analysis.ts implementation.
+
+        SRH = ∫ [(u - μ)(dv/dz) - (v - ν)(du/dz)] dz
+            ≈ Σ [(u_i - μ)(v_{i-1} - ν) - (u_{i-1} - μ)(v_i - ν)]
+        where (μ, ν) is the storm motion vector.
+        """
+        # Compute storm motion (Bunkers right-mover)
+        # Find ground level (lowest level with height)
+        ground_levels = [l for l in levels if l.height is not None]
+        if not ground_levels:
+            return None
+        ground_m = min(l.height for l in ground_levels)
+
+        motion = SharppyCalculator._bunkers_storm_motion(levels, ground_m)
+        if motion is None:
+            return None
+        storm_dir_deg, storm_speed_kt = motion
+
+        mu = -storm_speed_kt * math.sin(math.radians(storm_dir_deg))
+        mv = -storm_speed_kt * math.cos(math.radians(storm_dir_deg))
+
+        # Sample every 250 m from bottom to top
+        depths = []
+        h = 0.0
+        while h <= top_m - bottom_m:
+            depths.append(h)
+            h += 250.0
+        if depths and depths[-1] != top_m - bottom_m:
+            depths.append(top_m - bottom_m)
+        if not depths:
+            depths = [0.0, top_m - bottom_m]
+
+        layers = [SharppyCalculator._wind_at_levels(levels, ground_m + d) for d in depths]
+        if any(w is None for w in layers):
             return None
 
-        if bottom.windSpdKt is None or top.windSpdKt is None:
-            return None
-        if bottom.windDirDeg is None or top.windDirDeg is None:
-            return None
+        total = 0.0  # in kt²
+        for i in range(1, len(layers)):
+            a = layers[i - 1]
+            b = layers[i]
+            total += (b[0] - mu) * (a[1] - mv) - (a[0] - mu) * (b[1] - mv)
 
-        import math
-        # Simplified SRH = 0.5 * (V_bottom × V_top) magnitude * layer depth
-        # This is a rough approximation
-        bu = -bottom.windSpdKt * math.sin(math.radians(bottom.windDirDeg))
-        bv = -bottom.windSpdKt * math.cos(math.radians(bottom.windDirDeg))
-        tu = -top.windSpdKt * math.sin(math.radians(top.windDirDeg))
-        tv = -top.windSpdKt * math.cos(math.radians(top.windDirDeg))
-
-        # Cross product magnitude (simplified)
-        shear_u = tu - bu
-        shear_v = tv - bv
-        shear_mag = math.sqrt(shear_u**2 + shear_v**2)
-
-        # Approximate SRH
-        layer_depth = abs((top.height or 0) - (bottom.height or 0))
-        srh = 0.5 * shear_mag * layer_depth / 1000.0  # Rough approximation
-
-        return round(srh, 1) if srh > 0 else 0.0
+        # Convert kt² → m²/s² (×0.514444²)
+        srh = total * 0.514444 * 0.514444
+        return round(srh, 1)
 
     @staticmethod
     def _calculate_pwat(levels: List[SoundingLevel]) -> Optional[float]:

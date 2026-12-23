@@ -171,7 +171,16 @@ def compute_cape_cin(
             continue
 
         p = upper.get("pressure", 1000)
-        if h <= lcl_asl:
+
+        # Split step at LCL if it crosses: dry adiabat below LCL,
+        # moist adiabat above (matching the service implementation).
+        if prev_h < lcl_asl < h:
+            dz_dry = (lcl_asl - prev_h) / 1000.0
+            parcel_t -= DRY_LAPSE_K_PER_KM * dz_dry
+            dz_moist = (h - lcl_asl) / 1000.0
+            if dz_moist > 0:
+                parcel_t -= moist_lapse_rate_k_per_km(parcel_t, p) * dz_moist
+        elif h <= lcl_asl:
             parcel_t -= DRY_LAPSE_K_PER_KM * dz / 1000.0
         else:
             parcel_t -= moist_lapse_rate_k_per_km(parcel_t, p) * dz / 1000.0
@@ -195,6 +204,31 @@ def compute_cape_cin(
 
 
 def wind_components(dir_deg: float, spd_kt: float) -> tuple[float, float]:
+    rad = math.radians(dir_deg)
+    u = -spd_kt * math.sin(rad)
+    v = -spd_kt * math.cos(rad)
+    return u, v
+
+
+def mucape_independent(levels: list[dict], surface_height_m: float) -> float | None:
+    """Most Unstable CAPE: find the parcel with max CAPE in lowest 300 hPa."""
+    if not levels:
+        return None
+    surface = levels[0]
+    surface_p = surface.get("pressure", 1000)
+    best_cape = 0.0
+    for lvl in levels:
+        p = lvl.get("pressure")
+        t = lvl.get("tempC")
+        td = lvl.get("dwpc")
+        if p is None or t is None or td is None:
+            continue
+        if p < surface_p - 300:
+            continue  # Only lowest 300 hPa
+        result = compute_cape_cin(levels, t, td, surface_height_m)
+        if result["cape"] > best_cape:
+            best_cape = result["cape"]
+    return best_cape if best_cape > 0 else None
     rad = math.radians(dir_deg)
     u = -spd_kt * math.sin(rad)
     v = -spd_kt * math.cos(rad)
@@ -470,14 +504,26 @@ def run_case(name: str, levels: list[dict], surface_height_m: float = 100.0):
                 print(f"  {label}={val:.1f} m^2/s^2")
 
         # SCP/STP from independent values
-        mucape = None  # Not computed independently in this test
-        mlcape = ind["cape"]  # Approximate ML CAPE as surface-based
-        mlcin = ind_results.get("cin")
+        mucape = mucape_independent(levels, surface_height_m)
+        # ML CAPE: use mixed-layer parcel (lowest 500 m AGL)
+        ml_cape_ind = None
+        ml_mlcin_ind = None
+        if start_td is not None:
+            # Approximate ML parcel as average of lowest 500 m AGL
+            ml_levels = [l for l in levels if l.get("height") is not None
+                         and surface_height_m <= l["height"] <= surface_height_m + 500
+                         and l.get("tempC") is not None and l.get("dwpc") is not None]
+            if len(ml_levels) >= 2:
+                avg_t = sum(l["tempC"] for l in ml_levels) / len(ml_levels)
+                avg_td = sum(l["dwpc"] for l in ml_levels) / len(ml_levels)
+                ml_result = compute_cape_cin(levels, avg_t, avg_td, surface_height_m)
+                ml_cape_ind = ml_result["cape"]
+                ml_mlcin_ind = -ml_result["cin"]
         if motion:
             srh03 = ind_results.get("srh3")
             srh01 = ind_results.get("srh1")
             scp_val = scp_from_params(mucape, srh03, shear)
-            stp_val = stp_from_params(mlcape, srh01, shear, ind["lfc"], mlcin)
+            stp_val = stp_from_params(ml_cape_ind, srh01, shear, ind["lfc"], ml_mlcin_ind)
             if scp_val is not None:
                 ind_results["scp"] = scp_val
                 print(f"  SCP={scp_val}")

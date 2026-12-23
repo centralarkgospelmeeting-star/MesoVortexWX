@@ -142,6 +142,12 @@ function saturationMixingRatio(tempC: number, pressureMb: number): number {
   return Math.max(0, 0.622 * e / (pressureMb - 0.378 * e));
 }
 
+/** Virtual temperature (K) from temperature (C) and mixing ratio (kg/kg). */
+function virtualTemperature(tempC: number, mixingRatioKgKg: number): number {
+  const T = tempC + 273.15;
+  return T * (1 + 0.61 * mixingRatioKgKg);
+}
+
 /**
  * Moist adiabatic lapse rate (K/km) from the real parcel state: the dry
  * adjustment throttled by latent heating on the saturation mixing ratio. A
@@ -231,11 +237,16 @@ function parcelEnergy(levels: SoundingLevel[], start: { tempC: number; dewC: num
   const surfaceHeight = origin.heightM as number;
   // Phase 40C correctness: liftedCondensationLevelM returns height AGL above
   // the surface parcel. Compare against absolute height (ASL) by adding the
-  // surface elevation. Previously lclM (AGL) was compared directly against
-  // heightM (ASL), so the dry-adiabatic layer below LCL was never entered and
-  // CIN was severely underestimated.
+  // surface elevation.
   const lclM_agl = liftedCondensationLevelM(start.tempC, start.dewC);
   const lclM = surfaceHeight + lclM_agl;
+  // Phase 40D: parcel mixing ratio — conserved below LCL (dry adiabatic),
+  // saturation mixing ratio above LCL (moist adiabatic, pseudo-adiabatic
+  // assumption: condensed water falls out).
+  const surfaceMixingRatio = origin.pressureMb !== null && start.dewC !== null
+    ? mixingRatio(origin.pressureMb, start.dewC)
+    : 0;
+  let parcelMixingRatio = surfaceMixingRatio;
   let parcelT = start.tempC;
   let cape = 0;
   let cin = 0;
@@ -250,7 +261,21 @@ function parcelEnergy(levels: SoundingLevel[], start: { tempC: number; dewC: num
     if (!(dz > 0)) continue;
     parcelT = lapseStep(parcelT, prevHeight, height, lclM, upper.pressureMb ?? lower.pressureMb ?? 1000);
     const envTemp = upper.tempC as number;
-    const buoyancy = (parcelT - envTemp) / (envTemp + 273.15);
+    const envPressure = upper.pressureMb ?? lower.pressureMb ?? 1000;
+    const envDewpoint = upper.dewC;
+    // Phase 40D: virtual temperature correction for buoyancy.
+    // Tv = T * (1 + 0.61 * r), where r is mixing ratio (kg/kg).
+    if (height > lclM) {
+      // Above LCL: parcel is saturated, mixing ratio = saturation mixing ratio
+      // at parcel temperature and pressure.
+      parcelMixingRatio = saturationMixingRatio(parcelT, envPressure);
+    }
+    const envMixingRatio = envDewpoint !== null && envPressure !== null
+      ? mixingRatio(envPressure, envDewpoint)
+      : 0;
+    const tvParcel = virtualTemperature(parcelT, parcelMixingRatio);
+    const tvEnv = virtualTemperature(envTemp, envMixingRatio);
+    const buoyancy = (tvParcel - tvEnv) / tvEnv;
     const energy = 9.81 * buoyancy * dz;
     if (energy > 0) {
       if (lfcM === null) lfcM = prevHeight;
@@ -259,7 +284,7 @@ function parcelEnergy(levels: SoundingLevel[], start: { tempC: number; dewC: num
       continue;
     }
     if (lfcM === null) {
-      cin += -energy;
+      cin += energy; // energy is negative; CIN accumulates as negative values
       continue;
     }
     elM = prevHeight;
