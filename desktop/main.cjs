@@ -1,5 +1,7 @@
 const { app, BrowserWindow, dialog, utilityProcess } = require('electron');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
 const { performance } = require('node:perf_hooks');
 
 // 1. Force the computer's graphics card to handle radar loops at 60-120 FPS
@@ -8,15 +10,27 @@ app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-zero-copy');
 
 const PORT = '3217';
+const SHARPPY_PORT = '8000';
 const APP_URL = `http://127.0.0.1:${PORT}`;
 const STARTUP_MARKS = {};
 let serverProcess;
+let pythonProcess;
 let mainWindow;
 let serverOutput = '';
 let serverExitDetails = '';
 let focusWhenReady = false;
 
 app.setAppUserModelId('org.mesovortexwx.desktop');
+
+// --- Python SHARPpy service paths ---
+const isDev = process.env.NODE_ENV !== 'production' || !app.isPackaged;
+const PYTHON_DIR = isDev
+  ? path.join(process.resourcesPath, '..', 'sharppy_service')
+  : path.join(process.resourcesPath, 'python');
+const PYTHON_EXE = isDev
+  ? path.join(process.cwd(), 'sharppy_service', 'venv', 'bin', 'python')
+  : path.join(PYTHON_DIR, process.platform === 'win32' ? 'python.exe' : 'bin/python');
+const PYTHON_SCRIPT = path.join(PYTHON_DIR, 'app.py');
 
 // Prevent Windows (or another launcher) from starting multiple app processes.
 // A second launch will ask the first instance to focus its existing window.
@@ -32,6 +46,34 @@ function appendServerOutput(source, chunk) {
   const text = chunk.toString().trim();
   if (!text) return;
   serverOutput = `${serverOutput}\n[${source}] ${text}`.slice(-8000);
+}
+
+function appendPythonOutput(source, chunk) {
+  const text = chunk.toString().trim();
+  if (!text) return;
+  serverOutput = `${serverOutput}\n[${source}] ${text}`.slice(-8000);
+}
+
+function spawnPython() {
+  const pythonDir = path.dirname(PYTHON_SCRIPT);
+  if (!fs.existsSync(PYTHON_EXE)) {
+    console.error(`[desktop] Python executable not found: ${PYTHON_EXE}`);
+    return null;
+  }
+  const proc = spawn(PYTHON_EXE, [PYTHON_SCRIPT], {
+    cwd: pythonDir,
+    env: { ...process.env, PYTHONUNBUFFERED: '1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  proc.stdout?.on('data', (chunk) => appendPythonOutput('sharppy-stdout', chunk));
+  proc.stderr?.on('data', (chunk) => appendPythonOutput('sharppy-stderr', chunk));
+  proc.on('error', (err) => {
+    console.error(`[desktop] Python process error: ${err.message}`);
+  });
+  proc.on('exit', (code) => {
+    console.log(`[desktop] Python process exited with code ${code}`);
+  });
+  return proc;
 }
 
 // Phase 34A real-world failure: the released .exe was reported to open new
@@ -94,6 +136,9 @@ async function createWindow() {
   serverProcess.on('exit', (code) => {
     serverExitDetails = `Server process exited with code ${code}.`;
   });
+
+  // Start the SHARPpy Python service (bundled with the app)
+  pythonProcess = spawnPython();
 
   try {
     await waitForServer();
@@ -178,5 +223,6 @@ if (!gotTheLock) {
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => {
     if (serverProcess && serverProcess.exitCode == null) serverProcess.kill();
+    if (pythonProcess && pythonProcess.exitCode == null) pythonProcess.kill();
   });
 }

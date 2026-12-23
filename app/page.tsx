@@ -679,6 +679,8 @@ export default function MesoVortexWorkstation() {
   const [skewtOpen, setSkewtOpen] = useState(false);
   const [skewtData, setSkewtData] = useState<any>(null);
   const [skewtLoading, setSkewtLoading] = useState(false);
+  const [hodographData, setHodographData] = useState<{ levels: any[]; source: string; validAt: string | null } | null>(null);
+  const [forecastHour, setForecastHour] = useState(1);
 
   // Phase 39: Fetch HRRR model sounding and run SHARPpy analysis.
   // Returns the full SoundingResponse (parameters + skewt traces + hodograph).
@@ -722,7 +724,51 @@ export default function MesoVortexWorkstation() {
     } finally {
       setSkewtLoading(false);
     }
+  }, [forecastHour]);
+
+  // Phase 40B: Fetch raw HRRR levels for the 3D hodograph (no SHARPpy analysis needed).
+  const fetchHRRRForHodograph = useCallback(async (lat: number, lon: number, run: string, hour: number) => {
+    try {
+      const hrrrResp = await fetch(
+        `/api/sounding/hrrr?lat=${encodeURIComponent(lat.toFixed(3))}&lon=${encodeURIComponent(lon.toFixed(3))}&run=${encodeURIComponent(run)}&hour=${hour}`,
+        { cache: 'no-store', signal: AbortSignal.timeout(120_000) }
+      );
+      if (!hrrrResp.ok) throw new Error(`HRRR request failed (${hrrrResp.status})`);
+      const hrrr = await hrrrResp.json();
+      if (!hrrr.available || !hrrr.levels?.length) {
+        throw new Error(hrrr.error || 'HRRR sounding unavailable');
+      }
+      setHodographData({
+        levels: hrrr.levels,
+        source: 'HRRR',
+        validAt: hrrr.observedAt ?? null,
+      });
+    } catch (err: any) {
+      setHodographData({ levels: [], source: 'HRRR', validAt: null });
+    }
   }, []);
+
+  // Phase 40B: find the pressure level where temperature crosses 0°C
+  // (freezing level) from the Skew-T trace data.
+  function computeFreezingLevelPressure(
+    pressure: number[] | undefined,
+    temperature: number[] | undefined
+  ): number | null {
+    if (!pressure || !temperature) return null;
+    for (let i = 1; i < pressure.length; i += 1) {
+      const p0 = pressure[i - 1];
+      const t0 = temperature[i - 1];
+      const p1 = pressure[i];
+      const t1 = temperature[i];
+      if (p0 == null || t0 == null || p1 == null || t1 == null) continue;
+      if (t0 >= 0 && t1 < 0) {
+        const frac = t0 / (t0 - t1);
+        return p0 + frac * (p1 - p0);
+      }
+    }
+    return null;
+  }
+
   const [rotationDetection, setRotationDetection] = useState<RotationDetectionResult | null>(null);
   // Rotation markers are scan-derived diagnostics; never leave them on the map
   // after the analysis workspace is closed or the product changes.
@@ -3715,12 +3761,26 @@ export default function MesoVortexWorkstation() {
           <Hodograph3D
             lat={currentSite.lat}
             lon={currentSite.lon}
+            levels={(hodographData?.levels ?? null) as any}
+            source={hodographData?.source ?? 'RAOB'}
+            validAt={hodographData?.validAt ?? null}
             onClose={() => setHodograph3DOpen(false)}
           />
         )}
         {skewtOpen && !quadMode && !expertMode && tab === 'Radar' && (
           <SkewTCanvas
             data={skewtData?.skewt}
+            params={{
+              lclPressure: skewtData?.parameters?.lcl ?? null,
+              lfcPressure: skewtData?.parameters?.lfc ?? null,
+              elPressure: skewtData?.parameters?.el ?? null,
+              cape: skewtData?.parameters?.sbcape ?? null,
+              cin: skewtData?.parameters?.sbcin ?? null,
+              freezingLevelPressure: computeFreezingLevelPressure(
+                skewtData?.skewt?.pressure,
+                skewtData?.skewt?.temperature
+              ) ?? undefined,
+            }}
             width={560}
             height={700}
           />
@@ -3739,6 +3799,26 @@ export default function MesoVortexWorkstation() {
         )}
         {!sounding3DOpen && !hodograph3DOpen && !camera3DOpen && tab === 'Radar' && !quadMode && !expertMode && (
           <div className="absolute right-4 bottom-20 z-40 flex flex-col gap-1">
+            {/* Phase 40B P1: forecast hour selector for HRRR soundings. */}
+            <div className="bg-[#0b1220]/90 backdrop-blur rounded border border-slate-700 px-2 py-1 flex items-center gap-1 shadow-2xl">
+              <span className="text-[9px] text-slate-400 font-mono">HRRR +</span>
+              {[0, 1, 2, 3, 6, 9, 12].map((hr) => (
+                <button
+                  key={hr}
+                  type="button"
+                  onClick={() => setForecastHour(hr)}
+                  aria-pressed={forecastHour === hr}
+                  className={`rounded px-1 py-0.5 text-[9px] font-bold ${
+                    forecastHour === hr
+                      ? 'bg-cyan-600 text-white'
+                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                  }`}
+                  title={`Forecast hour +${hr}`}
+                >
+                  +{hr}h
+                </button>
+              ))}
+            </div>
             {!skewtOpen && (
               <>
                 <button
@@ -3752,9 +3832,15 @@ export default function MesoVortexWorkstation() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setHodograph3DOpen(true); }}
+                  onClick={async () => {
+                    const now = new Date();
+                    const dateStr = now.toISOString().slice(0, 8);
+                    const run = `${dateStr}${String(now.getUTCHours()).padStart(2, '0')}`;
+                    await fetchHRRRForHodograph(currentSite.lat, currentSite.lon, run, forecastHour);
+                    setHodograph3DOpen(true);
+                  }}
                   className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
-                  title="Open 3D Hodograph (wind profile)"
+                  title="Open 3D Hodograph (HRRR wind profile)"
                   aria-label="Open 3D Hodograph"
                 >
                   💨 3D Hodograph
@@ -3765,7 +3851,7 @@ export default function MesoVortexWorkstation() {
                     const now = new Date();
                     const dateStr = now.toISOString().slice(0, 8);
                     const run = `${dateStr}${String(now.getUTCHours()).padStart(2, '0')}`;
-                    await fetchHRRRSounding(currentSite.lat, currentSite.lon, run, 1);
+                    await fetchHRRRSounding(currentSite.lat, currentSite.lon, run, forecastHour);
                     setSkewtOpen(true);
                   }}
                   className="rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"

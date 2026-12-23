@@ -1,0 +1,42 @@
+{
+  "appId": "mesovortexwx",
+  "productName": "MesoVortexWX",
+  "directories": {
+    "output": "release",
+    "app": "."
+  },
+  "files": [
+    "electron/",
+    ".next/standalone/**",
+    "public/service-worker.js",
+    "sharppy_service/app.py",
+    "sharppy_service/hrrr_decoder.py",
+    "sharppy_service/requirements.txt"
+  ],
+  "extraFiles": [
+    {
+      "from": "sharppy_service/venv",
+      "to": "python/venv",
+      "filter": ["**/*"]
+    }
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "public/favicon.ico",
+    "publisherName": "MesoVortexWX"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "MesoVortexWX"
+  },
+  "publish": null
+}
