@@ -179,13 +179,17 @@ export function StormXRay({ open, storm, onClose }: StormXRayProps) {
             setEnvLoading(true);
             setEnvError(null);
             // HRRR pinpoint sounding + nearest observed sounding
+            // Compute a valid HRRR run time (YYYYMMDDHH format, current UTC hour)
+            const now = new Date();
+            const dateStr = now.toISOString().slice(0, 8);
+            const run = `${dateStr}${String(now.getUTCHours()).padStart(2, '0')}`;
             const [hrrr, raob] = await Promise.allSettled([
               fetchJson(
-                `/api/sounding/hrrr?lat=${storm.lat.toFixed(3)}&lon=${storm.lon.toFixed(3)}&run=latest&hour=1`,
+                `/api/sounding/hrrr?lat=${encodeURIComponent(storm.lat.toFixed(3))}&lon=${encodeURIComponent(storm.lon.toFixed(3))}&run=${encodeURIComponent(run)}&hour=1`,
                 60_000
               ),
               fetchJson(
-                `/api/sounding/nearest?lat=${storm.lat.toFixed(3)}&lon=${storm.lon.toFixed(3)}`,
+                `/api/sounding/nearest?lat=${encodeURIComponent(storm.lat.toFixed(3))}&lon=${encodeURIComponent(storm.lon.toFixed(3))}`,
                 30_000
               ),
             ]);
@@ -369,20 +373,25 @@ export function StormXRay({ open, storm, onClose }: StormXRayProps) {
                 {dualpolLoading && <div className="text-[10px] text-slate-400">Loading dual-pol data…</div>}
                 {dualpolError && <div className="rounded-lg border border-rose-700/60 bg-rose-950/30 p-3 text-[10px] text-rose-200">{dualpolError}</div>}
                 {dualpolData && !dualpolLoading && !dualpolError && (
-                  <div className="grid grid-cols-3 gap-2 text-[10px]">
-                    <div className="rounded border border-slate-800 bg-[#020617] p-2">
-                      <div className="text-slate-500 uppercase text-[9px]">CC</div>
-                      <div className="font-mono font-bold">{getDualpolValue(dualpolData, 'cc')} </div>
+                  <>
+                    <div className="grid grid-cols-3 gap-2 text-[10px]">
+                      <div className="rounded border border-slate-800 bg-[#020617] p-2">
+                        <div className="text-slate-500 uppercase text-[9px]">CC (Correlation Coefficient)</div>
+                        <div className="font-mono font-bold">{getDualpolValue(dualpolData, 'rhohv')}</div>
+                      </div>
+                      <div className="rounded border border-slate-800 bg-[#020617] p-2">
+                        <div className="text-slate-500 uppercase text-[9px]">ZDR (Differential Reflectivity)</div>
+                        <div className="font-mono font-bold">{getDualpolValue(dualpolData, 'zdr')}</div>
+                      </div>
+                      <div className="rounded border border-slate-800 bg-[#020617] p-2">
+                        <div className="text-slate-500 uppercase text-[9px]">KDP (Specific Differential Phase)</div>
+                        <div className="font-mono font-bold">{getDualpolValue(dualpolData, 'kdp')}</div>
+                      </div>
                     </div>
-                    <div className="rounded border border-slate-800 bg-[#020617] p-2">
-                      <div className="text-slate-500 uppercase text-[9px]">ZDR</div>
-                      <div className="font-mono font-bold">{getDualpolValue(dualpolData, 'zdr')}</div>
+                    <div className="mt-2 text-[10px] text-slate-500">
+                      Dual-pol moments from measured NEXRAD Level II gates. Unavailable moments remain null.
                     </div>
-                    <div className="rounded border border-slate-800 bg-[#020617] p-2">
-                      <div className="text-slate-500 uppercase text-[9px]">KDP</div>
-                      <div className="font-mono font-bold">{getDualpolValue(dualpolData, 'kdp')}</div>
-                    </div>
-                  </div>
+                  </>
                 )}
                 {!dualpolData && !dualpolLoading && !dualpolError && (
                   <div className="text-[10px] text-slate-500">No dual-pol data available for this site.</div>
@@ -435,20 +444,31 @@ export function StormXRay({ open, storm, onClose }: StormXRayProps) {
                 {lightningLoading && <div className="text-[10px] text-slate-400">Loading lightning data…</div>}
                 {lightningError && <div className="rounded-lg border border-rose-700/60 bg-rose-950/30 p-3 text-[10px] text-rose-200">{lightningError}</div>}
                 {lightningData && !lightningLoading && !lightningError && (
-                  <div className="grid grid-cols-3 gap-2 text-[10px]">
-                    <div className="rounded border border-slate-800 bg-[#020617] p-2">
-                      <div className="text-slate-500 uppercase text-[9px]">Flash Count</div>
-                      <div className="font-mono font-bold">{getNested(lightningData, ['flashCount'])}</div>
+                  <>
+                    <div className="grid grid-cols-3 gap-2 text-[10px]">
+                      <div className="rounded border border-slate-800 bg-[#020617] p-2">
+                        <div className="text-slate-500 uppercase text-[9px]">Flash Count</div>
+                        <div className="font-mono font-bold">{getNested(lightningData, ['count'])}</div>
+                      </div>
+                      <div className="rounded border border-slate-800 bg-[#020617] p-2">
+                        <div className="text-slate-500 uppercase text-[9px]">Window (min)</div>
+                        <div className="font-mono font-bold">{getNested(lightningData, ['windowMinutes'])}</div>
+                      </div>
+                      <div className="rounded border border-slate-800 bg-[#020617] p-2">
+                        <div className="text-slate-500 uppercase text-[9px]">Source</div>
+                        <div className="font-mono font-bold text-[8px]">GOES-R GLM</div>
+                      </div>
                     </div>
-                    <div className="rounded border border-slate-800 bg-[#020617] p-2">
-                      <div className="text-slate-500 uppercase text-[9px]">Flashes/Min</div>
-                      <div className="font-mono font-bold">{getNested(lightningData, ['flashesPerMinute'])}</div>
+                    <div className="mt-2 text-[10px] text-slate-500">
+                      Real-time lightning optical flash detections from NOAA GOES-R GLM (GOES-19).
+                      Each feature represents one detected optical flash with energy, area, and time.
                     </div>
-                    <div className="rounded border border-slate-800 bg-[#020617] p-2">
-                      <div className="text-slate-500 uppercase text-[9px]">Max Energy (J)</div>
-                      <div className="font-mono font-bold">{getNested(lightningData, ['maxEnergyJ'])}</div>
-                    </div>
-                  </div>
+                    {(lightningData as Record<string, unknown>).features && (
+                      <div className="mt-2 rounded border border-slate-800 bg-[#020617] p-2 text-[9px] overflow-x-auto">
+                        <pre>{JSON.stringify((lightningData as Record<string, unknown>).features, null, 2).slice(0, 2000)}</pre>
+                      </div>
+                    )}
+                  </>
                 )}
                 {!lightningData && !lightningLoading && !lightningError && (
                   <div className="text-[10px] text-slate-500">No lightning data available.</div>
@@ -492,15 +512,20 @@ export function StormXRay({ open, storm, onClose }: StormXRayProps) {
 
 function getDualpolValue(data: Json, key: string): string {
   const d = data as Record<string, unknown>;
-  // Try to find dual-pol values in various nested structures
-  const sweeps = d.sweeps as Array<Record<string, unknown>> | undefined;
-  if (sweeps?.length) {
-    const last = sweeps[sweeps.length - 1];
-    const dp = last.dualPol as Record<string, unknown> | undefined;
-    const moment = (dp && (dp[key] as Record<string, unknown> | undefined)) || {};
-    if (moment.max !== undefined && moment.max !== null) return `${moment.max} ${moment.unit || ''}`;
-    if (moment.mean !== undefined && moment.mean !== null) return `${moment.mean} ${moment.unit || ''}`;
-    return '—';
+  const dualPol = d.dualPol as Record<string, unknown> | undefined;
+  if (!dualPol) return '—';
+  const moment = dualPol[key] as Record<string, unknown> | undefined;
+  if (!moment) return '—';
+  // Prefer max, then mean, then median
+  if (moment.max !== undefined && moment.max !== null) return `${moment.max} ${moment.unit || ''}`;
+  if (moment.mean !== undefined && moment.mean !== null) return `${moment.mean} ${moment.unit || ''}`;
+  const median = moment.median as Record<string, unknown> | undefined;
+  if (median && Object.keys(median).length > 0) {
+    const vals = Object.values(median).filter((v): v is number => typeof v === 'number');
+    if (vals.length > 0) {
+      const mid = vals[Math.floor(vals.length / 2)];
+      return `${mid} ${moment.unit || ''}`;
+    }
   }
   return '—';
 }
