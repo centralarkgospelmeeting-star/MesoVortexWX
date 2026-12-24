@@ -225,6 +225,7 @@ export function VolumetricRadar({
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [loop, setLoop] = useState(false);
   const frameTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [cameraHeading, setCameraHeading] = useState<number | null>(null);
 
   const productDef = PRODUCT_BY_ID[product];
 
@@ -359,6 +360,30 @@ export function VolumetricRadar({
     const axes = new THREE.AxesHelper(30);
     scene.add(axes);
 
+    // Radar-site marker: visible point at the radar location (origin).
+    const siteMarkerGeo = new THREE.SphereGeometry(1.5, 16, 16);
+    const siteMarkerMat = new THREE.MeshBasicMaterial({ color: 0xff3333 });
+    const siteMarker = new THREE.Mesh(siteMarkerGeo, siteMarkerMat);
+    siteMarker.position.set(0, 0, 0);
+    scene.add(siteMarker);
+
+    // Range rings: concentric circles at 50/100/150/200 km.
+    const rangeRingMat = new THREE.LineBasicMaterial({ color: 0x334455, transparent: true, opacity: 0.35 });
+    for (const r of [50, 100, 150, 200]) {
+      const ring = new THREE.RingGeometry(r - 0.5, r + 0.5, 64);
+      ring.rotateX(-Math.PI / 2);
+      const ringMesh = new THREE.Line(ring, rangeRingMat);
+      scene.add(ringMesh);
+    }
+
+    // Height axis labels: vertical text markers at 5/10/15/20 km.
+    // CanvasTexture labels are expensive; use simple dashed vertical reference lines instead.
+    const heightLineMat = new THREE.LineDashedMaterial({ color: 0x556677, transparent: true, opacity: 0.4, dashSize: 2, gapSize: 2 });
+    for (const h of [5, 10, 15, 20]) {
+      const hLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, h, 0), new THREE.Vector3(0, h + 1, 0)]), heightLineMat);
+      scene.add(hLine);
+    }
+
     sceneRef.current = scene;
     cameraRef.current = camera;
     rendererRef.current = renderer;
@@ -371,6 +396,15 @@ export function VolumetricRadar({
       }
       requestAnimationFrame(animate);
       controls.update();
+      // Camera orientation indicator: compute horizontal heading from camera to target.
+      const cam = cameraRef.current;
+      const ctrl = controlsRef.current as any;
+      if (cam && ctrl) {
+        const dx = ctrl.target.x - cam.position.x;
+        const dz = ctrl.target.z - cam.position.z;
+        const heading = (Math.atan2(dx, dz) * 180 / Math.PI + 360) % 360;
+        setCameraHeading(Math.round(heading));
+      }
       renderer.render(scene, camera);
     };
     animate();
@@ -488,6 +522,35 @@ export function VolumetricRadar({
     controls.update();
   };
 
+  // Center the camera on storm-core gates (highest-reflectivity core).
+  const centerOnStorm = () => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current as any;
+    if (!camera || !controls) return;
+    const sweep = volume?.sweeps.find((s) => s.index === (selectedSweepIndex ?? sweepOptions[0]?.index ?? 0));
+    const core = sweep?.corePositions;
+    if (!core || core.length === 0) {
+      // Fall back to the sweep's position centroid.
+      const pos = sweep?.positions;
+      if (!pos || pos.length === 0) return;
+      let cx = 0, cy = 0, cz = 0, n = 0;
+      for (let i = 0; i < pos.length; i += 3) { cx += pos[i]; cy += pos[i + 1]; cz += pos[i + 2]; n++; }
+      if (n === 0) return;
+      cx /= n; cy /= n; cz /= n;
+      camera.position.set(cx, cy + 40, cz + 80);
+      controls.target.set(cx, cy, cz);
+      controls.update();
+      return;
+    }
+    let cx = 0, cy = 0, cz = 0, n = 0;
+    for (let i = 0; i < core.length; i += 3) { cx += core[i]; cy += core[i + 1]; cz += core[i + 2]; n++; }
+    if (n === 0) return;
+    cx /= n; cy /= n; cz /= n;
+    camera.position.set(cx, cy + 50, cz + 100);
+    controls.target.set(cx, cy, cz);
+    controls.update();
+  };
+
   const allSweeps = volume?.sweeps ?? [];
   const sweepOptions = allSweeps.map((s) => ({
     index: s.index,
@@ -550,6 +613,11 @@ export function VolumetricRadar({
           {timeHistory.length > 0 && (
             <div className="text-[10px] text-slate-500 mt-0.5">
               4D timeline: {currentTimeIndex != null ? currentTimeIndex + 1 : 0}/{timeHistory.length}
+            </div>
+          )}
+          {cameraHeading != null && (
+            <div className="text-[10px] text-slate-500 mt-0.5">
+              Camera heading: {cameraHeading}°
             </div>
           )}
         </div>
@@ -819,6 +887,14 @@ export function VolumetricRadar({
             className="flex-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-[10px] font-bold text-slate-200 hover:bg-slate-800 transition"
           >
             Reset View
+          </button>
+          <button
+            type="button"
+            onClick={centerOnStorm}
+            className="rounded border border-cyan-700 bg-cyan-900/20 px-2.5 py-1 text-[10px] font-bold text-cyan-300 hover:bg-cyan-800/40 transition"
+            title="Center camera on storm core"
+          >
+            Storm Center
           </button>
           <button
             type="button"
