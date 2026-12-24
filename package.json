@@ -67,7 +67,18 @@
     "files": [
       "desktop/**/*",
       "package.json",
-      ".next/standalone/**/*"
+      ".next/standalone/**/*",
+      "public/service-worker.js",
+      "sharppy_service/app.py",
+      "sharppy_service/hrrr_decoder.py",
+      "sharppy_service/requirements.txt"
+    ],
+    "extraFiles": [
+      {
+        "from": "sharppy_service/venv",
+        "to": "python/venv",
+        "filter": ["**/*"]
+      }
     ],
     "win": {
       "icon": "icon.ico",
