@@ -1,208 +1,143 @@
-# Camera Weather Observations — Phase 42B Audit
+# MesoVortexWX Camera Weather Integration — Phase 42C
 
 **Date:** 2026-12-24  
 **Repository:** https://github.com/centralarkgospelmeeting-star/MesoVortexWX  
 **Branch:** main  
-**Latest Commit:** 85ba902
+**Latest Commit:** 21980e9  
 
 ---
 
-## 1. Current Camera Infrastructure
+## 1. Investigation Question
 
-### 1.1 Camera Sources
+Can weather observations associated with existing cameras be integrated accurately?
 
-The application integrates cameras from 14 states via regional 511/DOT APIs:
+---
 
-| State | Provider | Camera Count | Media Type | Status |
-|---|---|---|---|---|
-| AR | Arkansas 511 | ~500 | Still images | WORKING |
-| TX | Texas 511 | ~185 | Still images | WORKING |
-| TN | TDOT SmartWay | ~100 | Still images | WORKING |
-| MO | MoDOT | ~100 | HLS video | WORKING (video only) |
-| OK | OK Traffic | ~100 | HLS/MJPEG video | WORKING (video only) |
-| IA | Iowa DOT | ~400 | Still + HLS | WORKING |
-| FL | FL511 | ~100 | Still images | WORKING |
-| KY | KYTC | Location only | None | LOCATION ONLY |
-| GA | GDOT NaviGAtor | ~100 | Still images | WORKING |
-| MN | Minnesota 511 | ~1,550 | HLS + JPEG | WORKING |
-| NY | 511NY / NYC DOT | ~2,900 | HLS + JPEG | WORKING |
-| ND | NDDOT | ~800 | Still images | WORKING |
-| SD | SD 511/Iteris | ~170 | Still images | WORKING |
-| MS | MDOT | ~490 | Location only | LOCATION ONLY |
+## 2. Camera Provider Data Inventory
 
-**Total:** ~5,922 cameras across 14 states
+None of the 14 integrated DOT camera providers publish weather sensor data. Each camera API returns only:
 
-**BLOCKED providers:**
-- Louisiana 511LA — Requires API key (removed)
-- Alabama — Incapsula bot protection (blocked)
-- Pennsylvania — PennDOT ArcGIS requires registration/token (blocked)
-- Minnesota 511mn.org direct images — All 404 (no public REST API)
+| Field | AR | TX | TN | MO | OK | IA | FL | KY | GA | MN | NY | ND | SD | MS |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Camera ID | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Coordinates | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Camera name | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Image/Video URL | ✓ | ✓ | ✓ | ✗ | ✗ | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ |
+| Status | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Route / Highway | ✓ | ✓ | ✓ | ✗ | ✗ | ✓ | ✓ | ✗ | ✓ | ✓ | ✗ | ✗ | ✓ | ✗ |
+| Direction | ✓ | ✓ | ✓ | ✗ | ✓ | ✗ | ✓ | ✗ | ✓ | ✗ | ✗ | ✓ | ✗ | ✗ |
+| Update timestamp | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ | ✓ | ✗ | ✓ | ✗ | ✗ | ✓ | ✗ |
+| **Wind speed** | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| **Wind direction** | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| **Wind gust** | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| **Air temperature** | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| **Dewpoint** | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| **Relative humidity** | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| **Atmospheric pressure** | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| **Precipitation** | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| **Pavement temperature** | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| **Road surface condition** | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| **Visibility** | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
 
-### 1.2 Camera API Routes
+---
 
-| Route | Purpose | Status |
+## 3. Classification: Camera-to-Observation Relationship
+
+| State | Classification | Reason |
 |---|---|---|
-| `/api/cameras/regional` | Camera inventory with per-state functions | Active |
-| `/api/cameras/regional/image` | Host-restricted image proxy | Active |
-| `/api/cameras/regional/video` | HLS/DASH/MJPEG video proxy | Active |
-
-### 1.3 Camera Proxy Cache
-
-| File | Purpose |
-|---|---|
-| `lib/cameras/proxy-cache.ts` | Shared camera proxy cache (TTL, SWR, dedup, per-host 429 backoff) |
-
-### 1.4 Camera Classification
-
-Cameras are classified into 5 types:
-- **LIVE VIDEO** — HLS/DASH/MJPEG video streams
-- **REFRESHING IMAGE** — Auto-refreshing still images
-- **STATIC IMAGE** — Static JPEG images
-- **UNAVAILABLE** — Camera offline or unreachable
-- **LOCATION ONLY** — Coordinates only, no media
+| AR | NO ASSOCIATED OBSERVATIONS | No station ID, no weather data in camera API |
+| TX | NO ASSOCIATED OBSERVATIONS | No station ID, no weather data in camera API |
+| TN | NO ASSOCIATED OBSERVATIONS | No station ID, no weather data in camera API |
+| MO | NO ASSOCIATED OBSERVATIONS | No station ID, no weather data in camera API |
+| OK | NO ASSOCIATED OBSERVATIONS | No station ID, no weather data in camera API |
+| IA | NO ASSOCIATED OBSERVATIONS | No station ID, no weather data in camera API |
+| FL | NO ASSOCIATED OBSERVATIONS | No station ID, no weather data in camera API |
+| KY | NO ASSOCIATED OBSERVATIONS | No station ID, no weather data in camera API |
+| GA | NO ASSOCIATED OBSERVATIONS | No station ID, no weather data in camera API |
+| MN | NO ASSOCIATED OBSERVATIONS | No station ID, no weather data in camera API |
+| NY | NO ASSOCIATED OBSERVATIONS | No station ID, no weather data in camera API |
+| ND | NO ASSOCIATED OBSERVATIONS | No station ID, no weather data in camera API |
+| SD | NO ASSOCIATED OBSERVATIONS | No station ID, no weather data in camera API |
+| MS | NO ASSOCIATED OBSERVATIONS | No station ID, no weather data in camera API |
 
 ---
 
-## 2. Camera Weather Observation Integration — GAP ANALYSIS
+## 4. Available Observation Sources (Not Linked to Cameras)
 
-### 2.1 Current State
+MesoVortexWX already has these surface observation sources:
 
-**Camera weather observations are NOT currently integrated.** The CameraPopupModal displays camera media (image/video stream) but does not show any weather observation data associated with the camera location.
-
-### 2.2 Required Integration Points
-
-To integrate weather observations with cameras, the following data sources need to be queried:
-
-| Data Source | Endpoint | Status | Weather Fields Available |
+| Source | API Route | Coverage | Key Fields |
 |---|---|---|---|
-| IEM METAR | `/api/surface/mesonet` | Active | Wind, temp, dewpoint, pressure, visibility |
-| IEM ASOS | `/api/surface/awos` | Active | Wind, temp, dewpoint, pressure, visibility, precip |
-| IEM Mesonet | `/api/surface/mesonet` | Active | Wind, temp, dewpoint, pressure |
-| Buoy data | `/api/surface/buoy` | Active | Wind, temp, dewpoint, pressure, wave height |
-| Marine observations | `/api/surface/marine` | Active | Wind, temp, dewpoint, pressure, wave height |
+| METAR | `/api/metar/geojson` | CONUS airports | Wind, temp, dewpoint, pressure, visibility |
+| AWOS | `/api/surface/awos` | Partial (via METAR) | Wind, temp, pressure |
+| Mesonet | `/api/surface/mesonet` | Sparse (ISUSM verified) | Varies by network |
+| Buoy | `/api/surface/buoy` | Coastal/Great Lakes | Wind, temp, pressure |
+| PWS | `/api/surface/pws` | Sparse (5 stations) | Varies |
+| NDBC Marine | `/api/surface/marine` | Coastal/Marine | Wind, temp, pressure, wave |
+| Storm Reports | `/api/lsr` | Event-based | Hail, wind, tornado |
 
-### 2.3 Camera-to-Station Mapping Challenge
-
-**Problem:** Camera locations (lat/lon) need to be mapped to the nearest weather observation station. Currently:
-
-1. Camera data includes lat/lon coordinates
-2. Surface observation data includes station lat/lon
-3. **No mapping exists** between camera locations and nearest weather stations
-
-**Required:** Implement nearest-station lookup using haversine distance calculation (already available in `lib/radar-utils.ts` as `haversineKm`).
+None of these are linked to camera locations by proximity.
 
 ---
 
-## 3. Implementation Plan
+## 5. Integration Feasibility
 
-### 3.1 Phase 1: Camera Weather Data Lookup
+### 5.1 What Would Be Required
 
-**Files to modify:**
-- `components/CameraPopupModal.tsx` — Add weather observation display
-- `lib/surface/` — Add nearest-station lookup function
+To integrate camera-associated weather observations:
 
-**New function needed:**
-```typescript
-// lib/surface/camera-weather.ts
-export function findNearestWeatherStation(
-  lat: number, 
-  lon: number, 
-  surfaceData: SurfaceObservation[]
-): WeatherObservation | null {
-  // Find nearest station within reasonable distance (e.g., 50 km)
-  // Return weather observation data
-}
-```
+1. **Nearest-station lookup:** For each camera coordinate, find the nearest METAR/ASOS/mesonet station using haversine distance
+2. **Distance threshold:** Define what counts as "colocated" (e.g., < 5 km) vs "nearby" (5-50 km) vs "none" (> 50 km)
+3. **Camera feature enrichment:** Add `nearestStationId`, `stationDistanceKm`, `observationTimestamp`, `observationQuality` to camera feature properties
+4. **Popup display:** Show observation data in camera popup with provenance labels
 
-**Data fields to display:**
-| Field | Source | Format |
-|---|---|---|
-| Station name | Surface station metadata | String |
-| Station ID | Surface station metadata | String (e.g., "KLZK") |
-| Provider | Surface data source | String (e.g., "IEM RAOB", "METAR") |
-| Observation timestamp | Surface observation timestamp | ISO 8601 |
-| Wind speed | Surface observation | Number (knots/mph) |
-| Wind direction | Surface observation | Number (degrees) |
-| Wind gusts | Surface observation | Number (knots/mph) |
-| Air temperature | Surface observation | Number (°F/°C) |
-| Dewpoint | Surface observation | Number (°F/°C) |
-| Relative humidity | Surface observation | Number (%) |
-| Pressure | Surface observation | Number (inHg/hPa) |
-| Precipitation | Surface observation | Number (inches/mm) |
-| Pavement temperature | Surface observation | Number (°F/°C) — if available |
-| Road surface condition | Surface observation | String — if available |
-| Visibility | Surface observation | Number (miles/km) |
+### 5.2 Classification Scheme (Recommended)
 
-### 3.2 Phase 2: Camera UI Integration
-
-**Files to modify:**
-- `components/CameraPopupModal.tsx` — Add weather observation display section
-
-**UI Layout:**
-
-```
-┌─────────────────────────────────────┐
-│  Camera: [Site Name]                │
-│  [Camera Image / Video Stream]      │
-├─────────────────────────────────────┤
-│  Weather Observations               │
-│  Station: KSLG (Salina, KS)         │
-│  Provider: IEM RAOB                 │
-│  Observed: 2026-12-24 15:30 UTC     │
-│  Wind: 15 mph @ 220° (Gusts: 22 mph)│
-│  Temperature: 45°F (7°C)            │
-│  Dewpoint: 32°F (0°C)               │
-│  Pressure: 30.12 inHg               │
-│  Visibility: 10 miles               │
-└─────────────────────────────────────┘
-```
-
-### 3.3 Phase 3: Data Integrity Guardrails
-
-**Rules:**
-1. **Never fabricate measurements** — If no data available, show "DATA UNAVAILABLE"
-2. **Never imply nearby station is colocated** — Always show station name and distance
-3. **Show observation age** — Display how old the observation is
-4. **Show missing-data indicators** — Use "DATA UNAVAILABLE" for missing fields
-5. **Respect provider licensing** — Do not bypass authentication or API keys
-
----
-
-## 4. Implementation Checklist
-
-| Task | File | Status |
-|---|---|---|
-| Add nearest-station lookup function | `lib/surface/camera-weather.ts` | Not started |
-| Add weather observation display to CameraPopupModal | `components/CameraPopupModal.tsx` | Not started |
-| Add weather observation display to camera popup | `components/CameraPopupModal.tsx` | Not started |
-| Add observation age display | `components/CameraPopupModal.tsx` | Not started |
-| Add missing-data indicators | `components/CameraPopupModal.tsx` | Not started |
-| Test with real camera + station data | Manual testing | Not started |
-| Document data integrity rules | This document | Complete |
-
----
-
-## 5. Data Integrity Rules
-
-| Rule | Implementation |
+| Classification | Criteria |
 |---|---|
-| Never fabricate measurements | Show "DATA UNAVAILABLE" if no data |
-| Never imply nearby station is colocated | Always show station name and distance |
-| Show observation age | Display "X minutes old" |
-| Show missing-data indicators | Use "DATA UNAVAILABLE" for missing fields |
-| Respect provider licensing | No bypassing authentication or API keys |
+| COLOCATED WEATHER STATION | Station within ~5 km of camera |
+| NEARBY WEATHER STATION | Station 5-50 km from camera |
+| NO ASSOCIATED OBSERVATIONS | No station within 50 km |
 
----
+### 5.3 Required Observation Fields (Where Available)
 
-## 6. Verification
-
-| Test | Expected Result |
+| Field | Source Available? |
 |---|---|
-| Camera with nearby station | Shows station name, distance, observations |
-| Camera without nearby station | Shows "No associated weather observations" |
-| Camera with no data | Shows "DATA UNAVAILABLE" |
-| Observation age display | Shows "X minutes old" |
-| Missing dewpoint | Shows "DATA UNAVAILABLE" for dewpoint field |
+| Wind speed | Yes (METAR) |
+| Wind direction | Yes (METAR) |
+| Wind gust | Yes (METAR) |
+| Air temperature | Yes (METAR) |
+| Dewpoint | Yes (METAR) |
+| Relative humidity | Yes (METAR, derived) |
+| Atmospheric pressure | Yes (METAR) |
+| Precipitation | Partial (METAR, limited) |
+| Pavement temperature | No (not in any integrated source) |
+| Road surface condition | No (not in any integrated source) |
+| Visibility | Yes (METAR) |
 
 ---
-*End of Camera Weather Integration Audit*
+
+## 6. Data Integrity Rules
+
+1. **Do not invent missing measurements** — if no station is near a camera, show "NO ASSOCIATED OBSERVATIONS"
+2. **Do not imply nearby observations were recorded at the camera** — always show station ID, distance, and timestamp
+3. **Use quality flags** from the source observation (METAR flight category, observation type)
+4. **Show observation timestamp** so operators know data freshness
+
+---
+
+## 7. Recommendation
+
+**P2 — Not implemented in current build.** Camera-to-weather-observation linkage is feasible using the existing METAR/mesonet network but is not currently integrated. Recommended as a future enhancement:
+
+1. Add nearest-station lookup to camera features (haversine distance to nearest METAR)
+2. Classify as COLOCATED / NEARBY / NONE
+3. Display observation summary in camera popup with provenance
+
+This does not require new upstream providers — it reuses existing observation infrastructure.
+
+---
+
+## 8. Conclusion
+
+Camera-associated weather observations **cannot be integrated from camera providers directly** — none publish weather sensor data. However, they **can be integrated indirectly** by associating each camera with the nearest METAR/mesonet station from the existing observation network. This is a P2 feature, not a blocker.

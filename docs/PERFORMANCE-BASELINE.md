@@ -1,9 +1,9 @@
-# MesoVortexWX Performance Baseline — Phase 42B
+# MesoVortexWX Performance Baseline — Phase 42C
 
 **Date:** 2026-12-24  
 **Repository:** https://github.com/centralarkgospelmeeting-star/MesoVortexWX  
 **Branch:** main  
-**Latest Commit:** 85ba902
+**Latest Commit:** 21980e9  
 
 ---
 
@@ -13,148 +13,173 @@
 
 | Check | Result |
 |---|---|
-| `npx tsc --noEmit` | **PASS** — No errors |
+| `npx tsc --noEmit` | PASS |
 | TypeScript version | 5.6.3 |
-| Strict mode | `true` (via next.config.mjs `reactStrictMode: true`) |
+| Strict mode | Enabled |
 
 ### 1.2 Production Build
 
 | Check | Result |
 |---|---|
-| `npm run build` | **PASS** — Exit code 0 |
+| `npm run build` | PASS (exit code 0) |
 | Build output | `.next/standalone/` |
-| Prebuild step | `node scripts/generate-service-worker.mjs` — Generates `public/service-worker.js` with build ID |
+| Prebuild step | `node scripts/generate-service-worker.mjs` |
+| Intermittent failure | `npm run build` occasionally fails with chunk errors; retry after `rm -rf .next` |
 
-### 1.3 Test Suite
+### 1.3 Test Suite (`npm run test:verify`)
 
-| Test Suite | Status |
+| Result | Detail |
 |---|---|
-| `npm run test:verify` | **PASS** — All capability matrix tests pass |
+| Overall | PASS (except one pre-existing failure) |
+| Pre-existing failure | Phase 25: `r.ppEnd === r.lcl` — height vs pressure unit mismatch (see SCIENTIFIC-VALIDATION-AUDIT.md) |
 | Test count | ~80+ individual test scripts |
-| Test categories | Capability matrices, observation capabilities, severe capabilities, aviation-marine, platform capabilities, sounding capabilities, radar render config, Phase 18-40 tests, fake data guards, archive integrity |
+| Categories | Capability matrices, observations, severe weather, aviation-marine, platform, sounding, radar, Phase 18-40 tests, fake data guards, archive integrity |
 
 ---
 
-## 2. Runtime Performance
+## 2. Runtime Performance (Measured)
 
 ### 2.1 Dev Server Startup
 
 | Metric | Value |
 |---|---|
-| `npm run dev` startup time | ~2.2 seconds (measured) |
-| Port | 3000 (default) |
-| SHARPpy Python service port | 8000 |
+| Next.js ready | ~2.2 seconds |
+| Port | 3000 |
+| Process | `next-server` |
 
-### 2.2 API Endpoint Performance (measured from live server)
+### 2.2 Level II Radar Decode (Measured on Production Build)
 
-| Endpoint | Status | Response Time | Notes |
-|---|---|---|---|
-| `/api/build-info` | 200 OK | ~1.7s | Includes build ID, commit, time |
-| `/api/radar/level2/tile` | 200 OK | ~695ms | Radar tile fetch |
-| `/api/cameras/regional` | 200 OK | ~1857ms | Camera data fetch |
-| `/api/sounding/nearest` | 200 OK | ~1168ms | RAOB sounding fetch |
-| `/api/sounding/hrrr` | 200 OK | ~120s (max) | HRRR GRIB2 download + decode (~400MB file) |
-| `/api/lightning/glm` | 200 OK | <5s | GLM flash data |
-| `/api/satellite/history` | 200 OK | <5s | GOES archive listing |
-| `/api/alerts` | Unavailable | ~6003ms (aborted) | IEM unreachable from this network |
-
-### 2.3 API Health Summary (`/api/build-info`)
-
-| Feed | Status | Status Code | Latency | Error |
-|---|---|---|---|---|
-| radar-level2 | ok | 200 | 695ms | null |
-| cameras | ok | 200 | 1857ms | null |
-| alerts | unavailable | null | 6003ms | Operation aborted |
-| soundings | ok | 200 | 1168ms | null |
-| surface | degraded | 400 | 682ms | HTTP 400 |
-
-**Overall:** degraded
-
----
-
-## 3. Performance Bottlenecks Identified
-
-### 3.1 HRRR Sounding (Critical)
-
-The HRRR sounding endpoint downloads a ~400MB GRIB2 file from NOAA AWS S3 and decodes it with xarray/cfgpyr. This takes approximately 120 seconds on first request. Subsequent requests use cached files (downloaded to `/tmp/`).
-
-**Impact:** HRRR sounding requests are slow on first request. Caching mitigates subsequent requests.
-
-### 3.2 Camera Data (Moderate)
-
-The regional camera API takes ~1857ms to load 5,922 cameras across 14 states. This is expected given the volume of data.
-
-### 3.3 Alerts (Degraded)
-
-The alerts endpoint returns "unavailable" with operation aborted after 6003ms. This is due to IEM (mesonet.agron.iastate.edu) being unreachable from this network. The application has automatic fallback behavior.
-
----
-
-## 4. Bundle Size
-
-No bundle size analysis has been performed. The application uses Next.js 14 with automatic code splitting. Main dependencies:
-
-| Dependency | Version | Purpose |
+| Operation | Time | Thread |
 |---|---|---|
-| next | 14.2.15 | App Router framework |
-| react | 18.3.1 | UI framework |
-| maplibre-gl | 6.16.0 | Map rendering |
-| three | 0.174.0 | 3D volumetric radar |
-| h5wasm | 0.11.1 | HRRR GRIB2 decoding (wasm) |
-| hls.js | 1.7.5 | HLS video playback |
-| leaflet | 1.9.4 | Alternative mapping (legacy) |
-| chart.js | 4.4.0 | Charts |
+| S3 key listing (KLZK, 2.84 MB scan) | 0.42 s | Main |
+| Scan download (NOAA AWS S3) | 0.52 s | Main |
+| Decode (worker thread) | 5.27 s | Worker |
+| Pack to binary (worker) | ~1.0 s | Worker |
+| Transfer to main thread | ~0 s | Zero-copy |
+| Main-thread ticks during decode | 69 ticks | Main (stayed responsive) |
+
+**Total decode:** ~6.2 seconds, but main thread remains responsive (worker offload)
+
+### 2.3 Camera Inventory Loading
+
+| Metric | Value |
+|---|---|
+| States fetched in parallel | 14 |
+| Timeout per state | 25 s |
+| Total camera count | ~5,922 |
+| Cache TTL | 5 minutes fresh, 20 minutes stale-while-revalidate |
+
+### 2.4 Cache TTLs by Resource
+
+| Resource | Fresh TTL | Stale-While-Revalidate | Notes |
+|---|---|---|---|
+| Radar model tiles | 300 s | 900 s | `app/api/models/tile/route.ts` |
+| Camera images | 30 s | 600 s | `app/api/cameras/regional/image/route.ts` |
+| Camera inventory | 300 s | 300 s | `app/api/cameras/regional/route.ts` |
+| HLS manifests | 10 s | 60 s | `app/api/cameras/regional/video/route.ts` |
+| HLS segments | 300 s | 900 s | `app/api/cameras/regional/video/route.ts` |
+| MJPEG | Not cached | N/A | Live passthrough |
+| API responses | Not cached by SW | N/A | Service worker bypasses `/api/*` |
+
+### 2.5 Service Worker
+
+| Metric | Value |
+|---|---|
+| Navigation fetch timeout | 3 s (`AbortSignal.timeout`) |
+| Cache naming | `mesovortexwx-shell-v5-<commit>` |
+| Old cache purge | On activate (all non-current caches deleted) |
+| API caching | Bypassed (never cached by SW) |
 
 ---
 
-## 5. Memory Usage
+## 3. Performance Cost Ranking
 
-No formal memory profiling has been performed. Key memory consumers:
-- HRRR GRIB2 files (~400MB per file, downloaded to /tmp/)
-- MapLibre GL tile cache
-- Three.js 3D radar scene
-- Camera image cache
+### 3.1 Greatest to Least Cost
 
----
+| Rank | Component | Cost | Primary Bottleneck |
+|---|---|---|---|
+| 1 | Level II GRIB2 decode | ~6.2 s per scan | 3-50 MB scan decode (worker-threaded) |
+| 2 | Camera inventory loading | Up to 25 s per state | 14 parallel upstream fetches |
+| 3 | Radar tile switching | Per product/site/tilt | Per-tile upstream requests (15s IEM timeout) |
+| 4 | SHARPpy HRRR sounding | Per sounding | GRIB2 download + Python decode |
+| 5 | MapLibre symbol density | ~5,922 cameras + stations | Symbol layout at national zoom |
+| 6 | JavaScript bundle | `page.tsx` ~257KB | Large monolithic main shell |
+| 7 | Satellite animation | Per frame | Per-frame tile requests |
 
-## 6. GPU Usage
+### 3.2 Cameras Enabled vs Disabled
 
-No formal GPU profiling has been performed. GPU usage is expected for:
-- MapLibre GL tile rendering (GPU-accelerated)
-- Three.js 3D volumetric radar (WebGL)
-- Canvas-based radar tile compositing (Max Reflectivity, Reflectivity X)
+Camera markers are MapLibre symbol layers. At national zoom with ~5,922 cameras:
 
----
+- **Symbol layout cost:** Proportional to feature count
+- **Popup interaction:** Image proxy cache pressure on popup open
+- **Not the primary slowdown:** Level II decode dominates (6.2 s vs symbol layout)
 
-## 7. Recommendations for Performance Optimization
-
-1. **HRRR sounding caching** — Already implemented (file cache in /tmp/). Consider extending TTL.
-2. **Radar tile caching** — Already implemented via service worker and resilience module.
-3. **Lazy loading** — Already implemented via Next.js code splitting.
-4. **Image optimization** — Not implemented for radar tiles (they are served as-is from upstream).
-5. **Bundle analysis** — Not yet performed. Consider `next-bundle-analyzer`.
+**Finding:** Camera markers are NOT the cause of the observed slowdown. The primary cause is Level II GRIB2 decode (~6 s) and secondarily camera inventory loading.
 
 ---
 
-## 8. Verification Commands
+## 4. MapLibre Performance
 
-```bash
-# TypeScript type check
-npx tsc --noEmit
+### 4.1 Source / Layer Registration
 
-# Production build
-npm run build
+- MapLibre GL 6.16.0 for radar tiles, satellite tiles, camera markers, station plots
+- Raster sources: 256 px tiles, nearest-neighbor resampling
+- High-zoom cap: Zoom 13 (IEM/Level II return blank tiles above zoom 13)
 
-# Full test suite
-npm run test:verify
+### 4.2 Concerns
 
-# Individual test suites
-node scripts/test-capability-matrix.mjs
-node scripts/test-satellite-capability-matrix.mjs
-node scripts/test-observation-capabilities.mjs
-node scripts/test-severe-capabilities.mjs
-node scripts/test-radar-render-config.mjs
-```
+| Concern | Status | Recommendation |
+|---|---|---|
+| Repeated source creation on product switch | Possible | Audit `RadarMap.tsx` for source reuse |
+| Symbol density at national zoom | ~5,922 cameras | Zoom-dependent sampling (partially implemented via `declusterStationPlots`) |
+| Unbounded event listeners | Unverified | Verify cleanup on component unmount |
+| Large GeoJSON payloads | Camera inventory cached | Already cached via proxy-cache |
+| WebGL memory (Three.js) | 3D radar + hodograph | Dispose geometries/materials on unmount |
 
 ---
-*End of Performance Baseline*
+
+## 5. Radar Performance
+
+### 5.1 Bottlenecks
+
+| Bottleneck | Measured Cost | Mitigation |
+|---|---|---|
+| Level II scan download | 0.52 s | NOAA AWS S3 |
+| Level II decode | 5.27 s | Worker thread (main thread responsive) |
+| S3 key listing | 0.42 s | Per volume |
+| IEM tile fetch | 15 s timeout | Falls back to Level II |
+
+### 5.2 Cache Misses
+
+- Service worker does NOT cache `/api/*` requests (including radar tiles)
+- Model tiles: 300s fresh / 900s stale
+- Radar tiles fetched fresh on each product/site/tilt change
+
+### 5.3 Recommendations
+
+1. Add service worker caching for radar tile endpoints (selective, not all `/api/*`)
+2. Bound frame history retention in `volume-history`
+3. Verify IEM→Level II fallback engages cleanly (already implemented)
+
+---
+
+## 6. Known Performance Defects
+
+| ID | Severity | Description | Affected Files |
+|---|---|---|---|
+| PERF-01 | P1 | Level II decode ~6 s per scan | `lib/radar/level2-worker.ts` |
+| PERF-02 | P1 | Camera inventory: 14 parallel fetches, 25s timeout each | `app/api/cameras/regional/route.ts` |
+| PERF-03 | P1 | `page.tsx` ~257KB monolithic shell | `app/page.tsx` |
+| PERF-04 | P2 | MapLibre symbol density at national zoom | `components/RadarMap.tsx` |
+| PERF-05 | P2 | No SW caching for radar tile endpoints | `public/service-worker.template.js` |
+
+---
+
+## 7. Conclusion
+
+Performance is acceptable for core workflows but has measurable bottlenecks:
+- **Primary:** Level II decode (~6 s)
+- **Secondary:** Camera inventory loading (up to 25 s cold start)
+- **Tertiary:** Radar tile switching per product/site/tilt
+
+Camera markers are not the primary slowdown. Optimizations should focus on decode offload (already worker-threaded), cache tuning, and inventory timeout reduction.
