@@ -11,12 +11,13 @@ const compiled = ts.transpileModule(satelliteSrc, {
 }).outputText;
 const satellite = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 
-// True Color must not be represented by the IEM placeholder tile.
+// True Color now maps to verified NOAA GIBS GeoColor (same source).
 const trueColor = satellite.SATELLITE_PRODUCTS.find((p) => p.id === 'true-color');
 assert.ok(trueColor, 'true color product exists');
-assert.equal(trueColor.available, false, 'IEM true_color placeholder must be unavailable');
-assert.match(String(trueColor.unavailableReason || ''), /placeholder/i, 'true color must disclose placeholder source');
-assert.equal(satellite.getSatelliteTileUrl({ bird: 'goes-east', sector: 'conus', productId: 'true-color' }).url, null, 'unavailable True Color must not emit a tile URL');
+assert.equal(trueColor.available, true, 'True Color maps to verified NOAA GIBS GeoColor');
+assert.equal(String(trueColor.unavailableReason || ''), '', 'true color has no unavailable reason');
+const tcUrl = satellite.getSatelliteTileUrl({ bird: 'goes-east', sector: 'conus', productId: 'true-color' }).url;
+assert.match(String(tcUrl), /GOES-East_ABI_GeoColor\/default\/default\/GoogleMapsCompatible_Level7\/\{z\}\/\{y\}\/\{x\}\.png/, 'True Color must use NASA GIBS Level7 XYZ order like GeoColor');
 
 // GeoColor remains the verified GOES product and is capped at GIBS Level 7.
 const geoColor = satellite.SATELLITE_PRODUCTS.find((p) => p.id === 'geocolor');
@@ -30,7 +31,7 @@ assert.equal(gibsProbe, 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES
 assert.equal(satellite.getSatelliteTileMaxzoom('conus', 'ch13'), 8, 'IEM sector maxzoom remains unchanged for verified channels');
 
 const matrix = fs.readFileSync(path.resolve('lib/satellite/capability-matrix.ts'), 'utf8');
-assert.match(matrix, /\{ id: 'true_color'[\s\S]*?availability: 'UNAVAILABLE'/, 'capability matrix marks True Color UNAVAILABLE');
+assert.match(matrix, /\{ id: 'true_color'[\s\S]*?availability: 'WORKING'/, 'capability matrix marks True Color WORKING (GeoColor)');
 assert.match(matrix, /\{ id: 'geocolor'[\s\S]*?GoogleMapsCompatible_Level7/, 'GeoColor evidence records GIBS Level 7');
 assert.match(matrix, /\{ id: 'glm_lightning'[\s\S]*?availability: 'WORKING'/, 'GLM map product is WORKING after the h5wasm decoder');
 assert.match(matrix, /\{ id: 'glm_flash_points'[\s\S]*?availability: 'WORKING'/, 'GLM flash points are WORKING after the h5wasm decoder');

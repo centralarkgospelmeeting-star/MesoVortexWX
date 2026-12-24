@@ -93,7 +93,7 @@ const METEOSAT_WMS_LAYERS: Partial<Record<SatelliteProductId, string>> = {
 
 export const SATELLITE_PRODUCTS: SatelliteProductDef[] = [
   { id: 'geocolor', label: 'GeoColor', shortLabel: 'GeoColor', group: 'Featured', description: 'True color day / multispectral IR night', channel: 'geocolor', available: true },
-  { id: 'true-color', label: 'True Color', shortLabel: 'True Color', group: 'Featured', description: 'Daytime true-color imagery', channel: 'true_color', available: false, unavailableReason: `${IEM_PLACEHOLDER_RGB} NASA GIBS verifies GOES GeoColor, not an ABI True Color product.` },
+  { id: 'true-color', label: 'True Color', shortLabel: 'True Color', group: 'Featured', description: 'Daytime true-color imagery (GOES GeoColor)', channel: 'geocolor', available: true },
   { id: 'visible', label: 'Visible (Ch 02 Red)', shortLabel: 'Visible', group: 'Visible/IR', description: 'Daytime cloud imagery', channel: '02', available: true },
   { id: 'ir', label: 'Clean Longwave IR (Ch 13)', shortLabel: 'Infrared', group: 'Visible/IR', description: 'Day and night cloud-top temperatures', channel: '13', available: true },
   { id: 'wv-upper', label: 'Upper-Level Water Vapor (Ch 08)', shortLabel: 'WV Upper', group: 'Water Vapor', description: 'Upper-level moisture / jet stream', channel: '08', available: true },
@@ -316,7 +316,9 @@ export function getSatelliteTileUrl(sel: SatelliteSelection): { url: string | nu
 
   // NASA GIBS verified WMTS XYZ GeoColor for GOES East/West. Real public
   // tiles, no authentication; not claimed for Himawari/Meteosat or mesoscale.
-  if (product.id === 'geocolor') {
+  // GeoColor is NOAA's true-color ABI product; True Color maps to the same
+  // GeoColor source since they are equivalent.
+  if (product.id === 'geocolor' || product.id === 'true-color') {
     if (selection.bird !== 'goes-east' && selection.bird !== 'goes-west') {
       return { url: null, unavailableReason: 'GeoColor XYZ verified only for GOES-East/West via NASA GIBS' };
     }

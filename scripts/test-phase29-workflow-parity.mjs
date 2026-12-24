@@ -23,7 +23,7 @@ ok('header pills translucent (controls recede, alerts stay solid)', () => {
 
 ok('bottom card fits viewport and scrolls instead of clipping', () => {
   assert.match(card, /max-w-\[calc\(100vw-1\.5rem\)\] font-sans/);
-  assert.match(card, /flex max-w-full items-center gap-1\.5 overflow-x-auto/);
+  assert.match(card, /flex max-w-full items-center gap-1 overflow-x-auto/);
 });
 
 ok('quick SR-R/SR-V product buttons in compact bar', () => {

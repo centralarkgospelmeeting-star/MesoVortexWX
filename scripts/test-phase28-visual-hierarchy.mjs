@@ -23,7 +23,7 @@ ok('banner interactive surface keeps pointer events over map', () => {
 ok('controls compacted: menu button, logo pill, mode pills, bottom card', () => {
   assert.match(page, /flex h-8 w-8 items-center justify-center rounded-full/);
   assert.match(page, /px-3\.5 py-1 transition/);
-  assert.match(card, /rounded-2xl border border-slate-700\/80 bg-\[#0b1220\] px-2\.5 py-1\.5 shadow-2xl/);
+  assert.match(card, /rounded-xl border border-slate-700\/80 bg-\[#0b1220\] px-2 py-1 shadow-2xl/);
 });
 
 ok('capabilities preserved in header: alerts pill, all mode tabs', () => {
