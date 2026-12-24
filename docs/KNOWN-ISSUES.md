@@ -96,11 +96,11 @@
 
 **Severity:** Critical  
 **Symptoms:** Packaged Windows executable may fail to start the SHARPpy Python service.  
-**Relevant files:** `desktop/main.cjs`, `package.json`, `sharppy_service/venv/`  
-**Confirmed cause:** The Windows installer was built on Linux. The bundled `sharppy_service/venv/` is a Linux virtual environment containing `bin/python`, but Windows code path in `desktop/main.cjs` looks for `venv/Scripts/python.exe` which does not exist.  
-**Mitigation:** `desktop/main.cjs` now falls back to system Python discovery via `where python.exe` / `where python3.exe` / `where py.exe` on Windows when the bundled venv executable is missing. The user must have Python installed on Windows with `fastapi`, `uvicorn`, `numpy`, `scipy`, `requests`, `pydantic` available.  
-**Verification status:** BLOCKED — cannot run packaged Windows executable on Linux. The Linux-built installer (362MB) must NOT be distributed. Python venv must be built on Windows for the packaged app to work without user Python installation.  
-**Recommended correction:** Build the Windows installer on a Windows machine with a Windows-created `sharppy_service/venv` containing `Scripts/python.exe` and all required Python packages.
+**Relevant files:** `desktop/main.cjs`, `package.json`, `electron-builder.json`, `.github/workflows/windows-installer.yml`, `sharppy_service/requirements.txt`  
+**Confirmed cause:** This development environment is Linux-only. A Linux-created Python virtual environment contains `bin/python`, but the Windows Electron application expects `venv/Scripts/python.exe`. The Linux-built installer bundles a Linux venv that is **incompatible with Windows** and must NOT be distributed.  
+**Mitigation:** `desktop/main.cjs` requires the bundled Python venv in packaged production mode (no system Python fallback). The CI workflow (`.github/workflows/windows-installer.yml`) creates a Windows-compatible venv on `windows-latest`, installs `sharppy_service/requirements.txt`, runs Python scientific tests, and verifies the installer contains `venv/Scripts/python.exe`.  
+**Verification status:** BLOCKED — cannot run packaged Windows executable on Linux. The Windows build workflow and CI are configured, but runtime verification requires an actual Windows machine.  
+**Recommended correction:** Run the Windows installer build on a Windows CI runner (configured in `.github/workflows/windows-installer.yml`), then test the installed executable on a clean Windows machine per `docs/WINDOWS-RELEASE-VALIDATION.md`.
 
 ---
 

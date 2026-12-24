@@ -21,11 +21,46 @@ jobs:
         with:
           node-version: 20
 
-      - name: Install dependencies
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Node.js dependencies
         run: npm install
+
+      - name: Create Windows-compatible Python venv
+        shell: pwsh
+        run: |
+          python -m venv sharppy_service/venv
+          sharppy_service/venv/Scripts/pip install --upgrade pip
+          sharppy_service/venv/Scripts/pip install -r sharppy_service/requirements.txt
+
+      - name: Run Python scientific tests
+        shell: pwsh
+        run: |
+          sharppy_service/venv/Scripts/python sharppy_service/test_scientific.py
+          sharppy_service/venv/Scripts/python sharppy_service/test_service.py
 
       - name: Build installer
         run: npm run dist:windows
+
+      - name: Verify installer contents
+        shell: pwsh
+        run: |
+          # Verify the bundled Python executable exists in the unpacked app
+          if (-not (Test-Path "dist/win-unpacked/resources/app/sharppy_service/venv/Scripts/python.exe")) {
+            Write-Error "Bundled Python executable missing from installer contents"
+            exit 1
+          }
+          # Verify Python service files exist
+          foreach ($file in @("app.py", "hrrr_decoder.py", "requirements.txt")) {
+            if (-not (Test-Path "dist/win-unpacked/resources/app/sharppy_service/$file")) {
+              Write-Error "Missing Python service file: $file"
+              exit 1
+            }
+          }
+          Write-Host "Installer contents verified."
 
       - name: Publish installer
         uses: softprops/action-gh-release@v2

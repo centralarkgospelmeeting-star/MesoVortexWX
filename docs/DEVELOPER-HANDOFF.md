@@ -116,33 +116,41 @@ The standalone server respects the `PORT` environment variable (default 3000).
 
 ### Electron Desktop Packaging (Windows)
 
-```bash
-export PATH="/home/elhanan/.nvm/versions/node/v20.20.2/bin:$PATH"
-npm run dist:windows   # next build + prepare:desktop + electron-builder
-```
+The Windows installer is built on Windows CI (`.github/workflows/windows-installer.yml`).
+The workflow:
 
-The Electron app (`desktop/main.cjs`) connects to `http://127.0.0.1:3217`.
-The standalone server is forked with `PORT=3217`. This port mismatch with the
-dev server (:3000) is expected — the Electron app is only used for the
-packaged production build, not during `next dev`.
+1. Checks out source
+2. Sets up Node.js 20 and Python 3.11
+3. Installs Node.js dependencies (`npm install`)
+4. Creates a Windows-compatible Python venv (`sharppy_service/venv/`) with `Scripts/python.exe`
+5. Installs `sharppy_service/requirements.txt`
+6. Runs Python scientific tests (`test_scientific.py`, `test_service.py`)
+7. Builds the Next.js production app and Electron installer (`npm run dist:windows`)
+8. Verifies installer contents (bundled Python executable present)
+9. Publishes the installer as a GitHub Release
 
 **CRITICAL — Windows Python venv:**
 
-The `sharppy_service/venv/` directory was created on Linux and contains
-`bin/python`, not `Scripts/python.exe`. It must NOT be included in the
-Windows installer (it has been removed from `package.json` `build.files`).
-On Windows, `desktop/main.cjs` falls back to system Python discovery via
-`where python.exe` / `where python3.exe` / `where py.exe`.
+The `sharppy_service/venv/` directory must be created on Windows. A Linux-created
+venv contains `bin/python`, not `Scripts/python.exe`, and is incompatible with
+the Windows Electron application. It must NOT be included in the Windows installer
+(from Linux).
 
-For a working Windows release:
+On Windows, `desktop/main.cjs` requires the bundled Python venv in packaged
+production mode — there is **no system Python fallback**. Ordinary users must
+not need Python installed.
+
+For a local Windows build:
 1. Build on a Windows machine (not Linux).
 2. Create `sharppy_service/venv` on Windows with `python -m venv venv`.
 3. Install requirements: `venv\Scripts\pip install -r sharppy_service/requirements.txt`.
-4. The venv `Scripts/python.exe` will then be found by `desktop/main.cjs`.
-5. `npm run dist:windows` on Windows to produce a working installer.
+4. `npm run dist:windows` on Windows to produce a working installer.
 
 **Windows runtime cannot be verified on Linux.** Do not distribute the
-Linux-built installer without testing the executable on Windows.
+Linux-built installer without testing the executable on Windows. See
+`docs/WINDOWS-BUILD-PROCESS.md` and `docs/WINDOWS-RELEASE-VALIDATION.md`.
+
+---
 
 ---
 

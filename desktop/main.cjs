@@ -40,26 +40,29 @@ const PYTHON_EXE = isDev
       process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'
     );
 const PYTHON_SCRIPT = path.join(PYTHON_DIR, 'app.py');
+const SHARPPY_HEALTH_URL = `http://127.0.0.1:${SHARPPY_PORT}/api/health`;
 
-// On Windows, if the bundled venv doesn't exist (e.g. built on Linux),
-// fall back to a system Python discovery. The SHARPpy service requires
-// fastapi, uvicorn, numpy, scipy, requests, pydantic — these must be
-// installed in whatever Python is used.
+// In packaged production mode, the application MUST use the bundled Python
+// virtual environment. System Python fallback is disabled: ordinary users
+// must not need Python installed. The Windows build workflow (see
+// docs/WINDOWS-BUILD-PROCESS.md) creates a Windows-compatible venv with
+// Scripts/python.exe and all required packages.
 function resolvePythonExe() {
   if (fs.existsSync(PYTHON_EXE)) return PYTHON_EXE;
-  if (process.platform === 'win32') {
-    // Try common Windows Python locations.
+  if (isDev && process.platform === 'win32') {
+    // Development mode only: allow system Python discovery for convenience.
     const candidates = ['python.exe', 'python3.exe', 'py.exe'];
     for (const name of candidates) {
       try {
-        // spawn.sync('where', [name]) tells us if python is on PATH.
         const { spawnSync } = require('child_process');
         const res = spawnSync('where', [name], { encoding: 'utf8' });
         if (res.status === 0 && res.stdout.trim()) return name;
       } catch { /* continue */ }
     }
   }
-  return PYTHON_EXE; // last resort — spawnPython will report not found
+  // Packaged mode: no fallback. Return the expected path so the caller can
+  // report a clear "not found" error.
+  return PYTHON_EXE;
 }
 
 // Prevent Windows (or another launcher) from starting multiple app processes.
@@ -87,8 +90,12 @@ function appendPythonOutput(source, chunk) {
 function spawnPython() {
   const pythonExe = resolvePythonExe();
   const pythonDir = path.dirname(PYTHON_SCRIPT);
-  if (!fs.existsSync(pythonExe) && process.platform !== 'win32') {
-    console.error(`[desktop] Python executable not found: ${pythonExe}`);
+  if (!fs.existsSync(pythonExe)) {
+    const bundled = isDev ? 'development venv' : 'bundled Python venv';
+    console.error(
+      `[desktop] Python executable not found: ${pythonExe}\n` +
+      `[desktop] Ensure ${bundled} exists at sharppy_service/venv/`
+    );
     return null;
   }
   const proc = spawn(pythonExe, [PYTHON_SCRIPT], {
@@ -105,6 +112,37 @@ function spawnPython() {
     console.log(`[desktop] Python process exited with code ${code}`);
   });
   return proc;
+}
+
+// Wait for the SHARPpy Python service to become healthy. Bounded with a
+// startup timeout so the application does not hang indefinitely if the
+// bundled Python service fails to launch.
+async function waitForPythonService(timeoutMs = 30_000) {
+  const start = Date.now();
+  const intervalMs = 500;
+  while (Date.now() - start < timeoutMs) {
+    if (pythonProcess && pythonProcess.exitCode != null) {
+      throw new Error(
+        `SHARPpy Python service exited unexpectedly (code ${pythonProcess.exitCode}).\n` +
+        `Check the application logs for Python service output.`
+      );
+    }
+    try {
+      const response = await fetch(SHARPPY_HEALTH_URL, {
+        signal: AbortSignal.timeout(2000),
+        headers: { Accept: 'application/json' },
+      });
+      if (response.ok) return;
+    } catch {
+      // Service is still starting up
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  throw new Error(
+    `SHARPpy Python service did not become healthy within ${timeoutMs} ms.\n` +
+    `Verify that the bundled Python venv contains fastapi, uvicorn, numpy, ` +
+    `scipy, requests, and pydantic.`
+  );
 }
 
 // Phase 34A real-world failure: the released .exe was reported to open new
@@ -146,6 +184,32 @@ async function waitForServer() {
 }
 
 async function createWindow() {
+  // Start the SHARPpy Python service first (bundled with the app).
+  // The Next.js server depends on it for HRRR soundings, so Python must be
+  // healthy before we open the application window.
+  pythonProcess = spawnPython();
+  if (!pythonProcess) {
+    dialog.showErrorBox(
+      'MesoVortexWX could not start',
+      'The bundled Python executable was not found. Reinstall the application.\n\n' +
+      'If you are building from source, see docs/WINDOWS-BUILD-PROCESS.md.'
+    );
+    app.quit();
+    return;
+  }
+
+  try {
+    await waitForPythonService();
+    mark('python-ready');
+  } catch (error) {
+    dialog.showErrorBox(
+      'MesoVortexWX could not start',
+      `${error.message}\n\nPlease check startup diagnostics.`
+    );
+    app.quit();
+    return;
+  }
+
   const serverPath = path.join(app.getAppPath(), '.next', 'standalone', 'server.js');
   serverProcess = utilityProcess.fork(serverPath, [], {
     cwd: path.dirname(serverPath),
@@ -168,13 +232,12 @@ async function createWindow() {
     serverExitDetails = `Server process exited with code ${code}.`;
   });
 
-  // Start the SHARPpy Python service (bundled with the app)
-  pythonProcess = spawnPython();
-
   try {
     await waitForServer();
     mark('server-ready');
   } catch (error) {
+    // Shut down the Python service we started so we don't orphan it.
+    if (pythonProcess && pythonProcess.exitCode == null) pythonProcess.kill();
     dialog.showErrorBox(
       'MesoVortexWX could not start',
       `${error.message}\n\nPlease check startup diagnostics.`
