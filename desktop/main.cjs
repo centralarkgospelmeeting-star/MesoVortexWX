@@ -26,7 +26,7 @@ app.setAppUserModelId('org.mesovortexwx.desktop');
 const isDev = process.env.NODE_ENV !== 'production' || !app.isPackaged;
 const PYTHON_DIR = isDev
   ? path.join(process.cwd(), 'sharppy_service')
-  : path.join(process.resourcesPath, 'python');
+  : path.join(app.getAppPath(), 'sharppy_service');
 const PYTHON_EXE = isDev
   ? path.join(
       process.cwd(),
