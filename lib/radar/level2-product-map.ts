@@ -33,3 +33,19 @@ export function level2MomentForProduct(product: string | null | undefined): stri
 export function isLevel2Product(product: string | null | undefined): boolean {
   return level2MomentForProduct(product) !== null;
 }
+
+/**
+ * Returns the Level II UI product key equivalent for a non-Level II (IEM)
+ * product, or null if no equivalent exists. Used to auto-switch products
+ * when a custom palette is selected on an IEM raster product whose colors
+ * cannot be re-colored server-side.
+ */
+export function level2EquivalentForProduct(product: string | null | undefined): string | null {
+  if (!product) return null;
+  const key = String(product).toLowerCase();
+  const equivalents: Record<string, string> = {
+    ref: 'super_res_ref',
+    vel: 'super_res_vel',
+  };
+  return equivalents[key] ?? null;
+}

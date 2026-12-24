@@ -30,7 +30,8 @@ ok('sounding trust fixes intact (LI sign, km/h winds, parcel anchor)', () => {
 
 ok('fastscan is honest 10s polling with verified-scan chip, no fake reveal', () => {
   assert.match(radarMap, /\}, 10_000\);/);
-  assert.match(radarMap, /FASTSCAN READY · VERIFIED/);
+  assert.match(radarMap, /FASTSCAN ·/);
+  assert.match(radarMap, /VERIFIED/);
   assert.match(radarMap, /NO VERIFIED SCAN TIME/);
   assert.match(radarMap, /not a verified ultra-low-latency feed/);
 });

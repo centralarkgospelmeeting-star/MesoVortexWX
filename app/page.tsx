@@ -47,7 +47,7 @@ import { AlertDetailsPanel, buildLocationContext } from '../components/AlertDeta
 import { alertFocusTarget, distanceMeters, pointInGeometry } from '../lib/map-tools/geo';
 import { nearestRadarSite, RADAR_RANGE_KM, haversineKm } from '../lib/radar-utils';
 import { decideAutoRadarSite } from '../lib/radar/auto-radar-policy';
-import { isLevel2Product } from '../lib/radar/level2-product-map';
+import { isLevel2Product, level2EquivalentForProduct } from '../lib/radar/level2-product-map';
 import { getCompositeSource, COMPOSITE_SOURCES } from '../lib/radar/composite-sources';
 import { ProductInfoBanner } from '../components/ProductInfoBanner';
 import { ReportDetailPopup, type ReportDetail } from '../components/reports/ReportDetailPopup';
@@ -2653,6 +2653,18 @@ export default function MesoVortexWorkstation() {
       setTilt(cap.tiltSupport[0]);
     }
   };
+
+  // Phase 42E: when a custom palette is selected on a non-Level II (IEM)
+  // product, auto-switch to the Level II equivalent so the palette actually
+  // changes the radar colors. IEM raster tiles carry baked-in colors that
+  // cannot be re-colored server-side; only Level II tiles honor custom palettes.
+  useEffect(() => {
+    const isCustom = customPalettes.some((entry) => entry.id === effectiveColorTable);
+    if (isCustom && !isLevel2Product(controlProduct)) {
+      const l2Product = level2EquivalentForProduct(controlProduct);
+      if (l2Product) selectRadarProduct(l2Product as RadarProduct);
+    }
+  }, [effectiveColorTable, controlProduct, customPalettes, selectRadarProduct]);
 
   // Composite selections are stored in their own workspace slot.
   const selectCompositeProduct = (next: string) => {

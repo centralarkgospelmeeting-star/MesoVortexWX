@@ -4059,18 +4059,39 @@ export function RadarMap({
       )}
 
       {fastScanEnabled && scanIngesting && !scanIngestDismissed && !tileError && (
-        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-xl border border-emerald-500/60 bg-[#0b1220] px-4 py-2 font-mono text-xs font-bold text-emerald-300 shadow-2xl">
+        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 rounded-xl border border-emerald-500/60 bg-[#0b1220] px-4 py-2 font-mono text-xs font-bold text-emerald-300 shadow-2xl" title={fastScanStatus.source || ''}>
           <span className="h-2 w-2 rounded-full bg-emerald-400" />
           <span>SCAN INGEST FRONTIER</span>
-          <span className="font-normal text-slate-400">Verified new scan; new data is replacing old tiles behind the beam</span>
+          <span className="font-normal text-slate-400">
+            {site.radarId} · {tilt}° · {fastScanStatus.scanTime ? new Date(fastScanStatus.scanTime).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : 'new scan'} · verified new scan replacing old tiles behind the beam
+          </span>
           <button type="button" onClick={() => setScanIngestDismissed(true)} className="ml-1 text-slate-400 hover:text-white" aria-label="Dismiss scan ingest">×</button>
         </div>
       )}
       {fastScanEnabled && !scanIngesting && !tileError && (
-        <div className={`rounded border px-2 py-1 font-mono text-[10px] ${fastScanStatus.available ? 'border-emerald-500/40 bg-[#0b1220]/90 text-emerald-300' : 'border-amber-500/40 bg-[#0b1220]/90 text-amber-300'}`}>
-          {fastScanStatus.available
-            ? `FASTSCAN READY · VERIFIED ${fastScanStatus.scanTime?.replace('T', ' ').replace('Z', ' UTC') || 'SCAN'}`
-            : 'FASTSCAN LIVE ONLY · NO VERIFIED SCAN TIME'}
+        <div className={`rounded border px-2 py-1 font-mono text-[10px] ${fastScanStatus.available ? 'border-emerald-500/40 bg-[#0b1220]/90 text-emerald-300' : 'border-amber-500/40 bg-[#0b1220]/90 text-amber-300'}`} title={fastScanStatus.source || ''}>
+          {fastScanStatus.available ? (
+            <>
+              <span>FASTSCAN · {site.radarId} · {tilt}°</span>
+              <span className="text-emerald-400">VERIFIED</span>
+              <span>
+                {fastScanStatus.scanTime
+                  ? new Date(fastScanStatus.scanTime).toISOString().replace('T', ' ').slice(0, 16) + ' UTC'
+                  : 'SCAN'}
+              </span>
+              {fastScanStatus.scanTime ? (
+                <span className="text-slate-400">
+                  · {Math.max(0, Math.round((Date.now() - Date.parse(fastScanStatus.scanTime)) / 60000))} min ago
+                </span>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <span>FASTSCAN · {site.radarId} · {tilt}°</span>
+              <span className="text-amber-400">LIVE ONLY</span>
+              <span className="text-slate-400">no verified scan time</span>
+            </>
+          )}
         </div>
       )}
       {/* Phase 18E lightning status. GLM needs a netCDF-capable interpreter that
