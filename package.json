@@ -76,8 +76,7 @@
     "extraFiles": [
       {
         "from": "sharppy_service/venv",
-        "to": "python/venv",
-        "filter": ["**/*"]
+        "to": "python/venv"
       }
     ],
     "win": {
