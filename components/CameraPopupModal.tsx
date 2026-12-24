@@ -326,7 +326,7 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
               )}
               {!isLoaded && !isError && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60">
-                  <span className="text-[10px] font-bold text-slate-400 animate-pulse">Loading stream…</span>
+                  <span className="text-[10px] font-bold text-slate-400">Loading stream…</span>
                 </div>
               )}
             </div>
