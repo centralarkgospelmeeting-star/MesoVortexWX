@@ -211,7 +211,8 @@ export interface RadarMapProps {
   onSelectWarningFromMap?: (w: any, lat?: number, lon?: number) => void;
   /** Opens the official SPC mesoscale discussion reader. */
   onSelectMcd?: (discussion: { number: string; name: string; issueTime: string | null; url: string | null }) => void;
-  onMapContextClick?: (lat: number, lon: number) => void;
+  /** Right-click on the map: receives lat/lon and screen x/y for context menu positioning. */
+  onMapContextClick?: (lat: number, lon: number, screenX: number, screenY: number) => void;
   onCursorMove?: (lat: number, lon: number) => void;
   alertOutlineThickness?: number;
   emergencyEffects?: boolean;
@@ -3876,7 +3877,7 @@ export function RadarMap({
       if (!mode || mode === 'none' || inspectionMode) {
         const warningFeatures = map.queryRenderedFeatures(e.point, { layers: [WARNINGS_FILL_ID].filter((id) => map.getLayer(id)) });
         if (warningFeatures.length > 0) return;
-        if (onMapContextClickRef.current) onMapContextClickRef.current(e.lngLat.lat, e.lngLat.lng);
+        if (onMapContextClickRef.current) onMapContextClickRef.current(e.lngLat.lat, e.lngLat.lng, e.point.x, e.point.y);
         return;
       }
       const pt: LngLat = [e.lngLat.lng, e.lngLat.lat];

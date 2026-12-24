@@ -347,6 +347,13 @@ const MENU_GROUPS: Array<{ label: string; items: Array<{ id: string; label: stri
       { id: 'Settings', label: 'Settings' },
     ],
   },
+  {
+    label: 'Soundings',
+    items: [
+      { id: 'SOUNDING_HRRR', label: 'HRRR Pinpoint Sounding' },
+      { id: 'SOUNDING_RAOB', label: 'Observed Soundings (RAOB)' },
+    ],
+  },
 ];
 
 /**
@@ -680,8 +687,22 @@ export default function MesoVortexWorkstation() {
   const [skewtOpen, setSkewtOpen] = useState(false);
   const [skewtData, setSkewtData] = useState<any>(null);
   const [skewtLoading, setSkewtLoading] = useState(false);
+  const [soundingSource, setSoundingSource] = useState<'HRRR' | 'RAOB' | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; lat: number; lon: number; open: boolean } | null>(null);
   const [hodographData, setHodographData] = useState<{ levels: any[]; source: string; validAt: string | null } | null>(null);
   const [forecastHour, setForecastHour] = useState(1);
+
+  // Close context menu when clicking outside it.
+  useEffect(() => {
+    if (!contextMenu) return;
+    const onClick = (e: MouseEvent) => {
+      // If the click is inside the context menu, don't close it.
+      if ((e.target as HTMLElement)?.closest('.z-\[100\]')) return;
+      setContextMenu(null);
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
+  }, [contextMenu]);
 
   // Phase 41D: Storm X-Ray interrogation workstation
   const [stormXRayOpen, setStormXRayOpen] = useState(false);
@@ -2600,7 +2621,7 @@ export default function MesoVortexWorkstation() {
         setLocationContext({ lat: lat as number, lon: lon as number, ts: Date.now() });
       }
     },
-    onMapContextClick: (lat: number, lon: number) => {
+    onMapContextClick: (lat: number, lon: number, screenX: number, screenY: number) => {
       // Only the warning summary panel is shown, and only inside polygons.
       // Outside warning polygons: clear context so no summary panel appears,
       // unless the detail panel is pinned for active warning work.
@@ -2609,19 +2630,9 @@ export default function MesoVortexWorkstation() {
       setLocationContext(null);
       if (alertSettings.sidebarAutoHide && !alertSettings.sidebarPinned) setAlertsOpen(false);
 
-      // Phase 41D: right-click on the map opens Storm X-Ray for the clicked
-      // location using the nearest radar site.
-      const site = getRadarSiteById(radarSite) || RADAR_SITES[0];
-      const nearest = nearestRadarSite(lat, lon, { network: 'NEXRAD' })?.site ?? site;
-      setSelectedStorm({
-        lat,
-        lon,
-        siteId: nearest.id,
-        siteName: nearest.name,
-        product: tab === 'Composite' ? compositeProduct : product,
-        timestamp: null,
-      });
-      setStormXRayOpen(true);
+      // Phase 42F: right-click opens a context menu with point sounding,
+      // inspect location, Storm X-Ray, and copy coordinates.
+      setContextMenu({ x: screenX, y: screenY, lat, lon, open: true });
     },
     onCursorMove: (lat: number, lon: number) => setCursor({ lat, lon }),
     onSoundingPoint: (lat: number, lon: number) => {
@@ -3081,6 +3092,86 @@ export default function MesoVortexWorkstation() {
     );
   }
 
+  /**
+   * Phase 42F: right-click context menu for the map.
+   * Offers point sounding, location inspect, Storm X-Ray, and copy coordinates.
+   */
+  function MapContextMenu({
+    lat,
+    lon,
+    x,
+    y,
+    onClose,
+    onPointSounding,
+    onInspectLocation,
+    onOpenStormXRay,
+    onCopyCoordinates,
+  }: {
+    lat: number;
+    lon: number;
+    x: number;
+    y: number;
+    onClose: () => void;
+    onPointSounding: () => void;
+    onInspectLocation: () => void;
+    onOpenStormXRay: () => void;
+    onCopyCoordinates: () => void;
+  }) {
+    return (
+      <div
+        className="fixed z-[100] bg-[#0b1220] border border-slate-700 rounded-xl shadow-2xl p-1 text-[11px] font-mono text-slate-200"
+        style={{
+          top: Math.max(8, Math.min(window.innerHeight - 240, y)),
+          left: Math.max(8, Math.min(window.innerWidth - 200, x)),
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-800 mb-1">
+          <span className="text-[9px] text-slate-500 uppercase tracking-wider">Map location</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-slate-400 hover:text-white"
+            aria-label="Close context menu"
+          >
+            ✕
+          </button>
+        </div>
+        <div className="px-2 text-[10px] text-slate-400 mb-2">
+          {lat.toFixed(4)}°N, {Math.abs(lon).toFixed(4)}°{lon < 0 ? 'W' : 'E'}
+        </div>
+        <button
+          type="button"
+          onClick={() => { onClose(); onPointSounding(); }}
+          className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition border-b border-slate-800/50"
+        >
+          <span className="text-sky-400">📊</span> Get Point Sounding
+        </button>
+        <button
+          type="button"
+          onClick={() => { onClose(); onInspectLocation(); }}
+          className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition border-b border-slate-800/50"
+        >
+          <span className="text-slate-400">🔍</span> Inspect Location
+        </button>
+        <button
+          type="button"
+          onClick={() => { onClose(); onOpenStormXRay(); }}
+          className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition border-b border-slate-800/50"
+        >
+          <span className="text-purple-400">⚡</span> Open Storm X-Ray
+        </button>
+        <button
+          type="button"
+          onClick={() => { onClose(); onCopyCoordinates(); }}
+          className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition"
+        >
+          <span className="text-slate-400">📋</span> Copy Coordinates
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
       data-broadcast={broadcastMode ? 'true' : 'false'}
@@ -3143,7 +3234,7 @@ export default function MesoVortexWorkstation() {
             </button>
 
             <div className="flex min-w-0 flex-nowrap items-center justify-start gap-1 overflow-x-auto font-bold text-xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0">
-              {(['Radar', '3D Radar', 'Composite', 'Satellite', 'Outlooks', 'Models', 'Soundings'] as ModeTab[]).map((modeTab) => (
+              {(['Radar', '3D Radar', 'Composite', 'Satellite', 'Outlooks', 'Models'] as ModeTab[]).map((modeTab) => (
                 <button
                   key={modeTab}
                   onClick={() => {
@@ -3865,100 +3956,58 @@ export default function MesoVortexWorkstation() {
             onClose={() => setHodograph3DOpen(false)}
           />
         )}
-        {skewtOpen && !quadMode && !expertMode && tab === 'Radar' && (
-          <SkewTCanvas
-            data={skewtData?.skewt}
-            params={{
-              lclPressure: skewtData?.parameters?.lcl ?? null,
-              lfcPressure: skewtData?.parameters?.lfc ?? null,
-              elPressure: skewtData?.parameters?.el ?? null,
-              cape: skewtData?.parameters?.sbcape ?? null,
-              cin: skewtData?.parameters?.sbcin ?? null,
-              freezingLevelPressure: computeFreezingLevelPressure(
-                skewtData?.skewt?.pressure,
-                skewtData?.skewt?.temperature
-              ) ?? undefined,
-            }}
-            error={skewtData?.error ?? null}
-            width={560}
-            height={700}
-          />
-        )}
-        {tab === 'Soundings' && !quadMode && !expertMode && (
-          <div className="absolute right-4 bottom-20 z-40 flex flex-col gap-1 shadow-2xl">
-            <div className="bg-[#0b1220]/90 backdrop-blur rounded border border-slate-700 px-2 py-1 flex items-center gap-1">
-              <span className="text-[9px] text-slate-400 font-mono">Soundings</span>
-              <button
-                type="button"
-                onClick={() => setTab('Radar')}
-                className="rounded px-1 py-0.5 text-[9px] font-bold text-slate-300 hover:bg-slate-800 hover:text-white"
-                title="Return to Radar workspace"
-              >
-                ← Radar
-              </button>
-            </div>
-            <div className="bg-[#0b1220]/90 backdrop-blur rounded border border-slate-700 px-2.5 py-2 shadow-2xl">
-              <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">HRRR Forecast Hour</div>
-              {[0, 1, 2, 3, 6, 9, 12].map((hr) => (
+        {skewtOpen && !quadMode && !expertMode && (
+          <>
+            {soundingSource === 'HRRR' && (
+              <>
                 <button
-                  key={hr}
                   type="button"
-                  onClick={() => setForecastHour(hr)}
-                  aria-pressed={forecastHour === hr}
-                  className={`rounded px-1 py-0.5 text-[9px] font-bold ${
-                    forecastHour === hr
-                      ? 'bg-cyan-600 text-white'
-                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                  }`}
-                  title={`Forecast hour +${hr}h`}
+                  onClick={() => setSkewtOpen(false)}
+                  className="absolute right-4 bottom-20 z-40 rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
+                  title="Close Skew-T"
+                  aria-label="Close Skew-T"
                 >
-                  +{hr}h
+                  ✕ Close
                 </button>
-              ))}
-            </div>
-            <div className="bg-[#0b1220]/90 backdrop-blur rounded border border-slate-700 px-2.5 py-2 shadow-2xl mt-1">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">Profile Tools</div>
-              <button
-                type="button"
-                onClick={() => { setSounding3DOpen(true); }}
-                className="w-full rounded border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition text-left"
-                title="Open 3D Sounding (observed RAOB profile)"
-                aria-label="Open 3D Sounding"
-              >
-                🎛️ 3D Sounding
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const now = new Date();
-                  const dateStr = now.toISOString().slice(0, 8);
-                  const run = `${dateStr}${String(now.getUTCHours()).padStart(2, '0')}`;
-                  await fetchHRRRForHodograph(currentSite.lat, currentSite.lon, run, forecastHour);
-                  setHodograph3DOpen(true);
-                }}
-                className="w-full rounded border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition text-left mt-1"
-                title="Open 3D Hodograph (HRRR wind profile)"
-                aria-label="Open 3D Hodograph"
-              >
-                💨 3D Hodograph
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const now = new Date();
-                  const dateStr = now.toISOString().slice(0, 8);
-                  const run = `${dateStr}${String(now.getUTCHours()).padStart(2, '0')}`;
-                  await fetchHRRRSounding(currentSite.lat, currentSite.lon, run, forecastHour);
-                  setSkewtOpen(true);
-                }}
-                className="w-full rounded border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition text-left mt-1"
-                title="Open Skew-T Log-P diagram (HRRR model)"
-                aria-label="Open Skew-T Log-P diagram"
-              >
-                📊 Skew-T
-              </button>
-            </div>
-          </div>
+                <SkewTCanvas
+                  data={skewtData?.skewt}
+                  params={{
+                    lclPressure: skewtData?.parameters?.lcl ?? null,
+                    lfcPressure: skewtData?.parameters?.lfc ?? null,
+                    elPressure: skewtData?.parameters?.el ?? null,
+                    cape: skewtData?.parameters?.sbcape ?? null,
+                    cin: skewtData?.parameters?.sbcin ?? null,
+                    freezingLevelPressure: computeFreezingLevelPressure(
+                      skewtData?.skewt?.pressure,
+                      skewtData?.skewt?.temperature
+                    ) ?? undefined,
+                  }}
+                  error={skewtData?.error ?? null}
+                  width={560}
+                  height={700}
+                />
+              </>
+            )}
+            {soundingSource === 'RAOB' && analysisPoint && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSkewtOpen(false)}
+                  className="absolute right-4 bottom-20 z-40 rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
+                  title="Close Skew-T"
+                  aria-label="Close Skew-T"
+                >
+                  ✕ Close
+                </button>
+                <AtmosphericAnalysisPanel
+                  open
+                  lat={analysisPoint.lat}
+                  lon={analysisPoint.lon}
+                  onClose={() => { setSkewtOpen(false); setSoundingSource(null); setAnalysisPoint(null); }}
+                />
+              </>
+            )}
+          </>
         )}
         {stormXRayOpen && selectedStorm && !quadMode && !expertMode && tab === 'Radar' && (
           <StormXRay
@@ -3979,18 +4028,46 @@ export default function MesoVortexWorkstation() {
             onExit={() => { setTab('Radar'); }}
           />
         )}
-        {skewtOpen && !quadMode && !expertMode && tab === 'Radar' && (
-          <button
-            type="button"
-            onClick={() => setSkewtOpen(false)}
-            className="absolute right-4 bottom-20 z-40 rounded-full border border-slate-700 bg-[#0b1220]/90 px-2.5 py-1.5 text-[10px] font-bold text-slate-200 shadow-2xl hover:bg-slate-800 hover:border-cyan-500 hover:text-cyan-200 transition"
-            title="Close Skew-T"
-            aria-label="Close Skew-T"
-          >
-            ✕ Close
-          </button>
-        )}
       </div>
+
+      {contextMenu && (
+        <MapContextMenu
+          lat={contextMenu.lat}
+          lon={contextMenu.lon}
+          x={contextMenu.x}
+          y={contextMenu.y}
+          onClose={() => setContextMenu(null)}
+          onPointSounding={() => {
+            const now = new Date();
+            const dateStr = now.toISOString().slice(0, 8);
+            const run = `${dateStr}${String(now.getUTCHours()).padStart(2, '0')}`;
+            setAnalysisPoint({ lat: contextMenu.lat, lon: contextMenu.lon });
+            setSoundingSource('HRRR');
+            void fetchHRRRSounding(contextMenu.lat, contextMenu.lon, run, forecastHour);
+            setSkewtOpen(true);
+          }}
+          onInspectLocation={() => {
+            setInspectPoint({ lat: contextMenu.lat, lon: contextMenu.lon, key: Date.now() });
+          }}
+          onOpenStormXRay={() => {
+            const nearest = nearestRadarSite(contextMenu.lat, contextMenu.lon, { network: 'NEXRAD' });
+            setSelectedStorm({
+              lat: contextMenu.lat,
+              lon: contextMenu.lon,
+              siteId: nearest?.site?.id || 'KLZK',
+              siteName: nearest?.site?.name || 'Unknown',
+              product: tab === 'Composite' ? compositeProduct : product,
+              timestamp: null,
+            });
+            setStormXRayOpen(true);
+          }}
+          onCopyCoordinates={() => {
+            void navigator.clipboard
+              ?.writeText(`${contextMenu.lat.toFixed(4)}, ${contextMenu.lon.toFixed(4)}`)
+              .catch(() => {});
+          }}
+        />
+      )}
 
       {crossSectionMode && (
         <div className="pointer-events-none absolute left-1/2 top-20 z-40 -translate-x-1/2 rounded-xl border border-amber-400/60 bg-slate-950/95 px-4 py-3 text-center text-xs text-amber-100 shadow-2xl">
@@ -4344,6 +4421,20 @@ export default function MesoVortexWorkstation() {
                             setMenuOpen(false);
                             return;
                           }
+                          if (id === 'SOUNDING_HRRR' || id === 'SOUNDING_RAOB') {
+                            const pt = analysisPoint ?? { lat: mapCenter.lat, lon: mapCenter.lon };
+                            setAnalysisPoint(pt);
+                            setSoundingSource(id === 'SOUNDING_HRRR' ? 'HRRR' : 'RAOB');
+                            if (id === 'SOUNDING_HRRR') {
+                              const now = new Date();
+                              const dateStr = now.toISOString().slice(0, 8);
+                              const run = `${dateStr}${String(now.getUTCHours()).padStart(2, '0')}`;
+                              void fetchHRRRSounding(pt.lat, pt.lon, run, forecastHour);
+                            }
+                            setSkewtOpen(true);
+                            setMenuOpen(false);
+                            return;
+                          }
                           setOpenPanel(id);
                           setMenuOpen(false);
                         }}
@@ -4675,9 +4766,20 @@ export default function MesoVortexWorkstation() {
                   {activeModel.fields.map(f=> <option key={f.id} value={f.id}>{f.status==='READY_NOW'?'':'⛔ '}{f.label}</option>)}
                 </select></label>
               <div className="grid grid-cols-2 gap-2">
-                <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Run</div><select value={modelRun} onChange={(e)=>setModelRun(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px]"><option value="latest">Latest</option></select></label>
-                {/\{(hour|fhour|forecastHour)\}/i.test(activeModelField?.tileUrlTemplate || '') ? (
-                  <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Forecast Hour</div><select value={modelForecastHour} onChange={(e)=>setModelForecastHour(Number(e.target.value))} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px]">{[0,1,3,6,12,24,48].map(h=> <option key={h} value={h}>F{String(h).padStart(3,'0')}</option>)}</select></label>
+                <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Run</div>
+                  {modelId === 'hrrr' ? (
+                    <select value={modelRun} onChange={(e)=>setModelRun(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px]">
+                      {[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18].map(h => {
+                        const runStr = `${new Date().toISOString().slice(0,8)}${String(h).padStart(2,'0')}`;
+                        return <option key={runStr} value={runStr}>{String(h).padStart(2,'0')}Z</option>;
+                      })}
+                    </select>
+                  ) : (
+                    <select value={modelRun} onChange={(e)=>setModelRun(e.target.value)} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px]"><option value="latest">Latest</option></select>
+                  )}
+                </label>
+                {modelId === 'hrrr' || /\{(hour|fhour|forecastHour)\}/i.test(activeModelField?.tileUrlTemplate || '') ? (
+                  <label className="block"><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Forecast Hour</div><select value={modelForecastHour} onChange={(e)=>{ const h=Number(e.target.value); setModelForecastHour(h); setForecastHour(h); }} className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1.5 text-[11px]">{[0,1,3,6,12,24,48].map(h=> <option key={h} value={h}>F{String(h).padStart(3,'0')}</option>)}</select></label>
                 ) : (
                   <div><div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Forecast Hour</div><div className="rounded-md border border-slate-800 bg-slate-900 px-2 py-1.5 text-[10px] text-slate-500">Latest run (F0) — hour not wired for this layer</div></div>
                 )}
