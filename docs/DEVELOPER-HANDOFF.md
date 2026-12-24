@@ -126,6 +126,24 @@ The standalone server is forked with `PORT=3217`. This port mismatch with the
 dev server (:3000) is expected — the Electron app is only used for the
 packaged production build, not during `next dev`.
 
+**CRITICAL — Windows Python venv:**
+
+The `sharppy_service/venv/` directory was created on Linux and contains
+`bin/python`, not `Scripts/python.exe`. It must NOT be included in the
+Windows installer (it has been removed from `package.json` `build.files`).
+On Windows, `desktop/main.cjs` falls back to system Python discovery via
+`where python.exe` / `where python3.exe` / `where py.exe`.
+
+For a working Windows release:
+1. Build on a Windows machine (not Linux).
+2. Create `sharppy_service/venv` on Windows with `python -m venv venv`.
+3. Install requirements: `venv\Scripts\pip install -r sharppy_service/requirements.txt`.
+4. The venv `Scripts/python.exe` will then be found by `desktop/main.cjs`.
+5. `npm run dist:windows` on Windows to produce a working installer.
+
+**Windows runtime cannot be verified on Linux.** Do not distribute the
+Linux-built installer without testing the executable on Windows.
+
 ---
 
 ## 5. Development Commands

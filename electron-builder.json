@@ -13,13 +13,6 @@
     "sharppy_service/hrrr_decoder.py",
     "sharppy_service/requirements.txt"
   ],
-  "extraFiles": [
-    {
-      "from": "sharppy_service/venv",
-      "to": "python/venv",
-      "filter": ["**/*"]
-    }
-  ],
   "win": {
     "target": [
       {

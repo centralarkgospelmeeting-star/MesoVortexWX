@@ -71,8 +71,7 @@
       "public/service-worker.js",
       "sharppy_service/app.py",
       "sharppy_service/hrrr_decoder.py",
-      "sharppy_service/requirements.txt",
-      "sharppy_service/venv/**/*"
+      "sharppy_service/requirements.txt"
     ],
     "win": {
       "icon": "icon.ico",

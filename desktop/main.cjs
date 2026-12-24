@@ -41,6 +41,27 @@ const PYTHON_EXE = isDev
     );
 const PYTHON_SCRIPT = path.join(PYTHON_DIR, 'app.py');
 
+// On Windows, if the bundled venv doesn't exist (e.g. built on Linux),
+// fall back to a system Python discovery. The SHARPpy service requires
+// fastapi, uvicorn, numpy, scipy, requests, pydantic — these must be
+// installed in whatever Python is used.
+function resolvePythonExe() {
+  if (fs.existsSync(PYTHON_EXE)) return PYTHON_EXE;
+  if (process.platform === 'win32') {
+    // Try common Windows Python locations.
+    const candidates = ['python.exe', 'python3.exe', 'py.exe'];
+    for (const name of candidates) {
+      try {
+        // spawn.sync('where', [name]) tells us if python is on PATH.
+        const { spawnSync } = require('child_process');
+        const res = spawnSync('where', [name], { encoding: 'utf8' });
+        if (res.status === 0 && res.stdout.trim()) return name;
+      } catch { /* continue */ }
+    }
+  }
+  return PYTHON_EXE; // last resort — spawnPython will report not found
+}
+
 // Prevent Windows (or another launcher) from starting multiple app processes.
 // A second launch will ask the first instance to focus its existing window.
 const gotTheLock = app.requestSingleInstanceLock();
@@ -64,12 +85,13 @@ function appendPythonOutput(source, chunk) {
 }
 
 function spawnPython() {
+  const pythonExe = resolvePythonExe();
   const pythonDir = path.dirname(PYTHON_SCRIPT);
-  if (!fs.existsSync(PYTHON_EXE)) {
-    console.error(`[desktop] Python executable not found: ${PYTHON_EXE}`);
+  if (!fs.existsSync(pythonExe) && process.platform !== 'win32') {
+    console.error(`[desktop] Python executable not found: ${pythonExe}`);
     return null;
   }
-  const proc = spawn(PYTHON_EXE, [PYTHON_SCRIPT], {
+  const proc = spawn(pythonExe, [PYTHON_SCRIPT], {
     cwd: pythonDir,
     env: { ...process.env, PYTHONUNBUFFERED: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],

@@ -92,14 +92,15 @@
 
 ---
 
-## 8. Windows Packaging Not Tested on Windows
+## 8. Windows Packaging Not Tested on Windows (CRITICAL)
 
-**Severity:** High  
-**Symptoms:** Unknown — cannot verify on Linux  
-**Relevant files:** `desktop/main.cjs`, `package.json` (`dist:windows` script)  
-**Confirmed cause:** This development environment is Linux-only; Windows executable execution is not available.  
-**Mitigation:** Electron window-spawning protection is implemented and documented (`setWindowOpenHandler` denies all `window.open`, `will-navigate` blocks external navigation, `web-contents-created` applies same rules globally). Single `BrowserWindow` is created.  
-**Verification status:** BLOCKED — cannot run packaged Windows executable on Linux. Code review confirms window protection is in place (see `docs/phase34a-desktop-window-trace.md`).
+**Severity:** Critical  
+**Symptoms:** Packaged Windows executable may fail to start the SHARPpy Python service.  
+**Relevant files:** `desktop/main.cjs`, `package.json`, `sharppy_service/venv/`  
+**Confirmed cause:** The Windows installer was built on Linux. The bundled `sharppy_service/venv/` is a Linux virtual environment containing `bin/python`, but Windows code path in `desktop/main.cjs` looks for `venv/Scripts/python.exe` which does not exist.  
+**Mitigation:** `desktop/main.cjs` now falls back to system Python discovery via `where python.exe` / `where python3.exe` / `where py.exe` on Windows when the bundled venv executable is missing. The user must have Python installed on Windows with `fastapi`, `uvicorn`, `numpy`, `scipy`, `requests`, `pydantic` available.  
+**Verification status:** BLOCKED — cannot run packaged Windows executable on Linux. The Linux-built installer (362MB) must NOT be distributed. Python venv must be built on Windows for the packaged app to work without user Python installation.  
+**Recommended correction:** Build the Windows installer on a Windows machine with a Windows-created `sharppy_service/venv` containing `Scripts/python.exe` and all required Python packages.
 
 ---
 
