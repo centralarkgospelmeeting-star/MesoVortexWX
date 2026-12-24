@@ -79,8 +79,9 @@ if (runtime) {
     assert.equal(r.pp0, 357); // KOUN first level with temp/dew/height
     assert.ok(r.ppN >= 3, `expected multi-point parcel path, got ${r.ppN}`);
     // r.lcl is height AGL (meters above surface); r.ppEnd is height ASL.
-    // Compare compatible quantities: ppEnd - surfaceHeight === lcl (both AGL).
-    assert.equal(r.ppEnd - s.heightM, r.lcl, `parcel path end (ASL ${r.ppEnd}) minus surface (${s.heightM}) must equal LCL (AGL ${r.lcl})`);
+    // r.pp0 is surface height ASL. Compare compatible quantities:
+    // ppEnd - pp0 === lcl (both AGL).
+    assert.equal(r.ppEnd - r.pp0, r.lcl, `parcel path end (ASL ${r.ppEnd}) minus surface (ASL ${r.pp0}) must equal LCL (AGL ${r.lcl})`);
   });
 
   ok('runtime: LCL is a positive AGL height in meters', () => {

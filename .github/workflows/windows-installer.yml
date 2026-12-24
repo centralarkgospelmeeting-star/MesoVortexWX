@@ -62,10 +62,12 @@ jobs:
           }
           Write-Host "Installer contents verified."
 
-      - name: Publish installer
+      - name: Publish installer (draft, unverified)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: mesovortexwx-desktop-${{ github.run_number }}
-          name: MesoVortexWX Windows build ${{ github.run_number }}
+          name: MesoVortexWX Windows build ${{ github.run_number }} (UNVERIFIED)
           target_commitish: ${{ github.sha }}
           files: dist/MesoVortexWX-Setup.exe
+          draft: true
+          prerelease: true
