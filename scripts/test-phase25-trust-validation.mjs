@@ -78,7 +78,18 @@ if (runtime) {
   ok('runtime: parcel path starts at real thermodynamic surface and is not degenerate', () => {
     assert.equal(r.pp0, 357); // KOUN first level with temp/dew/height
     assert.ok(r.ppN >= 3, `expected multi-point parcel path, got ${r.ppN}`);
-    assert.equal(r.ppEnd, r.lcl);
+    // r.lcl is height AGL (meters above surface); r.ppEnd is height ASL.
+    // Compare compatible quantities: ppEnd - surfaceHeight === lcl (both AGL).
+    assert.equal(r.ppEnd - s.heightM, r.lcl, `parcel path end (ASL ${r.ppEnd}) minus surface (${s.heightM}) must equal LCL (AGL ${r.lcl})`);
+  });
+
+  ok('runtime: LCL is a positive AGL height in meters', () => {
+    assert.ok(typeof r.lcl === 'number' && Number.isFinite(r.lcl), `LCL must be a finite number, got ${r.lcl}`);
+    assert.ok(r.lcl >= 0, `LCL must be non-negative (AGL meters), got ${r.lcl}`);
+  });
+
+  ok('runtime: parcel path end is at or above surface height (ASL)', () => {
+    assert.ok(r.ppEnd >= s.heightM, `parcel path end (${r.ppEnd}) must be at or above surface height (${s.heightM})`);
   });
   ok('runtime: stable observed sample yields no fabricated positive CAPE', () => {
     assert.equal(r.cape, 0);

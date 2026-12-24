@@ -99,7 +99,7 @@ async function fetchJson(url: string): Promise<any> {
     provider,
     ttlMs: 5 * 60_000,
     staleTtlMs: 20 * 60_000,
-    timeoutMs: 25_000,
+    timeoutMs: 15_000,
     headers: { Accept: 'application/json' },
     responseType: 'text',
   });
