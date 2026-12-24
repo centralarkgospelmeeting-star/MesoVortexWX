@@ -762,6 +762,63 @@ export default function MesoVortexWorkstation() {
     }
   }, []);
 
+  // Phase 42B: Fetch satellite animation frames from NOAA GOES archive.
+  // Returns a list of frames with timestamps and tile URLs for animation.
+  const fetchSatelliteFrames = useCallback(async (bird: SatelliteSelection['bird'], sector: SatelliteSelection['sector'], productId: SatelliteSelection['productId'], limit: number = 12) => {
+    try {
+      const resp = await fetch(
+        `/api/satellite/history?bird=${encodeURIComponent(bird)}&product=${encodeURIComponent(productId)}&limit=${limit}`,
+        { cache: 'no-store', signal: AbortSignal.timeout(30_000) }
+      );
+      if (!resp.ok) throw new Error(`Satellite history request failed (${resp.status})`);
+      const data = await resp.json();
+      if (!data.available) {
+        setSatelliteFrames([]);
+        setSatelliteMeta({ bird, sector, productId, loopAvailable: false, archiveAvailable: false });
+        return;
+      }
+      const frames = (data.frames || []).map((f: any) => ({
+        time: f.timestamp || '',
+        url: f.url || '',
+        label: f.timestamp ? new Date(f.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+      }));
+      setSatelliteFrames(frames);
+      setSatelliteMeta({
+        bird,
+        sector,
+        productId,
+        loopAvailable: data.loopAvailable || false,
+        archiveAvailable: data.archiveAvailable || false,
+      });
+    } catch (err: any) {
+      setSatelliteFrames([]);
+      setSatelliteMeta({ bird, sector, productId, loopAvailable: false, archiveAvailable: false });
+    }
+  }, []);
+
+  // Phase 42B: Satellite animation state
+  const [satellitePlaybackIndex, setSatellitePlaybackIndex] = useState(0);
+  const [satellitePlaybackActive, setSatellitePlaybackActive] = useState(false);
+  const [satellitePlaybackSpeed, setSatellitePlaybackSpeed] = useState<0.5 | 1 | 2>(1);
+  const [satelliteFrames, setSatelliteFrames] = useState<Array<{ time: string; url: string; label: string }>>([]);
+  const [satelliteMeta, setSatelliteMeta] = useState<{ loopAvailable: boolean; archiveAvailable: boolean; bird: SatelliteSelection['bird']; sector: SatelliteSelection['sector']; productId: SatelliteSelection['productId'] } | null>(null);
+
+  const satelliteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [satelliteStartTime, setSatelliteStartTime] = useState<number>(0);
+
+  useEffect(() => {
+    if (!satellitePlaybackActive || satelliteFrames.length < 2) return;
+    const frameMs = Math.max(200, Math.round(900 / satellitePlaybackSpeed));
+    const timer = setInterval(() => {
+      setSatellitePlaybackIndex((prev) => {
+        const next = prev + 1;
+        if (next >= satelliteFrames.length) return 0;
+        return next;
+      });
+    }, frameMs);
+    return () => clearInterval(timer);
+  }, [satellitePlaybackActive, satelliteFrames.length, satellitePlaybackSpeed]);
+
   // Phase 40B: find the pressure level where temperature crosses 0°C
   // (freezing level) from the Skew-T trace data.
   function computeFreezingLevelPressure(
@@ -819,6 +876,7 @@ export default function MesoVortexWorkstation() {
   // on the radar. Expert top-nav toggle now enters THIS mode; split panes
   // remain via Forecaster Workspace / Quad.
   const [layeredMode, setLayeredMode] = useState(false);
+
   const [showModelOverlay, setShowModelOverlay] = useState(false);
   const [modelOverlayOpacityPct, setModelOverlayOpacityPct] = useState(45);
   const [inspectPoint, setInspectPoint] = useState<{ lat: number; lon: number; key: number } | null>(null);
