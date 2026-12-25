@@ -76,6 +76,15 @@ jobs:
           npm_config_python: ${{ steps.setup-python.outputs.python-path }}
           npm_config_build_from_source: false
           PYTHON: ${{ steps.setup-python.outputs.python-path }}
+        shell: pwsh
+        run: |
+          # Ensure python3.exe exists at D:\usr\bin\python3 for electron-rebuild
+          $pythonExe = "${{ steps.setup-python.outputs.python-path }}"
+          $targetDir = "D:\usr\bin"
+          $targetExe = "$targetDir\python3.exe"
+          if (-not (Test-Path $targetDir)) { New-Item -ItemType Directory -Path $targetDir -Force | Out-Null }
+          if (-not (Test-Path $targetExe)) { Copy-Item $pythonExe $targetExe }
+          npm run dist:windows
           PATH: ${{ steps.python-dir.outputs.python_dir }}${env:PATH}
 
       - name: Verify installer contents
