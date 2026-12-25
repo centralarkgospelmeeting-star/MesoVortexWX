@@ -39,6 +39,19 @@ jobs:
       - name: Run Python scientific tests
         shell: pwsh
         run: |
+          # Start SHARPpy service in background for service-dependent tests
+          Start-Process -FilePath "sharppy_service/venv/Scripts/python.exe" -ArgumentList "sharppy_service/app.py" -WorkingDirectory "sharppy_service" -NoNewWindow
+          
+          # Wait for service health endpoint
+          for ($i = 0; $i -lt 30; $i++) {
+            try {
+              $response = Invoke-RestMethod -Uri "http://localhost:8000/api/health" -TimeoutSec 2
+              if ($response.status -eq 'ok') { break }
+            } catch { }
+            Start-Sleep -Seconds 1
+          }
+          
+          # Run scientific tests
           sharppy_service/venv/Scripts/python sharppy_service/test_scientific.py
           sharppy_service/venv/Scripts/python sharppy_service/test_service.py
 

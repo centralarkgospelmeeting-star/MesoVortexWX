@@ -28,8 +28,8 @@ ok('bottom card fits viewport and scrolls instead of clipping', () => {
 
 ok('quick SR-R/SR-V product buttons in compact bar', () => {
   assert.match(card, /data-quick-products="true"/);
-  assert.match(card, /data-quick-product=\{key\}/);
-  assert.match(card, /onSelectProduct\(key\)/);
+  assert.match(card, /data-quick-product=\{p\.key\}/);
+  assert.match(card, /onSelect\(p\.key\)/);
 });
 
 ok('station plots never disappear — declustered at national zoom', () => {

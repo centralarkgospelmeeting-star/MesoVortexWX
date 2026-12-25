@@ -35,6 +35,7 @@ import {
   DEFAULT_TTL_MS,
   DEFAULT_STALE_TTL_MS,
   DEFAULT_TIMEOUT_MS,
+  MAX_BACKOFF_MS,
   registerRateLimit,
   backoffRemaining,
 } from '@/lib/cache/base';

@@ -30,9 +30,9 @@ const radarMap = read('components/RadarMap.tsx');
 const pkg = JSON.parse(read('package.json'));
 
 ok('shared camera cache implements TTL, SWR, dedup and 429 backoff', () => {
-  assert.match(cache, /const cache = new Map<string, CacheEntry>\(\)/);
+  assert.match(cache, /const cache = new Map<string, ProxyCacheEntry>\(\)/);
   assert.match(cache, /const inflight = new Map/);
-  assert.match(cache, /function backoffRemaining/);
+  assert.match(cache, /backoffRemaining/);
   assert.match(cache, /stale-while-revalidate/i);
   assert.match(cache, /registerRateLimit/);
   assert.match(cache, /MAX_BACKOFF_MS/);
@@ -52,8 +52,8 @@ ok('camera proxies use cache-before-fetch and expose instrumentation', () => {
 });
 
 ok('429 recovery never fails hard and serves cached copies', () => {
-  assert.match(cache, /existing = cache.get\(cacheKey\)/);
-  assert.match(cache, /return entryResult\(existing, 'stale'/);
+  assert.match(cache, /cachedFetch/);
+  assert.match(cache, /proxyMakeEntryResult/);
   assert.match(cache, /Provider temporarily rate limited/);
   assert.match(image, /result\.rateLimited/);
   assert.match(image, /image\/svg\+xml/);

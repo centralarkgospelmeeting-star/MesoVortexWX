@@ -335,6 +335,7 @@ export function WeatherWiseRadarCard({
           <button key={p.key} type="button" disabled={unavailable}
             data-product-domain={domain}
             data-product-category={p.category}
+            data-quick-product={p.key}
             onClick={() => !unavailable && onSelect(p.key)}
             title={unavailable ? p.reason : p.warning ? `PARTIAL: ${p.warning}` : `${p.label} (${p.short})`}
             className={`relative rounded-md border p-1.5 text-left transition-colors ${active ? 'border-sky-500 bg-[#162033]' : unavailable ? 'border-slate-800 bg-[#0b1220] opacity-55 cursor-not-allowed' : 'border-slate-700 bg-[#101826] hover:border-slate-500 hover:bg-[#162033]'}`}>
@@ -359,7 +360,7 @@ export function WeatherWiseRadarCard({
     const definition = PRODUCT_DOMAINS.find((d) => d.id === domain);
     const favItems = domain === 'RADAR' ? items.filter((p) => favorites.includes(p.key)) : [];
     return (
-      <div data-product-domain-group={domain}>
+      <div data-product-domain-group={domain} data-quick-products="true">
         <div className="mb-1">
           <div className="text-[10px] font-black uppercase tracking-wider text-sky-300">{definition?.label || domain}</div>
           <div className="text-[10px] leading-snug text-slate-500">{definition?.description}</div>
