@@ -1162,3 +1162,7 @@ async def get_hrrr_sounding(
     except Exception as e:
         logger.exception("Error fetching HRRR sounding")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=8000)
