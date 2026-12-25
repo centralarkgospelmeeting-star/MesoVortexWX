@@ -77,12 +77,14 @@ jobs:
           PYTHON: ${{ steps.setup-python.outputs.python-path }}
         shell: pwsh
         run: |
-          # Ensure python3.exe exists at D:\usr\bin\python3 for electron-rebuild
+          # Ensure python3.exe exists at D:\usr\bin\python3.exe for electron-rebuild
           $pythonExe = "${{ steps.setup-python.outputs.python-path }}"
           $targetDir = "D:\usr\bin"
           $targetExe = "$targetDir\python3.exe"
           if (-not (Test-Path $targetDir)) { New-Item -ItemType Directory -Path $targetDir -Force | Out-Null }
           if (-not (Test-Path $targetExe)) { Copy-Item $pythonExe $targetExe }
+          # Also copy without .exe extension for node-gyp compatibility on Windows
+          if (-not (Test-Path "${targetDir}\python3")) { Copy-Item $pythonExe "${targetDir}\python3" }
           npm run dist:windows
 
       - name: Verify installer contents
