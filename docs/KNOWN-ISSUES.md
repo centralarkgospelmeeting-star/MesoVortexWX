@@ -99,8 +99,8 @@
 **Relevant files:** `desktop/main.cjs`, `package.json`, `electron-builder.json`, `.github/workflows/windows-installer.yml`, `sharppy_service/requirements.txt`  
 **Confirmed cause:** This development environment is Linux-only. A Linux-created Python virtual environment contains `bin/python`, but the Windows Electron application expects `venv/Scripts/python.exe`. The Linux-built installer bundles a Linux venv that is **incompatible with Windows** and must NOT be distributed.  
 **Mitigation:** `desktop/main.cjs` requires the bundled Python venv in packaged production mode (no system Python fallback). The CI workflow (`.github/workflows/windows-installer.yml`) creates a Windows-compatible venv on `windows-latest`, installs `sharppy_service/requirements.txt`, runs Python scientific tests, and verifies the installer contains `venv/Scripts/python.exe`.  
-**Verification status:** BLOCKED — cannot run packaged Windows executable on Linux. The Windows build workflow and CI are configured, but runtime verification requires an actual Windows machine.  
-**Recommended correction:** Run the Windows installer build on a Windows CI runner (configured in `.github/workflows/windows-installer.yml`), then test the installed executable on a clean Windows machine per `docs/WINDOWS-RELEASE-VALIDATION.md`.
+**Verification status:** BUILD VERIFIED — Windows CI builds successfully (run 51726464526). Installer built: `MesoVortexWX-Setup.exe` (455,460,150 bytes ≈ 434 MB). SHA-256: `607e17b376756f1eac71e1b8c5d74ad4a4387951cfbf62e5f1d7483e8ca4d2e8`. Installer published as draft GitHub Release `mesovortexwx-desktop-699`. RUNTIME VERIFICATION BLOCKED — cannot run packaged Windows executable on Linux. Runtime verification requires an actual Windows machine per `docs/WINDOWS-RELEASE-VALIDATION.md`.  
+**Recommended correction:** Test the installed executable on a clean Windows machine per `docs/WINDOWS-RELEASE-VALIDATION.md`.
 
 ---
 

@@ -146,6 +146,13 @@ For a local Windows build:
 3. Install requirements: `venv\Scripts\pip install -r sharppy_service/requirements.txt`.
 4. `npm run dist:windows` on Windows to produce a working installer.
 
+
+**CI Build (verified on Windows CI runner `windows-latest`):**
+- Build ID: 51726464526
+- Commit: `1b3c7dd`
+- Installer: `MesoVortexWX-Setup.exe` (455,460,150 bytes ≈ 434 MB)
+- SHA-256: `607e17b376756f1eac71e1b8c5d74ad4a4387951cfbf62e5f1d7483e8ca4d2e8`
+- Published as draft GitHub Release: `mesovortexwx-desktop-699`
 **Windows runtime cannot be verified on Linux.** Do not distribute the
 Linux-built installer without testing the executable on Windows. See
 `docs/WINDOWS-BUILD-PROCESS.md` and `docs/WINDOWS-RELEASE-VALIDATION.md`.
