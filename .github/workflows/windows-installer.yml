@@ -74,6 +74,9 @@ jobs:
         run: npm run dist:windows
         env:
           npm_config_python: ${{ steps.setup-python.outputs.python-path }}
+          npm_config_build_from_source: false
+          PYTHON: ${{ steps.setup-python.outputs.python-path }}
+          PATH: ${{ steps.python-dir.outputs.python_dir }}${env:PATH}
 
       - name: Verify installer contents
         shell: pwsh
