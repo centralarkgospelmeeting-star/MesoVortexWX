@@ -40,7 +40,7 @@ jobs:
         shell: pwsh
         run: |
           # Start SHARPpy service in background for service-dependent tests
-          Start-Process -FilePath "sharppy_service/venv/Scripts/python.exe" -ArgumentList "sharppy_service/app.py" -WorkingDirectory "sharppy_service" -NoNewWindow
+          Start-Process -FilePath "sharppy_service/venv/Scripts/python.exe" -ArgumentList "app.py" -WorkingDirectory "sharppy_service" -NoNewWindow
           
           # Wait for service health endpoint
           for ($i = 0; $i -lt 30; $i++) {
