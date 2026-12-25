@@ -27,6 +27,15 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Set Python directory for PATH
+        shell: pwsh
+        run: |
+          $pythonPath = "${{ steps.setup-python.outputs.python-path }}"
+          $pythonDir = Split-Path $pythonPath -Parent
+          echo "python_dir=$pythonDir" >> $GITHUB_OUTPUT
+          echo "PATH=$pythonDir${env:PATH}" >> $GITHUB_ENV
+        id: python-dir
+
       - name: Install Node.js dependencies
         run: npm install
         env:
@@ -65,7 +74,7 @@ jobs:
         run: npm run dist:windows
         env:
           npm_config_python: ${{ steps.setup-python.outputs.python-path }}
-          PATH: ${{ steps.setup-python.outputs.python-path }}${env:PATH}
+          PATH: ${{ steps.python-dir.outputs.python_dir }}${env:PATH}
 
       - name: Verify installer contents
         shell: pwsh
