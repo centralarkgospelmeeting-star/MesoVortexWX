@@ -23,11 +23,14 @@ jobs:
 
       - name: Set up Python
         uses: actions/setup-python@v5
+        id: setup-python
         with:
           python-version: '3.11'
 
       - name: Install Node.js dependencies
         run: npm install
+        env:
+          npm_config_python: ${{ steps.setup-python.outputs.python-path }}
 
       - name: Create Windows-compatible Python venv
         shell: pwsh
@@ -60,6 +63,8 @@ jobs:
 
       - name: Build installer
         run: npm run dist:windows
+        env:
+          npm_config_python: ${{ steps.setup-python.outputs.python-path }}
 
       - name: Verify installer contents
         shell: pwsh
