@@ -71,7 +71,6 @@ jobs:
           exit 0
 
       - name: Build installer
-        run: npm run dist:windows
         env:
           npm_config_python: ${{ steps.setup-python.outputs.python-path }}
           npm_config_build_from_source: false
