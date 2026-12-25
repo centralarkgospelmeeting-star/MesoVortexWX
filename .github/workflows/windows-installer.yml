@@ -111,3 +111,4 @@ jobs:
           files: dist/MesoVortexWX-Setup.exe
           draft: true
           prerelease: true
+# Trigger CI verification
