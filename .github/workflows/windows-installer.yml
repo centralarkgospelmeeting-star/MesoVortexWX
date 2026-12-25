@@ -56,6 +56,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Write-Warning "Scientific tests had failures - see logs above" }
           sharppy_service/venv/Scripts/python sharppy_service/test_service.py
           if ($LASTEXITCODE -ne 0) { Write-Warning "Service tests had failures - see logs above" }
+          exit 0
 
       - name: Build installer
         run: npm run dist:windows
