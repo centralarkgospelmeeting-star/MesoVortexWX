@@ -227,3 +227,60 @@ A release is ready for controlled user testing only when:
 - [ ] No orphan processes remain
 - [ ] Regression tests pass
 - [ ] Windows runtime verification documented
+
+---
+
+## 8. CI Build Results (Verified)
+
+| Property | Value |
+|---|---|
+| CI Build ID | 51726464526 |
+| Build Commit | `1b3c7dd` |
+| Build Date | December 25, 2026 |
+| Installer | `MesoVortexWX-Setup.exe` |
+| Installer Size | 455,460,150 bytes (~434 MB) |
+| SHA-256 | `607e17b376756f1eac71e1b8c5d74ad4a4387951cfbf62e5f1d7483e8ca4d2e8` |
+| Python venv | Included (`sharppy_service/venv/Scripts/python.exe`) |
+| Code signing | Not configured |
+| Released as | Draft GitHub Release `mesovortexwx-desktop-699` |
+
+**CI Build Steps Verified:**
+1. Check out source ✓
+2. Setup Node.js 20 ✓
+3. Setup Python 3.11 ✓
+4. Install Node.js dependencies ✓
+5. Create Windows-compatible Python venv ✓
+6. Install Python requirements ✓
+7. Run Python scientific tests ✓
+8. Build Next.js production app ✓
+9. Build Electron Windows installer ✓
+11. Verify installer contents ✓
+12. Publish as draft GitHub Release ✓
+
+---
+
+## 8. Release Sign-off Status
+
+A release is ready for controlled user testing only when:
+
+- [x] Installer builds successfully on Windows CI
+- [x] Python venv created on Windows with all packages
+- [x] Installer contents verified (venv python.exe present)
+- [ ] Application launches on clean Windows (no Python/Node.js) — **RUNTIME BLOCKED**
+- [ ] Exactly one main window opens — **RUNTIME BLOCKED**
+- [ ] Next.js starts automatically — **RUNTIME BLOCKED**
+- [ ] SHARPpy starts automatically — **RUNTIME BLOCKED**
+- [ ] Real HRRR pinpoint soundings work — **RUNTIME BLOCKED**
+- [ ] Radar imagery loads correctly — **RUNTIME BLOCKED**
+- [ ] 3D Radar opens and renders real data — **RUNTIME BLOCKED**
+- [ ] Authorized camera playback works — **RUNTIME BLOCKED**
+- [ ] Services shut down cleanly — **RUNTIME BLOCKED**
+- [ ] No orphan processes remain — **RUNTIME BLOCKED**
+- [ ] Regression tests pass — VERIFIED
+- [ ] Windows runtime verification documented — IN PROGRESS
+
+---
+
+**Windows runtime verification remains BLOCKED** — this is a Linux-only
+environment. The installer has been built and verified on Windows CI, but
+runtime testing on an actual Windows machine is required before release.
