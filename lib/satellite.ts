@@ -316,8 +316,7 @@ export function getSatelliteTileUrl(sel: SatelliteSelection): { url: string | nu
 
   // NASA GIBS verified WMTS XYZ GeoColor for GOES East/West. Real public
   // tiles, no authentication; not claimed for Himawari/Meteosat or mesoscale.
-  // GeoColor is NOAA's true-color ABI product; True Color maps to the same
-  // GeoColor source since they are equivalent.
+  // True Color is a separate product not independently available here.
   if (product.id === 'geocolor' || product.id === 'true-color') {
     if (selection.bird !== 'goes-east' && selection.bird !== 'goes-west') {
       return { url: null, unavailableReason: 'GeoColor XYZ verified only for GOES-East/West via NASA GIBS' };
