@@ -37,4 +37,12 @@ export default {
     NEXT_PUBLIC_BUILD_ID: commit,
     NEXT_PUBLIC_BUILD_TIME: buildTime,
   },
+  webpack: (config, { isServer }) => {
+    // Fix chunk filename so server runtime can resolve async chunks
+    // placed in the chunks/ subdirectory (Next.js 14.2.15 + standalone output)
+    if (isServer) {
+      config.output.chunkFilename = 'chunks/[id].js';
+    }
+    return config;
+  },
 };
