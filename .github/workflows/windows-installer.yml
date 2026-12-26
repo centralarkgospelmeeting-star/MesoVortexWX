@@ -113,4 +113,142 @@ jobs:
           files: dist/MesoVortexWX-Setup.exe
           draft: true
           prerelease: true
+
+  windows-runtime-verification:
+    needs: windows-installer
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Download Windows installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: MesoVortexWX-Setup.exe
+
+      - name: Install MesoVortexWX silently
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem -Filter "MesoVortexWX-Setup.exe" | Select-Object -First 1
+          if (-not $installer) {
+            Write-Error "Installer not found"
+            exit 1
+          }
+          Start-Process -FilePath $installer.FullName -ArgumentList "/S" -Wait
+
+      - name: Launch MesoVortexWX application
+        shell: pwsh
+        run: |
+          # Launch the application
+          $appProcess = Start-Process -FilePath "C:\Program Files\MesoVortexWX\MesoVortexWX.exe" -PassThru -NoNewWindow
+          Write-Host "Application process started with PID: $($appProcess.Id)"
+
+          # Wait for application to be responsive (up to 60 seconds)
+          $appReady = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            try {
+              $response = Invoke-RestMethod -Uri "http://localhost:3217/" -TimeoutSec 2
+              if ($response) {
+                $appReady = $true
+                Write-Host "Application is responding on port 3217"
+                break
+              }
+            } catch {
+              # Server not ready yet
+            }
+            Start-Sleep -Seconds 2
+          }
+
+          if (-not $appReady) {
+            Write-Error "Application did not become responsive within 120 seconds"
+            # Dump process info for debugging
+            Get-Process -Name "MesoVortexWX" -ErrorAction SilentlyContinue | Format-List *
+            Get-Process -Name "python" -ErrorAction SilentlyContinue | Format-List *
+            Get-Process -Name "node" -ErrorAction SilentlyContinue | Format-List *
+            exit 1
+          }
+
+          # Verify SHARPpy service is running
+          $sharppyReady = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            try {
+              $response = Invoke-RestMethod -Uri "http://localhost:8000/api/health" -TimeoutSec 2
+              if ($response.status -eq 'ok') {
+                $sharppyReady = $true
+                Write-Host "SHARPpy service is responding on port 8000"
+                break
+              }
+            } catch {
+              # Service not ready yet
+            }
+            Start-Sleep -Seconds 2
+          }
+
+          if (-not $sharppyReady) {
+            Write-Error "SHARPpy service did not become responsive within 60 seconds"
+            exit 1
+          }
+
+          # Verify both processes are running
+          $mesoProc = Get-Process -Name "MesoVortexWX" -ErrorAction SilentlyContinue
+          $pythonProc = Get-Process -Name "python" -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq "python" }
+          $nodeProc = Get-Process -Name "node" -ErrorAction SilentlyContinue
+
+          if ($mesoProc) {
+            Write-Host "MesoVortexWX process is running (PID: $($mesoProc.Id))"
+          } else {
+            Write-Error "MesoVortexWX process is not running"
+            exit 1
+          }
+
+          if ($pythonProc) {
+            Write-Host "Python service process is running (PID: $($pythonProc.Id))"
+          } else {
+            Write-Error "Python service process is not running"
+            exit 1
+          }
+
+          # Capture application diagnostics
+          Write-Host "=== Application Diagnostics ==="
+          Write-Host "MesoVortexWX PID: $($mesoProc.Id)"
+          Write-Host "Python PID: $($pythonProc.Id)"
+          if ($nodeProc) {
+            Write-Host "Node PID: $($nodeProc.Id)"
+          }
+
+          # Graceful shutdown
+          Write-Host "Shutting down application..."
+          $mesoProc.CloseMainWindow()
+          Start-Sleep -Seconds 10
+
+          # Verify processes terminated
+          $mesoProcStillRunning = Get-Process -Name "MesoVortexWX" -ErrorAction SilentlyContinue
+          $pythonProcStillRunning = Get-Process -Name "python" -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq "python" }
+
+          if ($mesoProcStillRunning) {
+            Write-Warning "MesoVortexWX process still running after shutdown, force-killing"
+            $mesoProcStillRunning | Stop-Process -Force
+          }
+
+          if ($pythonProcStillRunning) {
+            Write-Warning "Python service process still running after shutdown, force-killing"
+            $pythonProcStillRunning | Stop-Process -Force
+          }
+
+          # Final verification - all processes should be gone
+          $finalMesProc = Get-Process -Name "MesoVortexWX" -ErrorAction SilentlyContinue
+          $finalPyProc = Get-Process -Name "python" -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq "python" }
+
+          if ($mesoProcStillRunning -or $finalMesProc) {
+            Write-Error "MesoVortexWX process still running after shutdown"
+            exit 1
+          }
+
+          if ($pythonProcStillRunning -or $finalPyProc) {
+            Write-Error "Python service process still running after shutdown"
+            exit 1
+          }
+
+          Write-Host "All services shut down cleanly."
+          Write-Host "Windows runtime verification PASSED."
 # Trigger CI verification
