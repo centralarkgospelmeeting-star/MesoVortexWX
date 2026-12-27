@@ -886,6 +886,38 @@ export default function MesoVortexWorkstation() {
   useEffect(() => { autoRadarRef.current = autoRadar; }, [autoRadar]);
   useEffect(() => { radarLockedRef.current = radarLocked; }, [radarLocked]);
   useEffect(() => { radarSiteRef.current = radarSite; }, [radarSite]);
+
+  // Phase 42J P3: proactively check product-site compatibility when the radar
+  // site changes. Super-resolution products (super_res_ref / super_res_vel) are
+  // not produced by every NEXRAD site (e.g. LZK). Rather than surfacing a
+  // "PRODUCT UNAVAILABLE" error after a failed fetch, check availability first
+  // and auto-fallback to base reflectivity when the current product is absent.
+  useEffect(() => {
+    const SUPER_RES_PRODUCTS = new Set(['super_res_ref', 'super_res_vel']);
+    if (!radarSite || !SUPER_RES_PRODUCTS.has(product)) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(
+          `/api/radar/availability?site=${encodeURIComponent(radarSite)}&product=${encodeURIComponent(product)}&tilt=${encodeURIComponent(tilt)}`,
+          { cache: 'no-store' }
+        );
+        if (cancelled) return;
+        const data = await res.json();
+        if (data.available === false) {
+          // Auto-fallback to base reflectivity; the tile-error banner already
+          // offers a manual recovery button, but this prevents the error from
+          // appearing at all on site change.
+          setProduct('ref');
+        }
+      } catch {
+        // Network failure — leave the product as-is; the tile-error banner
+        // will surface the appropriate message if the fetch fails.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [radarSite, product, tilt]);
   const [maxRefWindow, setMaxRefWindow] = useState(10);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2>(initialPrefs.playbackSpeed);
@@ -3033,6 +3065,7 @@ export default function MesoVortexWorkstation() {
           onToolModeChange={setToolMode}
           onPaneActivate={paneLayout?.onFocus}
           onOpen3D={(state) => { setCamera3DState(state); setCamera3DOpen(true); }}
+          onRecoverProduct={(nextProduct) => selectRadarProduct(nextProduct)}
         />
       )}
     </div>

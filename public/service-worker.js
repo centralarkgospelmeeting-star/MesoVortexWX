@@ -11,7 +11,7 @@
  * the network with their own per-route cache headers.
  */
 
-const CACHE_NAME = "mesovortexwx-shell-v5-c5a2a62";
+const CACHE_NAME = "mesovortexwx-shell-v5-ab14742";
 const APP_SHELL = ['/'];
 
 const LOG_PREFIX = '[mesovortexwx-sw]';
@@ -113,7 +113,7 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'GET_SW_INFO') {
     event.ports[0].postMessage({
       cacheName: CACHE_NAME,
-      buildTime: '"2026-12-26T23:44:46.310Z"',
+      buildTime: '"2026-12-27T00:02:37.513Z"',
     });
   }
 });
