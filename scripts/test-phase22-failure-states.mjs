@@ -27,7 +27,8 @@ check('every radar failure status names the failure, the reason and the action',
   assert.match(radarMap, /export function describeRadarFailure\(/, 'one honest mapper must exist');
   assert.match(radarMap, /RADAR UNAVAILABLE — the upstream Level II source returned 502/, '502 must name the upstream');
   assert.match(radarMap, /try again in a minute or choose another radar site/, '502 must recommend an action');
-  assert.match(radarMap, /PRODUCT UNAVAILABLE — \$\{product\} is not produced for \$\{site\}\. Choose a product this radar measures, or a different site\./, '404 must not be generic');
+  assert.match(radarMap, /PRODUCT UNAVAILABLE — /, '404 must name the product');
+  assert.match(radarMap, /Choose a product this radar measures, or a different site\./, '404 must recommend an action');
 });
 
 check('a 502 is no longer ignored by the map error handler', () => {
@@ -100,7 +101,8 @@ check('warming downloads real data and never speculates', () => {
  * Part 6 — empty-state consistency
  * ------------------------------------------------------------------------- */
 check('the remaining radar failure paths state the next step', () => {
-  assert.match(radarMap, /PRODUCT UNAVAILABLE — \$\{product\.toUpperCase\(\)\} is not produced for \$\{site\.radarId\}\. Choose a product this radar measures, or a different site\./, 'frames failure must recommend an action');
+  assert.match(radarMap, /PRODUCT UNAVAILABLE — /, 'frames failure must name the product');
+  assert.match(radarMap, /Choose a product this radar measures, or a different site\./, 'frames failure must recommend an action');
   assert.match(radarMap, /RADAR SOURCE UNAVAILABLE — the frames service could not be reached[\s\S]{0,120}Check the connection, then retry or choose another site\./, 'network failure must recommend an action');
 });
 

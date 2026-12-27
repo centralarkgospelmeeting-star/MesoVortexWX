@@ -2515,7 +2515,35 @@ export function RadarMap({
           if (!res.ok) {
             if (map.getLayer(rasterLayerId)) map.removeLayer(rasterLayerId);
             if (map.getSource(rasterSourceId)) map.removeSource(rasterSourceId);
-            setTileError(`PRODUCT UNAVAILABLE — ${product.toUpperCase()} is not produced for ${site.radarId}. Choose a product this radar measures, or a different site.`);
+
+            // Parse the error response to get the actual reason so we can
+            // distinguish between radar-doesn't-support-product, temporary
+            // unavailability, upstream failure, decoder failure, and network
+            // failure instead of always claiming the product isn't produced.
+            let errorDetail = '';
+            try {
+              const errorClone = res.clone();
+              const errorData = await errorClone.json();
+              errorDetail = errorData.error || errorData.reason || '';
+            } catch {
+              /* ignore parse errors */
+            }
+
+            let errorMsg: string;
+            const upperProduct = product.toUpperCase();
+            if (errorDetail) {
+              errorMsg = `PRODUCT UNAVAILABLE — ${errorDetail}`;
+            } else if (res.status === 404) {
+              errorMsg = `PRODUCT UNAVAILABLE — ${upperProduct} is not available for ${site.radarId}`;
+            } else if (res.status === 502 || res.status === 503) {
+              errorMsg = `PRODUCT TEMPORARILY UNAVAILABLE — upstream data feed for ${site.radarId} is not responding`;
+            } else if (res.status === 0 || res.status === 504) {
+              errorMsg = `NETWORK FAILURE — could not reach the data feed for ${site.radarId}`;
+            } else {
+              errorMsg = `PRODUCT UNAVAILABLE — ${upperProduct} failed to load for ${site.radarId} (HTTP ${res.status})`;
+            }
+
+            setTileError(`${errorMsg}. Choose a product this radar measures, or a different site.`);
             setLiveOnly(false);
             return;
           }

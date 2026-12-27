@@ -8,8 +8,10 @@
  *
  * Two issues fixed:
  *   1. Route handlers (route.ts) under app/ are collected as pages by
- *      Next.js's isAppRouterPage(), causing "Cannot find module for page"
- *      errors during build. Fix: exclude route.* files from page collection.
+ *      Next.js's recursiveReadDir during build, causing isPageStatic
+ *      to try loading them as pages and failing with "Cannot find
+ *      module for page" errors. Fix: exclude route.* files from the
+ *      recursiveReadDir pathname filter in build/index.js.
  *   2. Server-side webpack chunkFilename is "[name].js" but chunks are
  *      output to the chunks/ subdirectory, causing MODULE_NOT_FOUND for
  *      async chunks at runtime. Fix: set chunkFilename to "chunks/[name].js".
@@ -42,23 +44,24 @@ function patchFile(filePath, search, replace, description) {
 
 console.log('Applying Next.js build reliability patches...');
 
-// Patch 1: Exclude route.ts files from isAppRouterPage in both ESM and CJS builds
-const esmFindPageFile = path.join(NEXT_ROOT, 'dist/esm/server/lib/find-page-file.js');
-const cjsFindPageFile = path.join(NEXT_ROOT, 'dist/server/lib/find-page-file.js');
+// Patch 1: Exclude route.ts files from recursiveReadDir in build/index.js
+// Route handlers are API endpoints, not pages — exclude from static page
+// collection to prevent "Cannot find module for page" build errors.
+const buildIndex = path.join(NEXT_ROOT, 'dist/build/index.js');
+const routeSearch = `pathnameFilter: (absolutePath)=>validFileMatcher.isAppRouterPage(absolutePath) || // For now we only collect the root /not-found page in the app
+                            // directory as the 404 fallback
+                            validFileMatcher.isRootNotFound(absolutePath),`;
 
-const routeSearch = `    function isAppRouterPage(filePath) {
-        return leafOnlyPageFileRegex.test(filePath) || isMetadataFile(filePath);
-    }`;
+const routeReplace = `pathnameFilter: (absolutePath)=>{
+    // Route handlers are API endpoints, not pages — exclude from static page
+    // collection to prevent "Cannot find module for page" build errors.
+    if (/(^|[\\\\/])route\\.[^/]+$/.test(absolutePath)) return false;
+    return validFileMatcher.isAppRouterPage(absolutePath) || // For now we only collect the root /not-found page in the app
+                            // directory as the 404 fallback
+                            validFileMatcher.isRootNotFound(absolutePath);
+  },`;
 
-const routeReplace = `    function isAppRouterPage(filePath) {
-        // Route handlers are API endpoints, not pages — exclude from page collection
-        // to prevent Next.js build from trying to collect page data for API routes
-        if (/(^|[\\\\/])route\\.[^/]+$/.test(filePath)) return false;
-        return leafOnlyPageFileRegex.test(filePath) || isMetadataFile(filePath);
-    }`;
-
-patchFile(esmFindPageFile, routeSearch, routeReplace, 'find-page-file.js (ESM): exclude route handlers from page collection');
-patchFile(cjsFindPageFile, routeSearch, routeReplace, 'find-page-file.js (CJS): exclude route handlers from page collection');
+patchFile(buildIndex, routeSearch, routeReplace, 'build/index.js: exclude route handlers from static page collection');
 
 // Patch 2: Set server chunkFilename to chunks/[name].js
 const webpackConfig = path.join(NEXT_ROOT, 'dist/build/webpack-config.js');
