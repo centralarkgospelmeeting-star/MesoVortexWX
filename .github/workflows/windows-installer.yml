@@ -82,6 +82,12 @@ jobs:
           $pythonDir = Split-Path $pythonExe -Parent
           $python3Exe = Join-Path $pythonDir "python3.exe"
           if (-not (Test-Path $python3Exe)) { Copy-Item $pythonExe $python3Exe }
+          # Also copy python.exe to D:\usr\bin\python3 for electron-rebuild/node-gyp-build
+          # which looks for python3 at this hardcoded path on Windows CI runners
+          $targetDir = "D:\usr\bin"
+          if (-not (Test-Path $targetDir)) { New-Item -ItemType Directory -Path $targetDir -Force | Out-Null }
+          if (-not (Test-Path "$targetDir\python3.exe")) { Copy-Item $pythonExe "$targetDir\python3.exe" }
+          if (-not (Test-Path "$targetDir\python3")) { Copy-Item $pythonExe "$targetDir\python3" }
           npm run dist:windows
 
       - name: Verify installer contents
