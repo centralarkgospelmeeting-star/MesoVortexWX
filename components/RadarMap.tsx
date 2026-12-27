@@ -17,7 +17,7 @@ import {
   normalizeSatelliteSelection,
   type SatelliteSelection,
 } from '../lib/satellite';
-import { buildBasemapStyle } from '../lib/map/basemap-styles';
+import { buildBasemapStyle, applyBoundaryPreferences } from '../lib/map/basemap-styles';
 import { getModelById } from '../lib/model-registry';
 import { isPageVisible } from '../lib/perf/visibility';
 import { fetchSharedJson } from '../lib/perf/shared-fetch';
@@ -234,6 +234,42 @@ export interface RadarMapProps {
   /** Phase 36 P7: open the 3D radar volume for a camera's state. */
   onOpen3D?: (state: string) => void;
   focusTarget?: { lat: number; lon: number; zoom?: number; ts?: number } | null;
+
+  /** Phase 42M-A — Map boundary customization preferences. */
+  boundaryPrefs?: {
+    showCountryBorders: boolean;
+    countryBorderColor: string;
+    countryBorderWidth: number;
+    countryBorderOpacity: number;
+    countryBorderStyle: 'solid' | 'dashed';
+    showStateBorders: boolean;
+    stateBorderColor: string;
+    stateBorderWidth: number;
+    stateBorderOpacity: number;
+    stateBorderStyle: 'solid' | 'dashed';
+    showCountyBorders: boolean;
+    countyBorderColor: string;
+    countyBorderWidth: number;
+    countyBorderOpacity: number;
+    countyBorderStyle: 'solid' | 'dashed';
+  };
+  onBoundaryPrefsChange?: (prefs: {
+    showCountryBorders: boolean;
+    countryBorderColor: string;
+    countryBorderWidth: number;
+    countryBorderOpacity: number;
+    countryBorderStyle: 'solid' | 'dashed';
+    showStateBorders: boolean;
+    stateBorderColor: string;
+    stateBorderWidth: number;
+    stateBorderOpacity: number;
+    stateBorderStyle: 'solid' | 'dashed';
+    showCountyBorders: boolean;
+    countyBorderColor: string;
+    countyBorderWidth: number;
+    countyBorderOpacity: number;
+    countyBorderStyle: 'solid' | 'dashed';
+  }) => void;
   [key: string]: any;
 }
 
@@ -635,6 +671,8 @@ export function RadarMap({
   /** Phase 36 P7: open the 3D radar volume for a camera's state. */
   onOpen3D,
   focusTarget = null,
+  /** Phase 42M-A — boundary preferences passed from page.tsx. */
+  boundaryPrefs,
 }: RadarMapProps) {
   const [scanIngesting, setScanIngesting] = useState(false);
   /**
@@ -692,6 +730,31 @@ export function RadarMap({
   const onOpen3DRef = useRef(onOpen3D);
   const onWeatherInspectRef = useRef(onWeatherInspect);
   const onSelectMcdRef = useRef(onSelectMcd);
+
+  // Phase 42M-A — boundary preferences ref, kept in sync with props so the
+  // map can re-apply styling on style reloads (basemap switches) without
+  // requiring a React re-render of the whole component.
+  const defaultBoundaryPrefs = {
+    showCountryBorders: true,
+    countryBorderColor: '#FFFFFF',
+    countryBorderWidth: 2.0,
+    countryBorderOpacity: 1.0,
+    countryBorderStyle: 'solid',
+    showStateBorders: true,
+    stateBorderColor: '#FFE1A8',
+    stateBorderWidth: 1.5,
+    stateBorderOpacity: 1.0,
+    stateBorderStyle: 'solid',
+    showCountyBorders: false,
+    countyBorderColor: '#A9BED1',
+    countyBorderWidth: 0.75,
+    countyBorderOpacity: 0.6,
+    countyBorderStyle: 'dashed',
+  };
+  const boundaryPrefsRef = useRef(boundaryPrefs ?? defaultBoundaryPrefs);
+  useEffect(() => {
+    boundaryPrefsRef.current = boundaryPrefs ?? defaultBoundaryPrefs;
+  }, [boundaryPrefs]);
   const setToolDrawings = useCallback((updater: MapToolDrawing[] | ((prev: MapToolDrawing[]) => MapToolDrawing[])) => {
     const next = typeof updater === 'function' ? updater(toolDrawingsRef.current) : updater;
     toolDrawingsRef.current = next;
@@ -1223,7 +1286,11 @@ export function RadarMap({
       if (radarVisualsEnabled && showRangeRings) updateRangeRings(map, site.lat, site.lon);
       if (showRadarPillsRef.current && radarVisualsEnabled) renderTowerPills(map);
       if (showSpottersRef.current || showSpotterReportsRef.current) updateSpotters(map);
-    });
+      // Phase 42M-A — apply boundary preferences after style load so
+      // operator customizations are visible immediately.
+      if (boundaryPrefsRef.current) {
+        applyBoundaryPreferences(map, boundaryPrefsRef.current as NonNullable<RadarMapProps['boundaryPrefs']>);
+      }    });
 
     return () => {
       if (tileErrorTimerRef.current) {
@@ -1239,6 +1306,15 @@ export function RadarMap({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [basemap]);
+
+  // Phase 42M-A — re-apply boundary preferences when they change (without
+  // requiring a basemap/style reload). Guarded so we only apply when the
+  // map is actually loaded.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !boundaryPrefsRef.current) return;
+    applyBoundaryPreferences(map, boundaryPrefsRef.current as NonNullable<RadarMapProps['boundaryPrefs']>);
+  }, [mapReady, boundaryPrefsRef.current]);
 
   const updateWarnings = useCallback((map: MapLibreMap, geojson?: any) => {
     const sourceData = geojson ?? alertFeaturesRef.current ?? { type: 'FeatureCollection', features: [] };

@@ -1,4 +1,4 @@
-import type { StyleSpecification } from 'maplibre-gl';
+import type { Map as MapLibreMap, StyleSpecification } from 'maplibre-gl';
 
 /**
  * Keyless base-map styles for MesoVortexWX.
@@ -177,21 +177,44 @@ function roadLayers(style: 'dark' | 'hybrid') {
   return [...casing, ...core];
 }
 
-function boundaryLayer(style: 'dark' | 'hybrid') {
+function boundaryLayer(
+  style: 'dark' | 'hybrid',
+  {
+    adminLevels,
+    id,
+    color,
+    width,
+    opacity,
+    lineStyle,
+    visible,
+  }: {
+    adminLevels: number[];
+    id: string;
+    color: string;
+    width: number;
+    opacity: number;
+    lineStyle: 'solid' | 'dashed';
+    visible: boolean;
+  }
+) {
   const dark = style === 'dark';
+  // Default dark-map colors when caller does not override
+  const defaultColor = dark ? '#263A52' : 'rgba(255,255,255,0.6)';
+  // Dasharray patterns
+  const dasharray = lineStyle === 'dashed' ? [2, 2] : [1, 0];
   return {
-    id: 'mv-boundaries',
+    id,
     type: 'line',
     source: BASEMAP_VECTOR_SOURCE_ID,
     'source-layer': 'boundary',
     minzoom: 2,
-    filter: ['in', ['get', 'admin_level'], ['literal', [2, 4]]],
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    filter: ['all', ['in', ['get', 'admin_level'], ['literal', adminLevels]]],
+    layout: { 'line-cap': 'round', 'line-join': 'round', visibility: visible ? 'visible' : 'none' },
     paint: {
-      'line-color': dark ? '#263A52' : 'rgba(255,255,255,0.6)',
-      'line-width': lineWidth(0.5, 1.4),
-      'line-dasharray': [2, 2],
-      'line-opacity': dark ? 0.9 : 0.8,
+      'line-color': color || defaultColor,
+      'line-width': lineWidth(width, width),
+      'line-dasharray': dasharray,
+      'line-opacity': opacity,
     },
   };
 }
@@ -283,7 +306,36 @@ export function buildDarkNightStyle(projection: BasemapProjection): StyleSpecifi
         paint: { 'fill-color': '#071B2B', 'fill-opacity': 0.95 },
       },
       ...roadLayers('dark'),
-      boundaryLayer('dark'),
+      // Phase 42M-A — independent boundary layers (country, state, county)
+      // Initial styling uses dark-map defaults; user preferences are applied
+      // imperatively after the map loads via applyBoundaryPreferences().
+      boundaryLayer('dark', {
+        adminLevels: [2],
+        id: 'mv-boundary-country',
+        color: '#FFFFFF',
+        width: 2.0,
+        opacity: 1.0,
+        lineStyle: 'solid',
+        visible: true,
+      }),
+      boundaryLayer('dark', {
+        adminLevels: [4],
+        id: 'mv-boundary-state',
+        color: '#FFE1A8',
+        width: 1.5,
+        opacity: 1.0,
+        lineStyle: 'solid',
+        visible: true,
+      }),
+      boundaryLayer('dark', {
+        adminLevels: [6, 8],
+        id: 'mv-boundary-county',
+        color: '#A9BED1',
+        width: 0.75,
+        opacity: 0.6,
+        lineStyle: 'dashed',
+        visible: false,
+      }),
       {
         id: 'mv-building-footprints',
         type: 'fill',
@@ -316,7 +368,34 @@ export function buildSatelliteHybridStyle(projection: BasemapProjection): StyleS
         paint: { 'raster-opacity': 1, 'raster-fade-duration': 0, 'raster-resampling': 'linear' },
       },
       ...roadLayers('hybrid'),
-      boundaryLayer('hybrid'),
+      // Phase 42M-A — independent boundary layers (country, state, county)
+      boundaryLayer('hybrid', {
+        adminLevels: [2],
+        id: 'mv-boundary-country',
+        color: '#FFFFFF',
+        width: 2.0,
+        opacity: 1.0,
+        lineStyle: 'solid',
+        visible: true,
+      }),
+      boundaryLayer('hybrid', {
+        adminLevels: [4],
+        id: 'mv-boundary-state',
+        color: '#FFE1A8',
+        width: 1.5,
+        opacity: 1.0,
+        lineStyle: 'solid',
+        visible: true,
+      }),
+      boundaryLayer('hybrid', {
+        adminLevels: [6, 8],
+        id: 'mv-boundary-county',
+        color: '#A9BED1',
+        width: 0.75,
+        opacity: 0.6,
+        lineStyle: 'dashed',
+        visible: false,
+      }),
       buildingLayer('hybrid'),
       waterLabels('hybrid'),
       roadNameLabels('hybrid'),
@@ -388,3 +467,86 @@ export function buildBasemapStyle(basemap: string | undefined, projection: Basem
   }
   return buildDarkNightStyle(projection);
 }
+
+/**
+ * Phase 42M-A — Apply boundary styling preferences imperatively to a live map.
+ *
+ * Called after the map style loads and whenever the user changes boundary
+ * preferences. Reapplying after style reloads (basemap switches) keeps the
+ * operator's customizations intact without rebuilding the entire map.
+ *
+ * Only updates layers that exist on the current style, so basemaps that
+ * omit the boundary source-layer (pure satellite, light raster) are
+ * unaffected.
+ */
+export function applyBoundaryPreferences(
+  map: MapLibreMap,
+  prefs: {
+    showCountryBorders: boolean;
+    countryBorderColor: string;
+    countryBorderWidth: number;
+    countryBorderOpacity: number;
+    countryBorderStyle: 'solid' | 'dashed';
+    showStateBorders: boolean;
+    stateBorderColor: string;
+    stateBorderWidth: number;
+    stateBorderOpacity: number;
+    stateBorderStyle: 'solid' | 'dashed';
+    showCountyBorders: boolean;
+    countyBorderColor: string;
+    countyBorderWidth: number;
+    countyBorderOpacity: number;
+    countyBorderStyle: 'solid' | 'dashed';
+  }
+) {
+  const dasharray = (style: 'solid' | 'dashed') =>
+    style === 'dashed' ? [2, 2] : [1, 0];
+
+  const boundarySpecs: Array<{
+    id: string;
+    visible: boolean;
+    color: string;
+    width: number;
+    opacity: number;
+    lineStyle: 'solid' | 'dashed';
+  }> = [
+    {
+      id: 'mv-boundary-country',
+      visible: prefs.showCountryBorders,
+      color: prefs.countryBorderColor,
+      width: prefs.countryBorderWidth,
+      opacity: prefs.countryBorderOpacity,
+      lineStyle: prefs.countryBorderStyle,
+    },
+    {
+      id: 'mv-boundary-state',
+      visible: prefs.showStateBorders,
+      color: prefs.stateBorderColor,
+      width: prefs.stateBorderWidth,
+      opacity: prefs.stateBorderOpacity,
+      lineStyle: prefs.stateBorderStyle,
+    },
+    {
+      id: 'mv-boundary-county',
+      visible: prefs.showCountyBorders,
+      color: prefs.countyBorderColor,
+      width: prefs.countyBorderWidth,
+      opacity: prefs.countyBorderOpacity,
+      lineStyle: prefs.countyBorderStyle,
+    },
+  ];
+
+  for (const spec of boundarySpecs) {
+    if (!map.getLayer(spec.id)) continue;
+    try {
+      map.setLayoutProperty(spec.id, 'visibility', spec.visible ? 'visible' : 'none');
+      map.setPaintProperty(spec.id, 'line-color', spec.color);
+      map.setPaintProperty(spec.id, 'line-width', spec.width);
+      map.setPaintProperty(spec.id, 'line-opacity', spec.opacity);
+      map.setPaintProperty(spec.id, 'line-dasharray', dasharray(spec.lineStyle));
+    } catch {
+      // Layer may not be ready yet; best effort.
+    }
+  }
+}
+

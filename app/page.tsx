@@ -28,6 +28,7 @@ import { RADAR_SITES, getRadarSiteById } from '../lib/radar-config';
 import { StormXRay } from '../components/radar/StormXRay';
 import { isDaytimeAt, sunTimes } from '../lib/solar';
 import { getRadarCapability } from '../lib/radar/capability-matrix';
+import { loadWorkspacePrefs, saveWorkspacePrefs } from '../lib/workspace/storage';
 import { useFastAlerts } from '../lib/alerts/use-fast-alerts';
 import { DATA_SOURCES, DATA_SOURCE_STATUS_LABEL, type DataSourceStatus } from '../lib/data-sources';
 import {
@@ -460,6 +461,24 @@ type UserPrefs = {
   modelRun: string;
   modelForecastHour: number;
   modelField: string;
+  /** Phase 42M-A — Map boundary customization preferences. */
+  boundaryPrefs: {
+    showCountryBorders: boolean;
+    countryBorderColor: string;
+    countryBorderWidth: number;
+    countryBorderOpacity: number;
+    countryBorderStyle: 'solid' | 'dashed';
+    showStateBorders: boolean;
+    stateBorderColor: string;
+    stateBorderWidth: number;
+    stateBorderOpacity: number;
+    stateBorderStyle: 'solid' | 'dashed';
+    showCountyBorders: boolean;
+    countyBorderColor: string;
+    countyBorderWidth: number;
+    countyBorderOpacity: number;
+    countyBorderStyle: 'solid' | 'dashed';
+  };
 };
 
 const DEFAULT_PREFS: UserPrefs = {
@@ -515,6 +534,24 @@ const DEFAULT_PREFS: UserPrefs = {
   modelRun: 'latest',
   modelForecastHour: 0,
   modelField: 'temp',
+  // Phase 42M-A — Map boundary customization defaults
+  boundaryPrefs: {
+    showCountryBorders: true,
+    countryBorderColor: '#FFFFFF',
+    countryBorderWidth: 2.0,
+    countryBorderOpacity: 1.0,
+    countryBorderStyle: 'solid',
+    showStateBorders: true,
+    stateBorderColor: '#FFE1A8',
+    stateBorderWidth: 1.5,
+    stateBorderOpacity: 1.0,
+    stateBorderStyle: 'solid',
+    showCountyBorders: false,
+    countyBorderColor: '#A9BED1',
+    countyBorderWidth: 0.75,
+    countyBorderOpacity: 0.6,
+    countyBorderStyle: 'dashed',
+  },
 };
 
 function loadUserPrefs(): UserPrefs {
@@ -574,6 +611,10 @@ function loadUserPrefs(): UserPrefs {
         ...DEFAULT_PREFS.surfaceLayers,
         ...(p.surfaceLayers && typeof p.surfaceLayers === 'object' ? p.surfaceLayers : {}),
         ...(p.surfaceLayers ? {} : { metar: typeof p.showMetars === 'boolean' ? p.showMetars : DEFAULT_PREFS.showMetars }),
+      },
+      boundaryPrefs: {
+        ...DEFAULT_PREFS.boundaryPrefs,
+        ...(p.boundaryPrefs && typeof p.boundaryPrefs === 'object' ? p.boundaryPrefs : {}),
       },
     } as UserPrefs;
   } catch {
@@ -649,6 +690,7 @@ export default function MesoVortexWorkstation() {
   const [spcHazard, setSpcHazard] = useState<'categorical' | 'tornado' | 'wind' | 'hail'>('categorical');
   const [outlookProduct, setOutlookProduct] = useState<OutlookProductId>(DEFAULT_OUTLOOK_PRODUCT);
   const [product, setProduct] = useState<RadarProduct>(initialPrefs.product);
+  const [boundaryPrefs, setBoundaryPrefs] = useState(initialPrefs.boundaryPrefs);
   const [compositeProduct, setCompositeProduct] = useState<RadarProduct>(initialPrefs.compositeProduct);
   const [settingsSection, setSettingsSection] = useState<string>('severe');
   const [settingsSearch, setSettingsSearch] = useState('');
@@ -2681,6 +2723,34 @@ export default function MesoVortexWorkstation() {
     onSelectSite: (id: string) => setRadarSite(id),
     // Phase 22: hovering a radar tower pill warms that site before the click.
     onWarmSite: warmRadarSite,
+    // Phase 42M-A — boundary preferences passed to RadarMap so the operator's
+    // custom border styling is applied to the live map.
+    boundaryPrefs,
+    onBoundaryPrefsChange: (nextPrefs: {
+      showCountryBorders: boolean;
+      countryBorderColor: string;
+      countryBorderWidth: number;
+      countryBorderOpacity: number;
+      countryBorderStyle: 'solid' | 'dashed';
+      showStateBorders: boolean;
+      stateBorderColor: string;
+      stateBorderWidth: number;
+      stateBorderOpacity: number;
+      stateBorderStyle: 'solid' | 'dashed';
+      showCountyBorders: boolean;
+      countyBorderColor: string;
+      countyBorderWidth: number;
+      countyBorderOpacity: number;
+      countyBorderStyle: 'solid' | 'dashed';
+    }) => {
+      setBoundaryPrefs(nextPrefs);
+      try {
+        const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        parsed.boundaryPrefs = nextPrefs;
+        localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(parsed));
+      } catch {}
+    },
   } as const;
 
   const currentPlaybackFrame = playbackFrames[playbackIndex] || null;
@@ -2696,6 +2766,8 @@ export default function MesoVortexWorkstation() {
       setTilt(cap.tiltSupport[0]);
     }
   };
+
+
 
   // Phase 42E: when a custom palette is selected on a non-Level II (IEM)
   // product, auto-switch to the Level II equivalent so the palette actually
@@ -5072,6 +5144,75 @@ export default function MesoVortexWorkstation() {
                   </div>
                   <div className="mt-1 text-[10px] text-slate-500">Palette selection and .pal import live in the Radar Workspace Color Tables section (one owner). Assignment is remembered per product group and validated by moment family at render time.</div>
                   <div className="mt-1 text-[10px] leading-snug text-slate-500">Level II products (super-resolution reflectivity, super-resolution velocity, differential phase) honour the selected table; legacy raster tiles carry their own colours and say so in the Radar Workspace.</div>
+                </div>
+                <div className="border-t border-slate-800 pt-2">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Map Boundaries</div>
+                  {/* Phase 42M-A — Country borders */}
+                  <div className="mt-2 space-y-1">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" checked={boundaryPrefs.showCountryBorders} onChange={(e)=>setBoundaryPrefs({...boundaryPrefs, showCountryBorders: e.target.checked})} className="accent-cyan-400 h-4 w-4 rounded cursor-pointer" />
+                      <span className="text-[11px] font-bold text-slate-200">Country borders</span>
+                    </label>
+                    <div className="flex items-center gap-2 ml-4 text-xs">
+                      <span className="text-slate-400">Color</span>
+                      <input type="color" value={boundaryPrefs.countryBorderColor} onChange={(e)=>setBoundaryPrefs({...boundaryPrefs, countryBorderColor: e.target.value})} className="h-5 w-6 cursor-pointer border-none bg-transparent p-0" />
+                      <span className="text-slate-400">Width</span>
+                      <input type="range" min={0.5} max={6} step={0.25} value={boundaryPrefs.countryBorderWidth} onChange={(e)=>setBoundaryPrefs({...boundaryPrefs, countryBorderWidth: parseFloat(e.target.value)})} className="w-24 accent-cyan-400" />
+                      <span className="text-slate-400 font-mono text-[10px]">{boundaryPrefs.countryBorderWidth}px</span>
+                      <span className="text-slate-400">Opacity</span>
+                      <input type="range" min={0} max={1} step={0.05} value={boundaryPrefs.countryBorderOpacity} onChange={(e)=>setBoundaryPrefs({...boundaryPrefs, countryBorderOpacity: parseFloat(e.target.value)})} className="w-20 accent-cyan-400" />
+                      <span className="text-slate-400 font-mono text-[10px]">{Math.round(boundaryPrefs.countryBorderOpacity*100)}%</span>
+                      <span className="text-slate-400">Style</span>
+                      <select value={boundaryPrefs.countryBorderStyle} onChange={(e)=>setBoundaryPrefs({...boundaryPrefs, countryBorderStyle: e.target.value as 'solid' | 'dashed'})} className="text-[10px] border border-slate-700 bg-slate-900 px-1 py-0.5 rounded text-slate-200 focus:outline-none">
+                        <option value="solid">Solid</option>
+                        <option value="dashed">Dashed</option>
+                      </select>
+                    </div>
+                  </div>
+                  {/* Phase 42M-A — State/Province borders */}
+                  <div className="mt-2 space-y-1">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" checked={boundaryPrefs.showStateBorders} onChange={(e)=>setBoundaryPrefs({...boundaryPrefs, showStateBorders: e.target.checked})} className="accent-cyan-400 h-4 w-4 rounded cursor-pointer" />
+                      <span className="text-[11px] font-bold text-slate-200">State / Province borders</span>
+                    </label>
+                    <div className="flex items-center gap-2 ml-4 text-xs">
+                      <span className="text-slate-400">Color</span>
+                      <input type="color" value={boundaryPrefs.stateBorderColor} onChange={(e)=>setBoundaryPrefs({...boundaryPrefs, stateBorderColor: e.target.value})} className="h-5 w-6 cursor-pointer border-none bg-transparent p-0" />
+                      <span className="text-slate-400">Width</span>
+                      <input type="range" min={0.5} max={6} step={0.25} value={boundaryPrefs.stateBorderWidth} onChange={(e)=>setBoundaryPrefs({...boundaryPrefs, stateBorderWidth: parseFloat(e.target.value)})} className="w-24 accent-cyan-400" />
+                      <span className="text-slate-400 font-mono text-[10px]">{boundaryPrefs.stateBorderWidth}px</span>
+                      <span className="text-slate-400">Opacity</span>
+                      <input type="range" min={0} max={1} step={0.05} value={boundaryPrefs.stateBorderOpacity} onChange={(e)=>setBoundaryPrefs({...boundaryPrefs, stateBorderOpacity: parseFloat(e.target.value)})} className="w-20 accent-cyan-400" />
+                      <span className="text-slate-400 font-mono text-[10px]">{Math.round(boundaryPrefs.stateBorderOpacity*100)}%</span>
+                      <span className="text-slate-400">Style</span>
+                      <select value={boundaryPrefs.stateBorderStyle} onChange={(e)=>setBoundaryPrefs({...boundaryPrefs, stateBorderStyle: e.target.value as 'solid' | 'dashed'})} className="text-[10px] border border-slate-700 bg-slate-900 px-1 py-0.5 rounded text-slate-200 focus:outline-none">
+                        <option value="solid">Solid</option>
+                        <option value="dashed">Dashed</option>
+                      </select>
+                    </div>
+                  </div>
+                  {/* Phase 42M-A — County borders */}
+                  <div className="mt-2 space-y-1">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" checked={boundaryPrefs.showCountyBorders} onChange={(e)=>setBoundaryPrefs({...boundaryPrefs, showCountyBorders: e.target.checked})} className="accent-cyan-400 h-4 w-4 rounded cursor-pointer" />
+                      <span className="text-[11px] font-bold text-slate-200">County borders</span>
+                    </label>
+                    <div className="flex items-center gap-2 ml-4 text-xs">
+                      <span className="text-slate-400">Color</span>
+                      <input type="color" value={boundaryPrefs.countyBorderColor} onChange={(e)=>setBoundaryPrefs({...boundaryPrefs, countyBorderColor: e.target.value})} className="h-5 w-6 cursor-pointer border-none bg-transparent p-0" />
+                      <span className="text-slate-400">Width</span>
+                      <input type="range" min={0.5} max={6} step={0.25} value={boundaryPrefs.countyBorderWidth} onChange={(e)=>setBoundaryPrefs({...boundaryPrefs, countyBorderWidth: parseFloat(e.target.value)})} className="w-24 accent-cyan-400" />
+                      <span className="text-slate-400 font-mono text-[10px]">{boundaryPrefs.countyBorderWidth}px</span>
+                      <span className="text-slate-400">Opacity</span>
+                      <input type="range" min={0} max={1} step={0.05} value={boundaryPrefs.countyBorderOpacity} onChange={(e)=>setBoundaryPrefs({...boundaryPrefs, countyBorderOpacity: parseFloat(e.target.value)})} className="w-20 accent-cyan-400" />
+                      <span className="text-slate-400 font-mono text-[10px]">{Math.round(boundaryPrefs.countyBorderOpacity*100)}%</span>
+                      <span className="text-slate-400">Style</span>
+                      <select value={boundaryPrefs.countyBorderStyle} onChange={(e)=>setBoundaryPrefs({...boundaryPrefs, countyBorderStyle: e.target.value as 'solid' | 'dashed'})} className="text-[10px] border border-slate-700 bg-slate-900 px-1 py-0.5 rounded text-slate-200 focus:outline-none">
+                        <option value="solid">Solid</option>
+                        <option value="dashed">Dashed</option>
+                      </select>
+                    </div>
+                  </div>
                 </div>
                 <div className="border-t border-slate-800 pt-2">
                   <label className="flex items-center gap-2 font-bold cursor-pointer"><input type="checkbox" checked={radarFade} onChange={(e)=>setRadarFade(e.target.checked)} />Radar tile fade</label>
