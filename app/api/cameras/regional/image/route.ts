@@ -54,6 +54,8 @@ const IMAGE_HOSTS = new Set([
   'nyctmc.org',
   'www.dot.nd.gov',
   'sd.cdn.iteris-atis.com',
+  'cctv.travelmidwest.com',
+  'www.lakecountypassage.com',
 ]);
 
 const PROVIDER_BY_HOST: Record<string, string> = {
@@ -70,6 +72,8 @@ const PROVIDER_BY_HOST: Record<string, string> = {
   'nyctmc.org': 'NYC DOT',
   'www.dot.nd.gov': 'ND DOT',
   'sd.cdn.iteris-atis.com': 'SD 511',
+  'cctv.travelmidwest.com': 'IL IDOT (Travel Midwest)',
+  'www.lakecountypassage.com': 'IL Lake County Passage',
 };
 
 export async function GET(req: NextRequest) {
@@ -85,7 +89,8 @@ export async function GET(req: NextRequest) {
   // extension in the URL but serve real images (verified content-type below).
   const isPreviewEndpoint =
     (url.hostname === 'public.carsprogram.org' && url.pathname.startsWith('/cameras/')) ||
-    (url.hostname === 'nyctmc.org' && url.pathname.startsWith('/api/cameras/'));
+    (url.hostname === 'nyctmc.org' && url.pathname.startsWith('/api/cameras/')) ||
+    (url.hostname === 'cctv.travelmidwest.com' && url.pathname.startsWith('/snapshots/'));
   if (url.protocol !== 'https:' || !IMAGE_HOSTS.has(url.hostname) || !(hasImageExtension || isPreviewEndpoint)) {
     return NextResponse.json({ error: 'DATA UNAVAILABLE - camera image host not allowed' }, { status: 403 });
   }

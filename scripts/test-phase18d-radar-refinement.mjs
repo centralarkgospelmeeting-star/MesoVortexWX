@@ -25,7 +25,7 @@ const glm = load('app/api/lightning/glm/route.ts');
  * ----------------------------------------------------------------------- */
 assert.match(polar, /pixelFootprintKm/, 'the renderer must measure the pixel footprint');
 assert.match(polar, /Footprint max applies to reflectivity only/, 'footprint max must be limited to reflectivity');
-assert.match(polar, /const useFootprint = product === 'sr_ref' && gateSpan > 1;/, 'the footprint path must apply to reflectivity with more than one gate per pixel');
+assert.match(polar, /const useFootprint = \(product === 'sr_ref' \|\| product === 'ref'\) && gateSpan > 1;/, 'the footprint path must apply to reflectivity with more than one gate per pixel');
 assert.match(polar, /an existing gate value, never an interpolated one/, 'the fidelity rule must be documented');
 // Velocity and phase must keep single-gate sampling.
 assert.match(polar, /: product === 'sr_vel'\n            \? velocityColor\(value, nyquist\)/, 'velocity must keep single-gate sampling');
@@ -75,7 +75,7 @@ assert.doesNotMatch(radarMap, /cameraState\.plots === plots\n/, 'identity compar
  * 6. Clutter filtering
  * ----------------------------------------------------------------------- */
 assert.match(polar, /clutterFloorDbz\?: number,/, 'the renderer must accept a clutter floor');
-assert.match(polar, /const clutterFiltered = clutterFloorDbz && clutterFloorDbz > 0 && product === 'sr_ref'/, 'the filter must gate on reflectivity only');
+assert.match(polar, /const clutterFiltered = clutterFloorDbz && clutterFloorDbz > 0 && \(product === 'sr_ref' \|\| product === 'ref'\)/, 'the filter must gate on reflectivity only');
 assert.match(polar, /This is a display filter only/, 'the filter must be documented as display-only');
 assert.match(level2Route, /resolvePaletteForProduct\(/, 'the tile route must keep the palette parameter (family-resolved, with optional custom stops)');
 assert.match(level2Route, /params\.get\('palette'\)/, 'the tile route must read the palette parameter');

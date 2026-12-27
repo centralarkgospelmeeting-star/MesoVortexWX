@@ -4,7 +4,7 @@ import { level2MomentForProduct } from '../../../../lib/radar/level2-product-map
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-const MOMENTS: PolarMoment[] = ['cc', 'min_cc', 'zdr', 'kdp', 'sw', 'gate', 'sr_ref', 'sr_vel', 'phi'];
+const MOMENTS: PolarMoment[] = ['cc', 'min_cc', 'zdr', 'kdp', 'sw', 'gate', 'sr_ref', 'sr_vel', 'phi', 'ref'];
 
 /**
  * Phase 22 — radar availability probe.

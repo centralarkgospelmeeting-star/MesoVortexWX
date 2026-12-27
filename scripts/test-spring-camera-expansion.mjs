@@ -25,11 +25,11 @@ ok('all 14 state sources are registered', () => {
   }
 });
 
-ok('default states include all 14 states', () => {
-  assert.match(route, /'ar,tx,tn,mo,ok,ia,fl,ky,ga,mn,ny,nd,sd,ms'/);
+ok('default states include all 16 states', () => {
+  assert.match(route, /'ar,tx,tn,mo,ok,ia,fl,ky,ga,mn,ny,nd,sd,ms,il,ne'/);
 });
 
-ok('source functions exist for all 14 states', () => {
+ok('source functions exist for all 16 states', () => {
   assert.match(route, /async function iowa\(\)/);
   assert.match(route, /async function florida\(\)/);
   assert.match(route, /async function kentucky\(\)/);
@@ -44,6 +44,8 @@ ok('source functions exist for all 14 states', () => {
   assert.match(route, /async function northDakota\(\)/);
   assert.match(route, /async function southDakota\(\)/);
   assert.match(route, /async function mississippi\(\)/);
+  assert.match(route, /async function illinois\(\)/);
+  assert.match(route, /async function nebraska\(\)/);
 });
 
 ok('Minnesota uses 511x API with HLS video and preview stills', () => {
@@ -74,6 +76,20 @@ ok('South Dakota uses iteris-atis GeoJSON with SD stills', () => {
 ok('Mississippi is location-only with official viewer link', () => {
   assert.match(route, /mdottraffic\.com/);
   assert.match(route, /location only/);
+  assert.match(route, /stillAvailable: false/);
+});
+
+ok('Illinois uses IDOT Gateway Traffic Cameras with lakecountypassage stills', () => {
+  assert.match(route, /services2\.arcgis\.com\/aIrBD8yn1TDTEXoz/);
+  assert.match(route, /cctv\.travelmidwest\.com/);
+  assert.match(route, /www\.lakecountypassage\.com/);
+  assert.match(route, /state: 'IL'/);
+});
+
+ok('Nebraska is location-only with official viewer link', () => {
+  assert.match(route, /services1\.arcgis\.com\/wpJGOi6N4Rq5cqFv/);
+  assert.match(route, /511\.nebraska\.gov/);
+  assert.match(route, /state: 'NE'/);
   assert.match(route, /stillAvailable: false/);
 });
 

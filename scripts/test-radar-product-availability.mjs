@@ -74,8 +74,8 @@ ok('super_res_ref availability is WORKING', () => {
 
 ok('super_res_ref maps to Level II sr_ref moment', () => {
   assert.match(framesRoute, /level2MomentForProduct\(cap\.id\) \?\? 'sr_ref'/);
-  assert.match(level2Polar, /if \(product === 'sr_ref'\) return 'reflect'/);
-  assert.match(level2Polar, /if \(product === 'sr_ref'\) return 'reflect'/);
+  assert.match(level2Polar, /if \(product === 'sr_ref' \|\| product === 'ref'\) return 'reflect'/);
+  assert.match(level2Polar, /if \(product === 'sr_ref' \|\| product === 'ref'\) return 'reflect'/);
 });
 
 ok('frames route uses Level II tile endpoint for super_res_ref', () => {

@@ -795,6 +795,80 @@ async function mississippi(): Promise<SourceResult> {
   }
 }
 
+async function illinois(): Promise<SourceResult> {
+  const source = 'Illinois DOT (IDOT) Gateway Traffic Cameras';
+  // Illinois DOT publishes an ArcGIS FeatureServer with direct snapshot image
+  // URLs at cctv.travelmidwest.com and www.lakecountypassage.com. No API key
+  // is required.
+  try {
+    const data = await fetchJson('https://services2.arcgis.com/aIrBD8yn1TDTEXoz/arcgis/rest/services/TrafficCamerasTM_Public/FeatureServer/0/query?where=1%3D1&outFields=OBJECTID,CameraLocation,CameraDirection,SnapShot,ImgPath,x,y&outSR=4326&f=geojson&resultRecordCount=5000');
+    const features: CameraFeature[] = [];
+    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+      const p = raw?.properties || {};
+      const coords = point(p.x, p.y);
+      const image = text(p.SnapShot);
+      if (!coords || !image) continue;
+      let host = '';
+      try { host = new URL(image).hostname; } catch { continue; }
+      // Only lakecountypassage.com serves direct images; travelmidwest.com
+      // snapshot URLs return 404 (they are HTML viewer pages, not images).
+      if (host !== 'www.lakecountypassage.com') continue;
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          name: text(p.CameraLocation) || `Illinois camera ${p.OBJECTID ?? ''}`.trim(),
+          state: 'IL',
+          route: null,
+          direction: text(p.CameraDirection) || null,
+          status: 'active',
+          imageUrl: `/api/cameras/regional/image?u=${encodeURIComponent(image)}`,
+          externalUrl: null,
+          attribution: source,
+          stillAvailable: true,
+        },
+      });
+    }
+    return { status: { state: 'IL', available: features.length > 0, count: features.length, source }, features };
+  } catch (error) {
+    return { status: { state: 'IL', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
+async function nebraska(): Promise<SourceResult> {
+  const source = 'Nebraska DOT (NDOT) travel cameras';
+  // Nebraska DOT publishes camera locations via an ArcGIS FeatureServer.
+  // No direct image URLs are published, so cameras are location-only with
+  // an official viewer link.
+  try {
+    const data = await fetchJson('https://services1.arcgis.com/wpJGOi6N4Rq5cqFv/arcgis/rest/services/Cameras112421/FeatureServer/0/query?where=1%3D1&outFields=Name,Camera_ID,Lat,Long&outSR=4326&f=geojson&resultRecordCount=5000');
+    const features: CameraFeature[] = [];
+    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+      const p = raw?.properties || {};
+      const coords = point(p.Long, p.Lat);
+      if (!coords) continue;
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          name: text(p.Name) || `Nebraska camera ${p.Camera_ID ?? ''}`.trim(),
+          state: 'NE',
+          route: null,
+          direction: null,
+          status: 'active',
+          imageUrl: null,
+          externalUrl: 'https://511.nebraska.gov/',
+          attribution: source,
+          stillAvailable: false,
+        },
+      });
+    }
+    return { status: { state: 'NE', available: features.length > 0, count: features.length, source }, features };
+  } catch (error) {
+    return { status: { state: 'NE', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
 const SOURCES: Record<string, () => Promise<SourceResult>> = {
   ar: arkansas,
   tx: texas,
@@ -810,11 +884,13 @@ const SOURCES: Record<string, () => Promise<SourceResult>> = {
   nd: northDakota,
   sd: southDakota,
   ms: mississippi,
+  il: illinois,
+  ne: nebraska,
 };
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const requested = (searchParams.get('states') || 'ar,tx,tn,mo,ok,ia,fl,ky,ga,mn,ny,nd,sd,ms')
+  const requested = (searchParams.get('states') || 'ar,tx,tn,mo,ok,ia,fl,ky,ga,mn,ny,nd,sd,ms,il,ne')
     .split(',')
     .map((value) => value.trim().toLowerCase())
     .filter((value) => value in SOURCES);
@@ -831,7 +907,7 @@ export async function GET(request: Request) {
         count: features.length,
         fetchedAt: new Date().toISOString(),
         sources: statuses,
-        attribution: 'State DOT camera services (AR/TX/TN/MO/OK/IA/FL/KY/GA/MN/NY/ND/SD/MS); images and streams remain © their owners.',
+        attribution: 'State DOT camera services (AR/TX/TN/MO/OK/IA/FL/KY/GA/MN/NY/ND/SD/MS/IL/NE); images and streams remain © their owners.',
       },
     },
     { headers: { 'Cache-Control': 'public, max-age=120, stale-while-revalidate=300' } },

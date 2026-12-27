@@ -11,7 +11,7 @@ import { level2DecodeWorker, volumeFromPacked, type PackedMomentCode, type Packe
  * decoded gates is therefore the verified super-resolution product; the legacy
  * N0B / N0U raster mosaics are the down-sampled path.
  */
-export type PolarMoment = 'cc' | 'min_cc' | 'zdr' | 'kdp' | 'sw' | 'gate' | 'sr_ref' | 'sr_vel' | 'phi';
+export type PolarMoment = 'cc' | 'min_cc' | 'zdr' | 'kdp' | 'sw' | 'gate' | 'sr_ref' | 'sr_vel' | 'phi' | 'ref';
 
 export type Level2Moment = { moment_data?: Array<number | null>; gate_count?: number; gate_size?: number; first_gate?: number };
 /** One decoded Level II radial. Shared by the tile renderer and XSEC. */
@@ -569,7 +569,7 @@ export function momentCode(product: PolarMoment): PackedMomentCode {
   if (product === 'zdr') return 'zdr';
   if (product === 'sw') return 'spectrum';
   if (product === 'gate' || product === 'sr_vel') return 'velocity';
-  if (product === 'sr_ref') return 'reflect';
+  if (product === 'sr_ref' || product === 'ref') return 'reflect';
   return 'phi';
 }
 
@@ -628,7 +628,7 @@ export function momentFor(radial: Radial, product: PolarMoment): Moment | undefi
   if (product === 'zdr') return radial.zdr;
   if (product === 'sw') return radial.spectrum;
   if (product === 'gate' || product === 'sr_vel') return radial.velocity;
-  if (product === 'sr_ref') return reflectMoment(radial);
+  if (product === 'sr_ref' || product === 'ref') return reflectMoment(radial);
   return radial.phi;
 }
 
@@ -843,7 +843,7 @@ export function level2RgbaTile(
   // included) — resolving by id alone dropped them to the NWS fallback, so
   // imported palettes had no visible effect despite the route reporting
   // X-MesoVortex-Palette-Applied: custom.
-  const momentFamily = product === 'sr_ref' ? 'reflectivity' : product === 'sr_vel' ? 'velocity' : 'polarimetric';
+  const momentFamily = product === 'sr_ref' || product === 'ref' ? 'reflectivity' : product === 'sr_vel' ? 'velocity' : 'polarimetric';
   const table = isCustomPalette(palette) && palette!.appliesTo === momentFamily
     ? palette!
     : resolvePaletteForProduct(palette?.id ?? null, momentFamily);
@@ -885,7 +885,7 @@ export function level2RgbaTile(
       if (!values) continue;
       // Footprint max applies to reflectivity only: taking a maximum of radial
       // velocities or phases would invent a value the radar never measured.
-      const useFootprint = product === 'sr_ref' && gateSpan > 1;
+      const useFootprint = (product === 'sr_ref' || product === 'ref') && gateSpan > 1;
       const gateMax = useFootprint ? Math.min(moment.moment_data.length - 1, gate + gateSpan - 1) : gate;
       const value = useFootprint
         ? Math.max(...Array.from({ length: gateMax - gate + 1 }, (_, offset) => values![gate + offset]).filter((entry) => Number.isFinite(entry)))
@@ -910,7 +910,7 @@ export function level2RgbaTile(
         : product === 'zdr' ? zdrColor(value)
         : product === 'sw' ? spectrumWidthColor(value)
         : product === 'gate' ? gateShearColor(gateShearKt)
-        : product === 'sr_ref'
+        : product === 'sr_ref' || product === 'ref'
           ? (table.id === 'br' ? colorFromPalette(table, value) : reflectColor(value))
           : product === 'sr_vel'
             ? velocityColor(value, nyquist)
@@ -918,7 +918,7 @@ export function level2RgbaTile(
               ? phaseColor(value, table)
               : kdpColor(value);
       // Phase 18D clutter filter: skip drawing gates below the dBZ floor.
-      const clutterFiltered = clutterFloorDbz && clutterFloorDbz > 0 && product === 'sr_ref' && !(Number.isFinite(value) && value >= clutterFloorDbz);
+      const clutterFiltered = clutterFloorDbz && clutterFloorDbz > 0 && (product === 'sr_ref' || product === 'ref') && !(Number.isFinite(value) && value >= clutterFloorDbz);
       const offset = (py * size + px) * 4;
       if (clutterFiltered) continue;
       rgba[offset] = color[0]; rgba[offset + 1] = color[1]; rgba[offset + 2] = color[2]; rgba[offset + 3] = color[3];
