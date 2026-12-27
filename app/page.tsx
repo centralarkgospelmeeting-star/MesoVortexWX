@@ -478,7 +478,29 @@ type UserPrefs = {
     countyBorderWidth: number;
     countyBorderOpacity: number;
     countyBorderStyle: 'solid' | 'dashed';
+    boundaryPreset: 'professional-dark' | 'professional-light' | 'satellite-contrast' | 'high-visibility' | 'custom';
   };
+};
+
+type BoundaryPreset = 'professional-dark' | 'professional-light' | 'satellite-contrast' | 'high-visibility' | 'custom';
+
+type BoundaryPresetConfig = {
+  showCountryBorders: boolean;
+  countryBorderColor: string;
+  countryBorderWidth: number;
+  countryBorderOpacity: number;
+  countryBorderStyle: 'solid' | 'dashed';
+  showStateBorders: boolean;
+  stateBorderColor: string;
+  stateBorderWidth: number;
+  stateBorderOpacity: number;
+  stateBorderStyle: 'solid' | 'dashed';
+  showCountyBorders: boolean;
+  countyBorderColor: string;
+  countyBorderWidth: number;
+  countyBorderOpacity: number;
+  countyBorderStyle: 'solid' | 'dashed';
+  boundaryPreset: BoundaryPreset;
 };
 
 const DEFAULT_PREFS: UserPrefs = {
@@ -551,6 +573,7 @@ const DEFAULT_PREFS: UserPrefs = {
     countyBorderWidth: 0.75,
     countyBorderOpacity: 0.6,
     countyBorderStyle: 'dashed',
+    boundaryPreset: 'custom',
   },
 };
 
@@ -2743,7 +2766,7 @@ export default function MesoVortexWorkstation() {
       countyBorderOpacity: number;
       countyBorderStyle: 'solid' | 'dashed';
     }) => {
-      setBoundaryPrefs(nextPrefs);
+      setBoundaryPrefs({ ...nextPrefs, boundaryPreset: 'custom' });
       try {
         const raw = localStorage.getItem(PREFS_STORAGE_KEY);
         const parsed = raw ? JSON.parse(raw) : {};
@@ -2767,7 +2790,98 @@ export default function MesoVortexWorkstation() {
     }
   };
 
+  // Phase 42M-A — border presets. Applies a coordinated set of border
+  // styling values for all three border categories.
+  const applyBoundaryPreset = (presetId: BoundaryPreset) => {
+    const presets: Record<string, BoundaryPresetConfig> = {
+      'professional-dark': {
+        showCountryBorders: true,
+        countryBorderColor: '#FFFFFF',
+        countryBorderWidth: 2.0,
+        countryBorderOpacity: 1.0,
+        countryBorderStyle: 'solid',
+        showStateBorders: true,
+        stateBorderColor: '#FFE1A8',
+        stateBorderWidth: 1.5,
+        stateBorderOpacity: 1.0,
+        stateBorderStyle: 'solid',
+        showCountyBorders: false,
+        countyBorderColor: '#A9BED1',
+        countyBorderWidth: 0.75,
+        countyBorderOpacity: 0.6,
+        countyBorderStyle: 'dashed',
+        boundaryPreset: 'professional-dark',
+      },
+      'professional-light': {
+        showCountryBorders: true,
+        countryBorderColor: '#000000',
+        countryBorderWidth: 1.5,
+        countryBorderOpacity: 0.8,
+        countryBorderStyle: 'solid',
+        showStateBorders: true,
+        stateBorderColor: '#4A5568',
+        stateBorderWidth: 1.0,
+        stateBorderOpacity: 0.7,
+        stateBorderStyle: 'solid',
+        showCountyBorders: false,
+        countyBorderColor: '#718096',
+        countyBorderWidth: 0.5,
+        countyBorderOpacity: 0.4,
+        countyBorderStyle: 'dashed',
+        boundaryPreset: 'professional-light',
+      },
+      'satellite-contrast': {
+        showCountryBorders: true,
+        countryBorderColor: '#FFFFFF',
+        countryBorderWidth: 2.5,
+        countryBorderOpacity: 1.0,
+        countryBorderStyle: 'solid',
+        showStateBorders: true,
+        stateBorderColor: '#FFEB3B',
+        stateBorderWidth: 2.0,
+        stateBorderOpacity: 0.9,
+        stateBorderStyle: 'solid',
+        showCountyBorders: true,
+        countyBorderColor: '#E0E0E0',
+        countyBorderWidth: 1.0,
+        countyBorderOpacity: 0.7,
+        countyBorderStyle: 'dashed',
+        boundaryPreset: 'satellite-contrast',
+      },
+      'high-visibility': {
+        showCountryBorders: true,
+        countryBorderColor: '#FFFF00',
+        countryBorderWidth: 3.0,
+        countryBorderOpacity: 1.0,
+        countryBorderStyle: 'solid',
+        showStateBorders: true,
+        stateBorderColor: '#00FF00',
+        stateBorderWidth: 2.5,
+        stateBorderOpacity: 1.0,
+        stateBorderStyle: 'solid',
+        showCountyBorders: true,
+        countyBorderColor: '#00FFFF',
+        countyBorderWidth: 1.5,
+        countyBorderOpacity: 0.8,
+        countyBorderStyle: 'solid',
+        boundaryPreset: 'high-visibility',
+      },
+      custom: boundaryPrefs,
+    };
+    const preset = presets[presetId];
+    if (preset) {
+      setBoundaryPrefs(preset);
+      try {
+        const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        parsed.boundaryPreset = presetId;
+        if (presetId !== 'custom') parsed.boundaryPrefs = preset;
+        localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(parsed));
+      } catch {}
+    }
+  };
 
+  // Phase 42E: when a custom palette is selected on a non-Level II (IEM)
 
   // Phase 42E: when a custom palette is selected on a non-Level II (IEM)
   // product, auto-switch to the Level II equivalent so the palette actually
@@ -5212,6 +5326,37 @@ export default function MesoVortexWorkstation() {
                         <option value="dashed">Dashed</option>
                       </select>
                     </div>
+                  </div>
+                </div>
+                {/* Phase 42M-A — Border presets */}
+                <div className="border-t border-slate-800 pt-2 mt-2">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1">Presets</div>
+                  <div className="flex gap-1 flex-wrap">
+                    {[
+                      { id: 'professional-dark', label: 'Professional Dark' },
+                      { id: 'professional-light', label: 'Professional Light' },
+                      { id: 'satellite-contrast', label: 'Satellite Contrast' },
+                      { id: 'high-visibility', label: 'High Visibility' },
+                      { id: 'custom', label: 'Custom' },
+                    ].map((preset) => {
+                      const isActive = boundaryPrefs.boundaryPreset === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          onClick={() => applyBoundaryPreset(preset.id as BoundaryPreset)}
+                          className={`rounded-md border px-2 py-1 text-[9px] font-bold transition cursor-pointer ${
+                            isActive
+                              ? 'border-blue-500 bg-blue-950/40 text-blue-200 ring-2 ring-blue-500/40'
+                              : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-white hover:border-slate-600'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-1">
+                    Customize any control to switch to <span className="text-slate-200">Custom</span>.
                   </div>
                 </div>
                 <div className="border-t border-slate-800 pt-2">
