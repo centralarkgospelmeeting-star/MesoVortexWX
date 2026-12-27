@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
-import { RadarMap, BasemapType, ModeTab } from '../components/RadarMap';
+import { RadarMap, BasemapType, ModeTab, CameraProperties } from '../components/RadarMap';
 import { CrossSectionModal } from '../components/CrossSectionModal';
 import { VerticalProfileModal } from '../components/VerticalProfileModal';
 import { StormAnalysisPanel } from '../components/radar/StormAnalysisPanel';
@@ -685,8 +685,8 @@ export default function MesoVortexWorkstation() {
   });
   const [outlookOpacity, setOutlookOpacity] = useState(0.3);
   const [selectedMcd, setSelectedMcd] = useState<{ number: string; name: string; issueTime: string | null; url: string | null } | null>(null);
-  const [tab, setTab] = useState<ModeTab>((['Radar','3D Radar','Satellite','Outlooks','Models','Composite'].includes(initialPrefs.workspaceTab) ? initialPrefs.workspaceTab : 'Radar') as ModeTab);
-  const [compositeSource, setCompositeSource] = useState<string>('iem_n0q');
+  const [tab, setTab] = useState<ModeTab>((["Radar","3D Radar","Satellite","Outlooks","Models","Composite"].includes(initialPrefs.workspaceTab) ? initialPrefs.workspaceTab : "Radar") as ModeTab);
+  const [compositeSource, setCompositeSource] = useState<string>("iem_n0q");
   const [compositeOptionsExpanded, setCompositeOptionsExpanded] = useState<boolean>(false);
   useEffect(() => {
     if (!compositeOptionsExpanded) return;
@@ -718,6 +718,13 @@ export default function MesoVortexWorkstation() {
   const [settingsSection, setSettingsSection] = useState<string>('severe');
   const [settingsSearch, setSettingsSearch] = useState('');
   const [settingsLastRestored, setSettingsLastRestored] = useState<string | null>(null);
+  const [cameraModal, setCameraModal] = useState<CameraProperties | null>(null);
+  const [cameraModalOpen, setCameraModalOpen] = useState<boolean>(false);
+  const [spotterReportModal, setSpotterReportModal] = useState<{ lat: number; lon: number } | null>(null);
+  const [spotterReportOpen, setSpotterReportOpen] = useState<boolean>(false);
+  const [stormReportMeta, setStormReportMeta] = useState<any>(null);
+  const [stormReportOpen, setStormReportOpen] = useState<boolean>(false);
+  const onSelectWarningRef = useRef<((w: any, lat?: number, lon?: number) => void) | null>(null);
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem('mesovortex_settings_section_v1');
@@ -753,7 +760,16 @@ export default function MesoVortexWorkstation() {
   const [skewtData, setSkewtData] = useState<any>(null);
   const [skewtLoading, setSkewtLoading] = useState(false);
   const [soundingSource, setSoundingSource] = useState<'HRRR' | 'RAOB' | null>(null);
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; lat: number; lon: number; open: boolean } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    lat: number;
+    lon: number;
+    open: boolean;
+    featureType: 'warning' | 'camera' | 'spotter' | 'storm-report' | 'empty';
+    featureId: string | null;
+    featureMeta: any;
+  } | null>(null);
   const [hodographData, setHodographData] = useState<{ levels: any[]; source: string; validAt: string | null } | null>(null);
   const [forecastHour, setForecastHour] = useState(1);
 
@@ -2718,7 +2734,7 @@ export default function MesoVortexWorkstation() {
         setLocationContext({ lat: lat as number, lon: lon as number, ts: Date.now() });
       }
     },
-    onMapContextClick: (lat: number, lon: number, screenX: number, screenY: number) => {
+    onMapContextClick: (lat: number, lon: number, screenX: number, screenY: number, featureType?: 'warning' | 'camera' | 'spotter' | 'storm-report' | 'empty', featureId?: string | null, featureMeta?: any) => {
       // Only the warning summary panel is shown, and only inside polygons.
       // Outside warning polygons: clear context so no summary panel appears,
       // unless the detail panel is pinned for active warning work.
@@ -2727,9 +2743,17 @@ export default function MesoVortexWorkstation() {
       setLocationContext(null);
       if (alertSettings.sidebarAutoHide && !alertSettings.sidebarPinned) setAlertsOpen(false);
 
-      // Phase 42F: right-click opens a context menu with point sounding,
-      // inspect location, Storm X-Ray, and copy coordinates.
-      setContextMenu({ x: screenX, y: screenY, lat, lon, open: true });
+      // Phase 42M-B: context-aware right-click context menu.
+      setContextMenu({
+        x: screenX,
+        y: screenY,
+        lat,
+        lon,
+        open: true,
+        featureType: featureType ?? 'empty',
+        featureId: featureId ?? null,
+        featureMeta: featureMeta ?? null,
+      });
     },
     onCursorMove: (lat: number, lon: number) => setCursor({ lat, lon }),
     onSoundingPoint: (lat: number, lon: number) => {
@@ -3241,7 +3265,7 @@ export default function MesoVortexWorkstation() {
           satelliteOverlayOpacity={satelliteOverlayOpacity}
           modelOverlay={paneModelOverlay}
           modelOverlayOpacity={modelOverlayOpacityPct / 100}
-          syncGroup={syncGroup}
+          syncGroup={null}
           playbackIndex={playbackIndex}
           playbackActive={isPlaying && timelineLoopAvailable}
           toolMode={toolMode}
@@ -3250,8 +3274,8 @@ export default function MesoVortexWorkstation() {
           onToolDrawingsChange={setToolDrawings}
           onToolModeChange={setToolMode}
           onPaneActivate={paneLayout?.onFocus}
-          onOpen3D={(state) => { setCamera3DState(state); setCamera3DOpen(true); }}
-          onRecoverProduct={(nextProduct) => selectRadarProduct(nextProduct)}
+          onOpen3D={(state: string) => { setCamera3DState(state); setCamera3DOpen(true); }}
+          onRecoverProduct={(nextProduct: string) => selectRadarProduct(nextProduct)}
         />
       )}
     </div>
@@ -3315,6 +3339,9 @@ export default function MesoVortexWorkstation() {
    * Phase 42F: right-click context menu for the map.
    * Offers point sounding, location inspect, Storm X-Ray, and copy coordinates.
    */
+  // Phase 42M-B — context-aware map interaction menu.
+  // Renders different actions based on the feature type that was right-clicked:
+  // empty map, warning, camera, spotter, or storm report.
   function MapContextMenu({
     lat,
     lon,
@@ -3325,6 +3352,16 @@ export default function MesoVortexWorkstation() {
     onInspectLocation,
     onOpenStormXRay,
     onCopyCoordinates,
+    onSelectWarningRef,
+    setCameraModal,
+    setCameraModalOpen,
+    setSpotterReportModal,
+    setSpotterReportOpen,
+    setStormReportMeta,
+    setStormReportOpen,
+    featureType,
+    featureId,
+    featureMeta,
   }: {
     lat: number;
     lon: number;
@@ -3335,18 +3372,44 @@ export default function MesoVortexWorkstation() {
     onInspectLocation: () => void;
     onOpenStormXRay: () => void;
     onCopyCoordinates: () => void;
+    onSelectWarningRef: React.MutableRefObject<((w: any, lat?: number, lon?: number) => void) | null>;
+    setCameraModal: (camera: CameraProperties) => void;
+    setCameraModalOpen: (open: boolean) => void;
+    setSpotterReportModal: (report: { lat: number; lon: number }) => void;
+    setSpotterReportOpen: (open: boolean) => void;
+    setStormReportMeta: (meta: any) => void;
+    setStormReportOpen: (open: boolean) => void;
+    featureType: 'warning' | 'camera' | 'spotter' | 'storm-report' | 'empty';
+    featureId: string | null;
+    featureMeta: any;
   }) {
+    const meta = featureMeta || {};
+    const isWarning = featureType === 'warning';
+    const isCamera = featureType === 'camera';
+    const isSpotter = featureType === 'spotter';
+    const isStormReport = featureType === 'storm-report';
+    const isEmpty = featureType === 'empty';
+
+    // Phase 42M-B-9: clamp menu position into the viewport so it never
+    // extends beyond the right or bottom edge.
+    const menuX = Math.max(8, Math.min(window.innerWidth - 210, x));
+    const menuY = Math.max(8, Math.min(window.innerHeight - 320, y));
+
+    const closeAnd = (fn: () => void) => () => {
+      onClose();
+      fn();
+    };
+
     return (
       <div
         className="fixed z-[100] bg-[#0b1220] border border-slate-700 rounded-xl shadow-2xl p-1 text-[11px] font-mono text-slate-200"
-        style={{
-          top: Math.max(8, Math.min(window.innerHeight - 240, y)),
-          left: Math.max(8, Math.min(window.innerWidth - 200, x)),
-        }}
+        style={{ top: menuY, left: menuX }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-800 mb-1">
-          <span className="text-[9px] text-slate-500 uppercase tracking-wider">Map location</span>
+          <span className="text-[9px] text-slate-500 uppercase tracking-wider">
+            {isEmpty ? 'Map location' : featureType.charAt(0).toUpperCase() + featureType.slice(1)}
+          </span>
           <button
             type="button"
             onClick={onClose}
@@ -3359,34 +3422,210 @@ export default function MesoVortexWorkstation() {
         <div className="px-2 text-[10px] text-slate-400 mb-2">
           {lat.toFixed(4)}°N, {Math.abs(lon).toFixed(4)}°{lon < 0 ? 'W' : 'E'}
         </div>
-        <button
-          type="button"
-          onClick={() => { onClose(); onPointSounding(); }}
-          className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition border-b border-slate-800/50"
-        >
-          <span className="text-sky-400">📊</span> Get Point Sounding
-        </button>
-        <button
-          type="button"
-          onClick={() => { onClose(); onInspectLocation(); }}
-          className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition border-b border-slate-800/50"
-        >
-          <span className="text-slate-400">🔍</span> Inspect Location
-        </button>
-        <button
-          type="button"
-          onClick={() => { onClose(); onOpenStormXRay(); }}
-          className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition border-b border-slate-800/50"
-        >
-          <span className="text-purple-400">⚡</span> Open Storm X-Ray
-        </button>
-        <button
-          type="button"
-          onClick={() => { onClose(); onCopyCoordinates(); }}
-          className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition"
-        >
-          <span className="text-slate-400">📋</span> Copy Coordinates
-        </button>
+
+        {/* Phase 42M-B-2: Empty map right-click actions */}
+        {isEmpty && (
+          <>
+            <button
+              type="button"
+              onClick={() => { onClose(); onPointSounding(); }}
+              className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition border-b border-slate-800/50"
+            >
+              <span className="text-sky-400">📊</span> Get Point Sounding
+            </button>
+            <button
+              type="button"
+              onClick={() => { onClose(); onInspectLocation(); }}
+              className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition border-b border-slate-800/50"
+            >
+              <span className="text-slate-400">🔍</span> Inspect Location
+            </button>
+            <button
+              type="button"
+              onClick={() => { onClose(); onOpenStormXRay(); }}
+              className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition border-b border-slate-800/50"
+            >
+              <span className="text-purple-400">⚡</span> Open Storm X-Ray
+            </button>
+            <button
+              type="button"
+              onClick={() => { onClose(); onCopyCoordinates(); }}
+              className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition"
+            >
+              <span className="text-slate-400">📋</span> Copy Coordinates
+            </button>
+          </>
+        )}
+
+        {/* Phase 42M-B-3: Warning right-click actions */}
+        {isWarning && featureMeta && (
+          <>
+            <div className="px-2 py-1.5 text-[9px] font-bold text-slate-400 uppercase">Warning</div>
+            <div className="px-2 text-[10px] text-slate-200 mb-2">
+              <div className="text-sm font-semibold">{meta.event || 'Warning'}</div>
+              <div className="text-xs text-slate-400">{meta.areaDesc || 'NWS Alert'}</div>
+              <div className="text-xs text-slate-400 mt-0.5">
+                Issued: {meta.issueTime || '—'} &nbsp;|&nbsp; Expires: {meta.expireTime || '—'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                if (onSelectWarningRef.current) onSelectWarningRef.current(meta, lat, lon);
+              }}
+              className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition border-b border-slate-800/50"
+            >
+              <span className="text-red-400">⚠️</span> View Full Warning
+            </button>
+            <button
+              type="button"
+              onClick={() => { onClose(); onCopyCoordinates(); }}
+              className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition"
+            >
+              <span className="text-slate-400">📋</span> Copy Coordinates
+            </button>
+          </>
+        )}
+
+        {/* Phase 42M-B-4: Camera right-click actions */}
+        {isCamera && featureMeta && (
+          <>
+            <div className="px-2 py-1.5 text-[9px] font-bold text-slate-400 uppercase">Camera</div>
+            <div className="px-2 text-[10px] text-slate-200 mb-2">
+              <div className="text-sm font-semibold">{meta.name || 'Camera'}</div>
+              <div className="text-xs text-slate-400">{meta.state || ''} &nbsp;|&nbsp; {meta.route || ''}</div>
+              <div className="text-xs text-slate-400">
+                Type: {meta.cameraType || '—'} &nbsp;|&nbsp;
+                Media: {meta.videoUrl ? 'Live Video' : meta.stillAvailable ? 'Refreshing Image' : 'Location Only'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                if (meta.videoUrl) {
+                  setCameraModal({
+                    station: null,
+                    name: meta.name || 'Camera',
+                    state: meta.state || '',
+                    route: meta.route || null,
+                    direction: meta.direction || null,
+                    status: meta.status || null,
+                    imageUrl: null,
+                    videoUrl: meta.videoUrl,
+                    videoType: meta.videoType,
+                    cameraType: meta.cameraType,
+                    externalUrl: meta.externalUrl || null,
+                    attribution: meta.attribution || 'Camera feed',
+                    stillAvailable: false,
+                    lastUpdated: null,
+                  });
+                  setCameraModalOpen(true);
+                } else if (meta.imageUrl) {
+                  setCameraModal({
+                    station: null,
+                    name: meta.name || 'Camera',
+                    state: meta.state || '',
+                    route: meta.route || null,
+                    direction: meta.direction || null,
+                    status: meta.status || null,
+                    imageUrl: meta.imageUrl,
+                    videoUrl: null,
+                    videoType: null,
+                    cameraType: meta.cameraType,
+                    externalUrl: meta.externalUrl || null,
+                    attribution: meta.attribution || 'Camera feed',
+                    stillAvailable: meta.stillAvailable === true,
+                    lastUpdated: meta.lastUpdated || null,
+                  });
+                  setCameraModalOpen(true);
+                } else if (meta.externalUrl) {
+                  window.open(meta.externalUrl, '_blank');
+                  onClose();
+                }
+              }}
+              className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition border-b border-slate-800/50"
+            >
+              <span className="text-slate-400">📹</span> Open Camera
+            </button>
+            <button
+              type="button"
+              onClick={() => { onClose(); onCopyCoordinates(); }}
+              className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition"
+            >
+              <span className="text-slate-400">📋</span> Copy Coordinates
+            </button>
+          </>
+        )}
+
+        {/* Phase 42M-B-5: Spotter right-click actions */}
+        {isSpotter && featureMeta && (
+          <>
+            <div className="px-2 py-1.5 text-[9px] font-bold text-slate-400 uppercase">Spotter</div>
+            <div className="px-2 text-[10px] text-slate-200 mb-2">
+              <div className="text-sm font-semibold">{meta.name || meta.callsign || 'Spotter'}</div>
+              <div className="text-xs text-slate-400">
+                Hazard: {meta.hazardType || '—'} &nbsp;|&nbsp;
+                Time: {meta.timestamp || '—'}
+              </div>
+              {meta.description && <div className="text-xs text-slate-400 mt-0.5">{meta.description}</div>}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                setSpotterReportModal({
+                  lat: featureMeta.lat ?? lat,
+                  lon: featureMeta.lon ?? lon,
+                });
+                setSpotterReportOpen(true);
+              }}
+              className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition border-b border-slate-800/50"
+            >
+              <span className="text-slate-400">📍</span> View Spotter Details
+            </button>
+            <button
+              type="button"
+              onClick={() => { onClose(); onCopyCoordinates(); }}
+              className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition"
+            >
+              <span className="text-slate-400">📋</span> Copy Coordinates
+            </button>
+          </>
+        )}
+
+        {/* Phase 42M-B-6: Storm report right-click actions */}
+        {isStormReport && featureMeta && (
+          <>
+            <div className="px-2 py-1.5 text-[9px] font-bold text-slate-400 uppercase">Storm Report</div>
+            <div className="px-2 text-[10px] text-slate-200 mb-2">
+              <div className="text-sm font-semibold">{meta.hazard || 'Storm Report'}</div>
+              <div className="text-xs text-slate-400">
+                Time: {meta.time || meta.timestamp || '—'}
+              </div>
+              <div className="text-xs text-slate-400 mt-0.5">{meta.description || meta.summary || '—'}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                setStormReportMeta(featureMeta);
+                setStormReportOpen(true);
+              }}
+              className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition border-b border-slate-800/50"
+            >
+              <span className="text-red-400">⚠️</span> View Full Report
+            </button>
+            <button
+              type="button"
+              onClick={() => { onClose(); onCopyCoordinates(); }}
+              className="w-full text-left px-3 py-2 text-left hover:bg-slate-800 hover:text-cyan-200 transition"
+            >
+              <span className="text-slate-400">📋</span> Copy Coordinates
+            </button>
+          </>
+        )}
       </div>
     );
   }
@@ -4285,6 +4524,16 @@ export default function MesoVortexWorkstation() {
               ?.writeText(`${contextMenu.lat.toFixed(4)}, ${contextMenu.lon.toFixed(4)}`)
               .catch(() => {});
           }}
+          onSelectWarningRef={onSelectWarningRef}
+          setCameraModal={setCameraModal}
+          setCameraModalOpen={setCameraModalOpen}
+          setSpotterReportModal={setSpotterReportModal}
+          setSpotterReportOpen={setSpotterReportOpen}
+          setStormReportMeta={setStormReportMeta}
+          setStormReportOpen={setStormReportOpen}
+          featureType={contextMenu.featureType}
+          featureId={contextMenu.featureId}
+          featureMeta={contextMenu.featureMeta}
         />
       )}
 
