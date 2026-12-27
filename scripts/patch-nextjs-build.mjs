@@ -63,10 +63,10 @@ const routeReplace = `pathnameFilter: (absolutePath)=>{
 
 patchFile(buildIndex, routeSearch, routeReplace, 'build/index.js: exclude route handlers from static page collection');
 
-// Patch 2: Set server chunkFilename to chunks/[name].js
+// Patch 2: Set server chunkFilename to chunks/[name].js unconditionally
 const webpackConfig = path.join(NEXT_ROOT, 'dist/build/webpack-config.js');
 const chunkSearch = `chunkFilename: isNodeOrEdgeCompilation ? "[name].js" :`;
-const chunkReplace = `chunkFilename: isNodeOrEdgeCompilation ? "chunks/[name].js" :`;
+const chunkReplace = `chunkFilename: "chunks/[name].js",`;
 
 patchFile(webpackConfig, chunkSearch, chunkReplace, 'webpack-config.js: server chunkFilename to chunks/[name].js');
 
