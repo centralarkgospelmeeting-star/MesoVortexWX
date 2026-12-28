@@ -211,8 +211,8 @@ export interface RadarMapProps {
   onSelectWarningFromMap?: (w: any, lat?: number, lon?: number) => void;
   /** Opens the official SPC mesoscale discussion reader. */
   onSelectMcd?: (discussion: { number: string; name: string; issueTime: string | null; url: string | null }) => void;
-  /** Right-click on the map: receives lat/lon and screen x/y for context menu positioning. */
-  onMapContextClick?: (lat: number, lon: number, screenX: number, screenY: number) => void;
+  /** Right-click on the map: receives lat/lon, screen x/y, and optional featureType/featureId/featureMeta for context-aware menu. */
+  onMapContextClick?: (lat: number, lon: number, screenX: number, screenY: number, featureType?: 'warning' | 'camera' | 'spotter' | 'storm-report' | 'empty', featureId?: string | null, featureMeta?: any) => void;
   onCursorMove?: (lat: number, lon: number) => void;
   alertOutlineThickness?: number;
   emergencyEffects?: boolean;
@@ -1607,14 +1607,69 @@ export function RadarMap({
     void updateOutlook(map);
   }, [mapReady, updateOutlook]);
 
-  // Phase 29E right-click weather inspection: browser context menu is
-  // suppressed on the map; the point goes to the page's inspect card.
+  // Phase 42M-B: context-aware right-click context menu.
+  // Hit-tests rendered features to determine what was right-clicked:
+  // warning, camera, spotter, storm-report, or empty map.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const handler = (e: any) => {
       e?.originalEvent?.preventDefault?.();
-      onWeatherInspectRef.current?.(e.lngLat.lat, e.lngLat.lng);
+      const point = e.point;
+      const lat = e.lngLat.lat;
+      const lon = e.lngLat.lng;
+      const screenX = e.point.x;
+      const screenY = e.point.y;
+
+      // Hit-test warnings first (highest priority)
+      const warningLayers = [WARNINGS_FILL_ID, WARNINGS_LINE_OUTER_ID, WARNINGS_LINE_INNER_ID].filter((id) => map.getLayer(id));
+      if (warningLayers.length) {
+        const hits = map.queryRenderedFeatures(point, { layers: warningLayers });
+        const hit = hits.find((f: any) => f.layer?.id && (f.layer.id === WARNINGS_FILL_ID || f.layer.id === WARNINGS_LINE_OUTER_ID || f.layer.id === WARNINGS_LINE_INNER_ID));
+        if (hit) {
+          const props = hit.properties || {};
+          onMapContextClickRef.current?.(lat, lon, screenX, screenY, 'warning', hit.id != null ? String(hit.id) : null, props);
+          return;
+        }
+      }
+
+      // Hit-test cameras
+      if (map.getLayer('mv-cameras-layer')) {
+        const hits = map.queryRenderedFeatures(point, { layers: ['mv-cameras-layer'] });
+        const hit = hits.find((f: any) => f.layer?.id === 'mv-cameras-layer');
+        if (hit) {
+          const props = hit.properties || {};
+          onMapContextClickRef.current?.(lat, lon, screenX, screenY, 'camera', hit.id != null ? String(hit.id) : null, props);
+          return;
+        }
+      }
+
+      // Hit-test spotters
+      const spotterLayers = [SPOTTER_POSITION_LAYER_ID, SPOTTER_HALO_LAYER_ID].filter((id) => map.getLayer(id));
+      if (spotterLayers.length) {
+        const hits = map.queryRenderedFeatures(point, { layers: spotterLayers });
+        const hit = hits.find((f: any) => f.layer?.id && (f.layer.id === SPOTTER_POSITION_LAYER_ID || f.layer.id === SPOTTER_HALO_LAYER_ID));
+        if (hit) {
+          const props = hit.properties || {};
+          onMapContextClickRef.current?.(lat, lon, screenX, screenY, 'spotter', hit.id != null ? String(hit.id) : null, props);
+          return;
+        }
+      }
+
+      // Hit-test storm reports
+      const reportLayers = [REPORT_POINT_LAYER_ID, REPORT_ICON_LAYER_ID].filter((id) => map.getLayer(id));
+      if (reportLayers.length) {
+        const hits = map.queryRenderedFeatures(point, { layers: reportLayers });
+        const hit = hits.find((f: any) => f.layer?.id && (f.layer.id === REPORT_POINT_LAYER_ID || f.layer.id === REPORT_ICON_LAYER_ID));
+        if (hit) {
+          const props = hit.properties || {};
+          onMapContextClickRef.current?.(lat, lon, screenX, screenY, 'storm-report', hit.id != null ? String(hit.id) : null, props);
+          return;
+        }
+      }
+
+      // Empty map — no feature hit
+      onMapContextClickRef.current?.(lat, lon, screenX, screenY, 'empty', null, null);
     };
     map.on('contextmenu', handler);
     return () => { map.off('contextmenu', handler); };
