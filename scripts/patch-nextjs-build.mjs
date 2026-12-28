@@ -63,11 +63,43 @@ const routeReplace = `pathnameFilter: (absolutePath)=>{
 
 patchFile(buildIndex, routeSearch, routeReplace, 'build/index.js: exclude route handlers from static page collection');
 
-// Patch 2: Set server chunkFilename to chunks/[name].js unconditionally
+// Patch 2: Set server chunkFilename to chunks/[name].js.
+// The original line (from Next.js 14.2.15) is a single line:
+//   chunkFilename: isNodeOrEdgeCompilation ? "[name].js" : `static/chunks/...`,
+// We replace the ENTIRE line to avoid leaving a dangling template literal.
 const webpackConfig = path.join(NEXT_ROOT, 'dist/build/webpack-config.js');
-const chunkSearch = `chunkFilename: isNodeOrEdgeCompilation ? "[name].js" :`;
-const chunkReplace = `chunkFilename: "chunks/[name].js",`;
-
-patchFile(webpackConfig, chunkSearch, chunkReplace, 'webpack-config.js: server chunkFilename to chunks/[name].js');
+if (fs.existsSync(webpackConfig)) {
+  let content = fs.readFileSync(webpackConfig, 'utf8');
+  // First, repair any already-corrupted lines (from previous patch runs)
+  const corruptedPattern = /chunkFilename: "chunks\/\[name\]\.js",\s*`static\/chunks\/[^`]*`[,]?/;
+  if (corruptedPattern.test(content)) {
+    content = content.replace(corruptedPattern, 'chunkFilename: "chunks/[name].js",');
+    fs.writeFileSync(webpackConfig, content);
+    console.log('  [fixed] webpack-config.js: repaired corrupted chunkFilename line');
+  }
+  // Now replace the original chunkFilename line entirely by line matching.
+  // Find lines that start with (whitespace)chunkFilename: and contain isNodeOrEdgeCompilation
+  const lines = content.split('\n');
+  let found = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].includes('chunkFilename: isNodeOrEdgeCompilation')) {
+      // Replace the entire line with the fixed version
+      const indentMatch = lines[i].match(/^(\s*)/);
+      const indent = indentMatch ? indentMatch[1] : '            ';
+      lines[i] = indent + 'chunkFilename: "chunks/[name].js",';
+      console.log(`  [patched] webpack-config.js line ${i+1}: chunkFilename`);
+      found = true;
+    }
+  }
+  if (!found) {
+    // Check if already patched
+    if (content.includes('chunkFilename: "chunks/[name].js",')) {
+      console.log('  [ok] webpack-config.js: server chunkFilename to chunks/[name].js (already applied)');
+    } else {
+      console.warn('  [warn] webpack-config.js: chunkFilename line not found');
+    }
+  }
+  fs.writeFileSync(webpackConfig, content);
+}
 
 console.log('Next.js build reliability patches complete.');
