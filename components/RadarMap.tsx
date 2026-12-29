@@ -27,6 +27,12 @@ import { encodePaletteStops, type PaletteFamily, type TransferredStop } from '..
 import { CameraPopupModal } from './CameraPopupModal';
 import { distanceMeters, formatArea, formatDistance, polygonAreaMeters2, polylineMeters, type LngLat } from '../lib/map-tools/geo';
 
+declare global {
+  interface Window {
+    __mesoMap?: import('maplibre-gl').Map;
+  }
+}
+
 /**
  * Phase 22 — no unexplained blank radar.
  *
@@ -211,8 +217,8 @@ export interface RadarMapProps {
   onSelectWarningFromMap?: (w: any, lat?: number, lon?: number) => void;
   /** Opens the official SPC mesoscale discussion reader. */
   onSelectMcd?: (discussion: { number: string; name: string; issueTime: string | null; url: string | null }) => void;
-  /** Right-click on the map: receives lat/lon, screen x/y, and optional featureType/featureId/featureMeta for context-aware menu. */
-  onMapContextClick?: (lat: number, lon: number, screenX: number, screenY: number, featureType?: 'warning' | 'camera' | 'spotter' | 'storm-report' | 'empty', featureId?: string | null, featureMeta?: any) => void;
+  /** Right-click on the map: receives coordinates, the primary feature, and all distinct overlapping feature candidates. */
+  onMapContextClick?: (lat: number, lon: number, screenX: number, screenY: number, featureType?: 'warning' | 'camera' | 'spotter' | 'storm-report' | 'empty', featureId?: string | null, featureMeta?: any, featureOptions?: Array<{ featureType: 'warning' | 'camera' | 'spotter' | 'storm-report'; featureId: string | null; featureMeta: any }>) => void;
   onCursorMove?: (lat: number, lon: number) => void;
   alertOutlineThickness?: number;
   emergencyEffects?: boolean;
@@ -1152,6 +1158,9 @@ export function RadarMap({
       mapRef.current.remove();
       mapRef.current = null;
     }
+    if (process.env.NODE_ENV === 'development') {
+      (window as any).__mesoMap = null;
+    }
 
     const map = new maplibregl.Map({
       container: containerRef.current,
@@ -1162,6 +1171,8 @@ export function RadarMap({
     });
 
     mapRef.current = map;
+    // Development-only map handle for Playwright interaction tests.
+    if (process.env.NODE_ENV === 'development') (window as any).__mesoMap = map;
     spotterHandlersBoundRef.current = false;
     reportHandlersBoundRef.current = false;
     warningHandlersBoundRef.current = false;
@@ -1303,6 +1314,9 @@ export function RadarMap({
       clearTowerPills();
       map.remove();
       mapRef.current = null;
+      if (process.env.NODE_ENV === 'development') {
+        (window as any).__mesoMap = null;
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [basemap]);
@@ -1621,55 +1635,37 @@ export function RadarMap({
       const screenX = e.point.x;
       const screenY = e.point.y;
 
-      // Hit-test warnings first (highest priority)
-      const warningLayers = [WARNINGS_FILL_ID, WARNINGS_LINE_OUTER_ID, WARNINGS_LINE_INNER_ID].filter((id) => map.getLayer(id));
-      if (warningLayers.length) {
-        const hits = map.queryRenderedFeatures(point, { layers: warningLayers });
-        const hit = hits.find((f: any) => f.layer?.id && (f.layer.id === WARNINGS_FILL_ID || f.layer.id === WARNINGS_LINE_OUTER_ID || f.layer.id === WARNINGS_LINE_INNER_ID));
-        if (hit) {
+      // Preserve the established hit priority, but retain every distinct hit
+      // so the context menu can let an operator choose when layers overlap.
+      const featureOptions: Array<{ featureType: 'warning' | 'camera' | 'spotter' | 'storm-report'; featureId: string | null; featureMeta: any }> = [];
+      const seenFeatures = new Set<string>();
+      const collectHits = (featureType: 'warning' | 'camera' | 'spotter' | 'storm-report', layerIds: string[]) => {
+        const layers = layerIds.filter((id) => map.getLayer(id));
+        if (!layers.length) return;
+        for (const hit of map.queryRenderedFeatures(point, { layers })) {
           const props = hit.properties || {};
-          onMapContextClickRef.current?.(lat, lon, screenX, screenY, 'warning', hit.id != null ? String(hit.id) : null, props);
-          return;
+          const featureId = hit.id != null ? String(hit.id) : (props.id != null ? String(props.id) : null);
+          const fallback = featureId ?? String(props.name || props.reportType || props.event || JSON.stringify(props));
+          const key = `${featureType}:${fallback}`;
+          if (seenFeatures.has(key)) continue;
+          seenFeatures.add(key);
+          featureOptions.push({ featureType, featureId, featureMeta: props });
         }
-      }
+      };
 
-      // Hit-test cameras
-      if (map.getLayer('mv-cameras-layer')) {
-        const hits = map.queryRenderedFeatures(point, { layers: ['mv-cameras-layer'] });
-        const hit = hits.find((f: any) => f.layer?.id === 'mv-cameras-layer');
-        if (hit) {
-          const props = hit.properties || {};
-          onMapContextClickRef.current?.(lat, lon, screenX, screenY, 'camera', hit.id != null ? String(hit.id) : null, props);
-          return;
-        }
-      }
+      collectHits('warning', [WARNINGS_FILL_ID, WARNINGS_LINE_OUTER_ID, WARNINGS_LINE_INNER_ID]);
+      collectHits('camera', ['mv-cameras-layer']);
+      collectHits('spotter', [SPOTTER_POSITION_LAYER_ID, SPOTTER_HALO_LAYER_ID]);
+      collectHits('storm-report', [REPORT_POINT_LAYER_ID, REPORT_ICON_LAYER_ID]);
 
-      // Hit-test spotters
-      const spotterLayers = [SPOTTER_POSITION_LAYER_ID, SPOTTER_HALO_LAYER_ID].filter((id) => map.getLayer(id));
-      if (spotterLayers.length) {
-        const hits = map.queryRenderedFeatures(point, { layers: spotterLayers });
-        const hit = hits.find((f: any) => f.layer?.id && (f.layer.id === SPOTTER_POSITION_LAYER_ID || f.layer.id === SPOTTER_HALO_LAYER_ID));
-        if (hit) {
-          const props = hit.properties || {};
-          onMapContextClickRef.current?.(lat, lon, screenX, screenY, 'spotter', hit.id != null ? String(hit.id) : null, props);
-          return;
-        }
-      }
-
-      // Hit-test storm reports
-      const reportLayers = [REPORT_POINT_LAYER_ID, REPORT_ICON_LAYER_ID].filter((id) => map.getLayer(id));
-      if (reportLayers.length) {
-        const hits = map.queryRenderedFeatures(point, { layers: reportLayers });
-        const hit = hits.find((f: any) => f.layer?.id && (f.layer.id === REPORT_POINT_LAYER_ID || f.layer.id === REPORT_ICON_LAYER_ID));
-        if (hit) {
-          const props = hit.properties || {};
-          onMapContextClickRef.current?.(lat, lon, screenX, screenY, 'storm-report', hit.id != null ? String(hit.id) : null, props);
-          return;
-        }
+      const primary = featureOptions[0];
+      if (primary) {
+        onMapContextClickRef.current?.(lat, lon, screenX, screenY, primary.featureType, primary.featureId, primary.featureMeta, featureOptions);
+        return;
       }
 
       // Empty map — no feature hit
-      onMapContextClickRef.current?.(lat, lon, screenX, screenY, 'empty', null, null);
+      onMapContextClickRef.current?.(lat, lon, screenX, screenY, 'empty', null, null, []);
     };
     map.on('contextmenu', handler);
     return () => { map.off('contextmenu', handler); };

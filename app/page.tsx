@@ -760,6 +760,7 @@ export default function MesoVortexWorkstation() {
   const [skewtData, setSkewtData] = useState<any>(null);
   const [skewtLoading, setSkewtLoading] = useState(false);
   const [soundingSource, setSoundingSource] = useState<'HRRR' | 'RAOB' | null>(null);
+  const skipContextMenuForOutsideClickRef = useRef(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -769,20 +770,33 @@ export default function MesoVortexWorkstation() {
     featureType: 'warning' | 'camera' | 'spotter' | 'storm-report' | 'empty';
     featureId: string | null;
     featureMeta: any;
+    featureOptions: Array<{ featureType: 'warning' | 'camera' | 'spotter' | 'storm-report'; featureId: string | null; featureMeta: any }>;
   } | null>(null);
   const [hodographData, setHodographData] = useState<{ levels: any[]; source: string; validAt: string | null } | null>(null);
   const [forecastHour, setForecastHour] = useState(1);
 
-  // Close context menu when clicking outside it.
+  // Close context menu when clicking outside it, or on Escape.
   useEffect(() => {
     if (!contextMenu) return;
-    const onClick = (e: MouseEvent) => {
-      // If the click is inside the context menu, don't close it.
-      if ((e.target as HTMLElement)?.closest('.z-\[100\]')) return;
+    const onPointerDown = (e: PointerEvent) => {
+      // If the pointer goes down inside the context menu, don't close it.
+      if ((e.target as HTMLElement)?.closest('[data-testid="map-context-menu"]')) return;
+      // Swallow the map click paired with this outside pointer event so it
+      // cannot immediately open a replacement menu at the dismissal point.
+      // Ordinary left-click behavior is unchanged when no menu is open.
+      skipContextMenuForOutsideClickRef.current = true;
       setContextMenu(null);
+      window.setTimeout(() => { skipContextMenuForOutsideClickRef.current = false; }, 250);
     };
-    document.addEventListener('click', onClick);
-    return () => document.removeEventListener('click', onClick);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [contextMenu]);
 
   // Phase 41D: Storm X-Ray interrogation workstation
@@ -2734,7 +2748,11 @@ export default function MesoVortexWorkstation() {
         setLocationContext({ lat: lat as number, lon: lon as number, ts: Date.now() });
       }
     },
-    onMapContextClick: (lat: number, lon: number, screenX: number, screenY: number, featureType?: 'warning' | 'camera' | 'spotter' | 'storm-report' | 'empty', featureId?: string | null, featureMeta?: any) => {
+    onMapContextClick: (lat: number, lon: number, screenX: number, screenY: number, featureType?: 'warning' | 'camera' | 'spotter' | 'storm-report' | 'empty', featureId?: string | null, featureMeta?: any, featureOptions?: Array<{ featureType: 'warning' | 'camera' | 'spotter' | 'storm-report'; featureId: string | null; featureMeta: any }>) => {
+      if (skipContextMenuForOutsideClickRef.current) {
+        skipContextMenuForOutsideClickRef.current = false;
+        return;
+      }
       // Only the warning summary panel is shown, and only inside polygons.
       // Outside warning polygons: clear context so no summary panel appears,
       // unless the detail panel is pinned for active warning work.
@@ -2753,6 +2771,7 @@ export default function MesoVortexWorkstation() {
         featureType: featureType ?? 'empty',
         featureId: featureId ?? null,
         featureMeta: featureMeta ?? null,
+        featureOptions: featureOptions ?? [],
       });
     },
     onCursorMove: (lat: number, lon: number) => setCursor({ lat, lon }),
@@ -3362,6 +3381,8 @@ export default function MesoVortexWorkstation() {
     featureType,
     featureId,
     featureMeta,
+    featureOptions,
+    onSelectFeature,
   }: {
     lat: number;
     lon: number;
@@ -3382,6 +3403,8 @@ export default function MesoVortexWorkstation() {
     featureType: 'warning' | 'camera' | 'spotter' | 'storm-report' | 'empty';
     featureId: string | null;
     featureMeta: any;
+    featureOptions: Array<{ featureType: 'warning' | 'camera' | 'spotter' | 'storm-report'; featureId: string | null; featureMeta: any }>;
+    onSelectFeature: (feature: { featureType: 'warning' | 'camera' | 'spotter' | 'storm-report'; featureId: string | null; featureMeta: any }) => void;
   }) {
     const meta = featureMeta || {};
     const isWarning = featureType === 'warning';
@@ -3392,8 +3415,9 @@ export default function MesoVortexWorkstation() {
 
     // Phase 42M-B-9: clamp menu position into the viewport so it never
     // extends beyond the right or bottom edge.
-    const menuX = Math.max(8, Math.min(window.innerWidth - 210, x));
-    const menuY = Math.max(8, Math.min(window.innerHeight - 320, y));
+    const menuX = Math.max(8, Math.min(window.innerWidth - 230, x));
+    const menuHeight = featureOptions.length > 1 ? 440 : 320;
+    const menuY = Math.max(8, Math.min(window.innerHeight - menuHeight, y));
 
     const closeAnd = (fn: () => void) => () => {
       onClose();
@@ -3402,6 +3426,7 @@ export default function MesoVortexWorkstation() {
 
     return (
       <div
+        data-testid="map-context-menu"
         className="fixed z-[100] bg-[#0b1220] border border-slate-700 rounded-xl shadow-2xl p-1 text-[11px] font-mono text-slate-200"
         style={{ top: menuY, left: menuX }}
         onClick={(e) => e.stopPropagation()}
@@ -3422,6 +3447,29 @@ export default function MesoVortexWorkstation() {
         <div className="px-2 text-[10px] text-slate-400 mb-2">
           {lat.toFixed(4)}°N, {Math.abs(lon).toFixed(4)}°{lon < 0 ? 'W' : 'E'}
         </div>
+
+        {featureOptions.length > 1 && (
+          <div className="mb-1 border-b border-slate-800 px-1 pb-1" aria-label="Overlapping map features">
+            <div className="px-2 py-1 text-[9px] uppercase tracking-wider text-amber-300">Overlapping features · select one</div>
+            {featureOptions.map((option, index) => {
+              const optionMeta = option.featureMeta || {};
+              const label = optionMeta.name || optionMeta.reportType || optionMeta.event || optionMeta.location || option.featureId || `${option.featureType} ${index + 1}`;
+              const selected = option.featureType === featureType && option.featureId === featureId;
+              return (
+                <button
+                  key={`${option.featureType}:${option.featureId ?? index}`}
+                  type="button"
+                  aria-pressed={selected}
+                  data-testid="context-feature-option"
+                  onClick={() => onSelectFeature(option)}
+                  className={`block w-full truncate rounded px-2 py-1 text-left transition ${selected ? 'bg-sky-900/60 text-sky-100' : 'text-slate-300 hover:bg-slate-800'}`}
+                >
+                  <span className="mr-1 text-[9px] uppercase text-slate-500">{option.featureType}</span>{String(label)}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Phase 42M-B-2: Empty map right-click actions */}
         {isEmpty && (
@@ -4534,6 +4582,8 @@ export default function MesoVortexWorkstation() {
           featureType={contextMenu.featureType}
           featureId={contextMenu.featureId}
           featureMeta={contextMenu.featureMeta}
+          featureOptions={contextMenu.featureOptions}
+          onSelectFeature={(feature) => setContextMenu((current) => current ? { ...current, ...feature } : current)}
         />
       )}
 
