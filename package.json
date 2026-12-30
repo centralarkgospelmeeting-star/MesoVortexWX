@@ -6,7 +6,7 @@
   "main": "desktop/main.cjs",
   "scripts": {
     "dev": "next dev",
-    "prebuild": "node scripts/generate-service-worker.mjs",
+    "prebuild": "node scripts/patch-nextjs-build.mjs && node scripts/generate-service-worker.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
