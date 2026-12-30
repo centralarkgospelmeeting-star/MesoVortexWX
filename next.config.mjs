@@ -1,5 +1,10 @@
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { restoreNextRouteDiscovery } from './scripts/restore-next-route-discovery.mjs';
+
+// P0 guard: cached/stale node_modules must never strip API route handlers.
+// Runs at config load so even `next build` invoked directly is protected.
+restoreNextRouteDiscovery();
 
 let commit = 'unknown';
 try {
@@ -28,7 +33,9 @@ const buildTime = new Date().toISOString();
  */
 export default {
   reactStrictMode: true,
-  output: 'standalone',
+  // Standalone output is for the Electron/Windows package. Vercel creates
+  // Functions directly from build output; standalone is unused there.
+  output: process.env.VERCEL ? undefined : 'standalone',
   images: {
     remotePatterns: [{ protocol: 'https', hostname: '**' }],
   },
