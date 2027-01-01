@@ -214,6 +214,7 @@ export function VolumetricRadar({
   const [opacity, setOpacity] = useState(0.8);
   const [pointSize, setPointSize] = useState(2);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [stackedMode, setStackedMode] = useState(true);
 
   // Vertical profile link (3D radar → 2D vertical profile).
   const [vpOpen, setVpOpen] = useState(false);
@@ -384,6 +385,22 @@ export function VolumetricRadar({
       scene.add(hLine);
     }
 
+    // Elevation sweep markers for stacked view: show elevation angle and height at radar range rings.
+    if (stackedMode && volume && volume.sweeps) {
+      const sweepMat = new THREE.LineBasicMaterial({ color: 0x6688aa, transparent: true, opacity: 0.5 });
+      for (const sweep of volume.sweeps) {
+        if (!sweep) continue;
+        const elev = sweep.elevationDegrees;
+        const beamH = beamHeightKm(230, elev);
+        // Draw arc at max range for this elevation
+        const arcGeom = new THREE.RingGeometry(229.5, 230.5, 64);
+        arcGeom.rotateX(-Math.PI / 2);
+        arcGeom.translate(0, beamH, 0);
+        const arc = new THREE.Line(arcGeom, sweepMat);
+        scene.add(arc);
+      }
+    }
+
     sceneRef.current = scene;
     cameraRef.current = camera;
     rendererRef.current = renderer;
@@ -438,28 +455,32 @@ export function VolumetricRadar({
       corePointsRef.current = null;
     }
 
-    const activeSweepIndex = selectedSweepIndex != null ? selectedSweepIndex : volume.sweeps[0]?.index ?? 0;
-    const sweep = volume.sweeps.find((s) => s.index === activeSweepIndex);
-    if (!sweep || sweep.positions.length === 0) {
+    const sweepsToRender = stackedMode ? volume.sweeps : [volume.sweeps.find((s) => s.index === (selectedSweepIndex != null ? selectedSweepIndex : volume.sweeps[0]?.index ?? 0))].filter(Boolean);
+    if (sweepsToRender.length === 0) {
       setSelectedSweepIndex(null);
       return;
     }
 
     const productDefLocal = PRODUCT_BY_ID[product];
 
-    // Main gate cloud.
+    // Main gate cloud - render all sweeps in stacked mode.
     const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(sweep.positions, 3));
-    const colors = new Float32Array(sweep.values.length * 3);
-    const alphas = new Float32Array(sweep.values.length);
-    for (let i = 0; i < sweep.values.length; i++) {
-      const [r, g, b] = colorForProduct(productDefLocal, sweep.values[i]);
-      colors[i * 3] = r;
-      colors[i * 3 + 1] = g;
-      colors[i * 3 + 2] = b;
-      alphas[i] = 1.0; // core flag placeholder (not used in shader alpha path)
+    const allPositions: number[] = [];
+    const allColors: number[] = [];
+    const allAlphas: number[] = [];
+
+    for (const sweep of sweepsToRender) {
+      if (!sweep) continue;
+      for (let i = 0; i < sweep.values.length; i++) {
+        const [r, g, b] = colorForProduct(productDefLocal, sweep.values[i]);
+        allColors.push(r, g, b);
+      }
     }
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+
+    // Combine positions from all sweeps
+    const allPositionsFlat = sweepsToRender.flatMap((s: typeof sweepsToRender[0]) => s?.positions ?? []);
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(allPositionsFlat, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(allColors, 3));
 
     const material = new THREE.PointsMaterial({
       size: pointSize,
@@ -473,13 +494,15 @@ export function VolumetricRadar({
     sceneRef.current.add(points);
     pointsRef.current = points;
 
-    // Storm-core overlay (brighter, slightly larger).
-    if (sweep.corePositions.length > 0) {
+    // Storm-core overlay (brighter, slightly larger) - combine all sweeps' core gates.
+    const allCorePositions = sweepsToRender.flatMap((s: typeof sweepsToRender[0]) => s?.corePositions ?? []);
+    const allCoreValues = sweepsToRender.flatMap((s: typeof sweepsToRender[0]) => s?.coreValues ?? []);
+    if (allCorePositions.length > 0) {
       const coreGeometry = new THREE.BufferGeometry();
-      coreGeometry.setAttribute('position', new THREE.Float32BufferAttribute(sweep.corePositions, 3));
-      const coreColors = new Float32Array(sweep.coreValues.length * 3);
-      for (let i = 0; i < sweep.coreValues.length; i++) {
-        const [r, g, b] = colorForProduct(productDefLocal, sweep.coreValues[i]);
+      coreGeometry.setAttribute('position', new THREE.Float32BufferAttribute(allCorePositions, 3));
+      const coreColors = new Float32Array(allCoreValues.length * 3);
+      for (let i = 0; i < allCoreValues.length; i++) {
+        const [r, g, b] = colorForProduct(productDefLocal, allCoreValues[i]);
         coreColors[i * 3] = r;
         coreColors[i * 3 + 1] = g;
         coreColors[i * 3 + 2] = b;
@@ -497,8 +520,12 @@ export function VolumetricRadar({
       corePointsRef.current = corePoints;
     }
 
-    setSelectedSweepIndex(activeSweepIndex);
-  }, [volume, product, opacity, pointSize, selectedSweepIndex, coreThreshold]);
+    // Keep selectedSweepIndex for UI but it doesn't control rendering in stacked mode
+    if (!stackedMode) {
+      const activeSweepIndex = selectedSweepIndex != null ? selectedSweepIndex : volume.sweeps[0]?.index ?? 0;
+      setSelectedSweepIndex(activeSweepIndex);
+    }
+  }, [volume, product, opacity, pointSize, selectedSweepIndex, coreThreshold, stackedMode]);
 
   useEffect(() => {
     if (!rendererRef.current || !cameraRef.current) return;
@@ -702,28 +729,46 @@ export function VolumetricRadar({
         </div>
 
         <div className="mb-2">
-          <label className="text-[10px] text-slate-400 block mb-1">Sweep (height)</label>
-          <div className="flex gap-1">
-            {sweepOptions.map((s) => (
-              <button
-                key={s.index}
-                type="button"
-                onClick={() => setSelectedSweepIndex(s.index)}
-                className={`rounded border px-2 py-0.5 text-[10px] font-bold transition ${
-                  activeSweepIndexResolved === s.index
-                    ? 'border-cyan-500 bg-cyan-900/30 text-cyan-200'
-                    : 'border-slate-700 bg-slate-900/60 text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                {s.index} · {s.elevation.toFixed(1)}°
-              </button>
-            ))}
+          <div className="flex items-center justify-between mb-1">
+            <label className="text-[10px] text-slate-400">Sweep (height)</label>
+            <label className="flex items-center gap-1 text-[10px] text-slate-300">
+              <input
+                type="checkbox"
+                checked={stackedMode}
+                onChange={(e) => setStackedMode(e.target.checked)}
+                className="w-4 h-4 accent-cyan-400 rounded border-slate-600"
+              />
+              <span className="text-[10px]">Stacked Elevation View</span>
+            </label>
           </div>
+          {!stackedMode && (
+            <div className="flex gap-1">
+              {sweepOptions.map((s) => (
+                <button
+                  key={s.index}
+                  type="button"
+                  onClick={() => setSelectedSweepIndex(s.index)}
+                  className={`rounded border px-2 py-0.5 text-[10px] font-bold transition ${
+                    activeSweepIndexResolved === s.index
+                      ? 'border-cyan-500 bg-cyan-900/30 text-cyan-200'
+                      : 'border-slate-700 bg-slate-900/60 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {s.index} · {s.elevation.toFixed(1)}°
+                </button>
+              ))}
+            </div>
+          )}
           {activeSweep && (
             <div className="text-[10px] text-slate-500 mt-1">
               {activeSweep.gateCount.toLocaleString()} gates ·
               {activeSweep.coreGateCount > 0 ? `· ${activeSweep.coreGateCount.toLocaleString()} core` : ''} ·
               {activeSweep.elevation.toFixed(1)}° elevation
+            </div>
+          )}
+          {stackedMode && (
+            <div className="text-[10px] text-slate-500 mt-1">
+              {sweepOptions.length} sweeps stacked · {volume?.sweeps.reduce((sum, s) => sum + s.gateCount, 0).toLocaleString()} total gates
             </div>
           )}
         </div>
