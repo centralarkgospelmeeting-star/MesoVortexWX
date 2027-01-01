@@ -598,6 +598,11 @@ export type CameraProperties = {
   faaCameraId?: number | null;
   /** Official FAA 360° panorama viewer URL (clear-day imagery) when available. */
   panoramaUrl?: string | null;
+  /** MDOT (Mississippi) site id — stream resolved lazily via regional/ms-stream. */
+  msSiteId?: number | null;
+  /** Feature coordinates for the optional nearby-weather overlay (§17). */
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
 export function RadarMap({
@@ -1762,6 +1767,9 @@ export function RadarMap({
         mediaClass: p.mediaClass || null,
         faaCameraId: p.faaCameraId != null && Number.isFinite(Number(p.faaCameraId)) ? Number(p.faaCameraId) : null,
         panoramaUrl: p.panoramaUrl || null,
+        msSiteId: p.msSiteId != null && Number.isFinite(Number(p.msSiteId)) ? Number(p.msSiteId) : null,
+        latitude: Array.isArray(f.geometry?.coordinates) ? Number(f.geometry.coordinates[1]) : null,
+        longitude: Array.isArray(f.geometry?.coordinates) ? Number(f.geometry.coordinates[0]) : null,
       });
     };
     map.on('click', LYR, onClick);

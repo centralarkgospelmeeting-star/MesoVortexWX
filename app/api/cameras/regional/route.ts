@@ -43,6 +43,8 @@ type CameraFeature = {
     attribution: string;
     stillAvailable: boolean;
     lastUpdated?: string | null;
+    mediaClass?: string | null;
+    msSiteId?: number | null;
   };
 };
 
@@ -155,16 +157,30 @@ async function texas(): Promise<SourceResult> {
   try {
     const where = encodeURIComponent("url <> '' AND status = 'Active'");
     const fields = encodeURIComponent('Equipment_Name,url,roadway,Direction,latitude,longitude,status,city');
-    const data = await fetchJson(`https://services7.arcgis.com/bF49JeI2xZRhCsD9/arcgis/rest/services/TxDoT_Cameras/FeatureServer/0/query?where=${where}&outFields=${fields}&outSR=4326&f=geojson&resultRecordCount=3200`);
+    // ArcGIS caps a single response (~1,000) despite resultRecordCount=3200 —
+    // page with resultOffset until exhausted (audit B1: only 886 of 2,767
+    // active cameras were reachable in one page). Hard cap 4,000 records.
+    const rawFeatures: any[] = [];
+    for (let offset = 0; offset < 4000; offset += 1000) {
+      const page = await fetchJson(`https://services7.arcgis.com/bF49JeI2xZRhCsD9/arcgis/rest/services/TxDoT_Cameras/FeatureServer/0/query?where=${where}&outFields=${fields}&outSR=4326&f=geojson&resultRecordCount=1000&resultOffset=${offset}&orderByFields=OBJECTID`);
+      const pageFeatures = Array.isArray(page?.features) ? page.features : [];
+      rawFeatures.push(...pageFeatures);
+      if (pageFeatures.length < 1000) break;
+    }
     const features: CameraFeature[] = [];
-    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+    for (const raw of rawFeatures) {
       const p = raw?.properties || {};
       const coords = point(raw?.geometry?.coordinates?.[0] ?? p.longitude, raw?.geometry?.coordinates?.[1] ?? p.latitude);
       const image = text(p.url);
       if (!coords || !image) continue;
       let host = '';
       try { host = new URL(image).hostname; } catch { continue; }
-      if (host !== 'images-webcams.windy.com') continue;
+      // Verified still hosts (audit 2026-12-31): Windy-hosted TX stills,
+      // Houston TranStar AXIS stills (traffic.houstontranstar.org
+      // /*_live_image.jpg) and TranStar snapshots (www.houstontranstar.org
+      // /snapshots/cctv/*.jpg) — all fetched and content-verified as JPEGs.
+      // Other hosts (streams, dead pages) stay excluded rather than guessed.
+      if (host !== 'images-webcams.windy.com' && host !== 'traffic.houstontranstar.org' && host !== 'www.houstontranstar.org') continue;
       features.push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: coords },
@@ -760,11 +776,13 @@ async function mississippi(): Promise<SourceResult> {
       const lon = Number(m.lon);
       const coords = point(lon, lat);
       if (!coords) continue;
+      const msSiteMatch = String(m.markerid || '').match(/camsite_(\d+)/i);
       features.push({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: coords },
         properties: {
           name: text(m.tooltip) || `Mississippi camera ${m.markerid ?? ''}`.trim(),
+          msSiteId: msSiteMatch ? Number(msSiteMatch[1]) : null,
           state: 'MS',
           route: null,
           direction: null,
@@ -835,6 +853,55 @@ async function illinois(): Promise<SourceResult> {
   }
 }
 
+async function alertCalifornia(): Promise<SourceResult> {
+  const source = 'ALERTCalifornia (UC San Diego) hazard cameras';
+  // UCSD ALERTCalifornia publishes a static GeoJSON feed of its PTZ fire/
+  // hazard cameras (public-camera-data/all_cameras-v3.json, 1,310 cameras
+  // verified 2026-12-31) with latest-{thumb}.jpg stills alongside. These are
+  // periodically refreshed snapshots (PTZ presets), classified as such —
+  // never video. Staleness comes from last_frame_ts (epoch seconds).
+  try {
+    const data = await fetchJson('https://cameras.alertcalifornia.org/public-camera-data/all_cameras-v3.json');
+    const features: CameraFeature[] = [];
+    for (const raw of Array.isArray(data?.features) ? data.features : []) {
+      const p = raw?.properties || {};
+      const coords = point(raw?.geometry?.coordinates?.[0], raw?.geometry?.coordinates?.[1]);
+      const camId = text(p.id);
+      if (!coords || !camId) continue;
+      const az = Number(p.az_current);
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      const direction = Number.isFinite(az) ? dirs[Math.round((((az % 360) + 360) % 360) / 45) % 8] : null;
+      const lastFrameSec = Number(p.last_frame_ts);
+      const lastUpdated = Number.isFinite(lastFrameSec) && lastFrameSec > 0
+        ? new Date(lastFrameSec * 1000).toISOString()
+        : null;
+      const stale = lastUpdated ? Date.now() - Date.parse(lastUpdated) > 24 * 3600 * 1000 : true;
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: coords },
+        properties: {
+          name: text(p.name) || `ALERTCalifornia camera ${camId}`,
+          state: 'CA',
+          route: text(p.region) || null,
+          direction,
+          status: stale ? 'stale' : 'online',
+          imageUrl: `/api/cameras/regional/image?u=${encodeURIComponent(`https://cameras.alertcalifornia.org/public-camera-data/${camId}/latest-thumb.jpg`)}`,
+          videoUrl: null,
+          videoType: null,
+          cameraType: 'Hazard',
+          externalUrl: 'https://cameras.alertcalifornia.org/',
+          attribution: source,
+          stillAvailable: !stale,
+          lastUpdated,
+        },
+      });
+    }
+    return { status: { state: 'CA', available: features.length > 0, count: features.length, source }, features };
+  } catch (error) {
+    return { status: { state: 'CA', available: false, count: 0, source, reason: (error as Error)?.message || 'unreachable' }, features: [] };
+  }
+}
+
 async function nebraska(): Promise<SourceResult> {
   const source = 'Nebraska DOT (NDOT) travel cameras';
   // Nebraska DOT publishes camera locations via an ArcGIS FeatureServer.
@@ -886,11 +953,12 @@ const SOURCES: Record<string, () => Promise<SourceResult>> = {
   ms: mississippi,
   il: illinois,
   ne: nebraska,
+  ca: alertCalifornia,
 };
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const requested = (searchParams.get('states') || 'ar,tx,tn,mo,ok,ia,fl,ky,ga,mn,ny,nd,sd,ms,il,ne')
+  const requested = (searchParams.get('states') || 'ar,tx,tn,mo,ok,ia,fl,ky,ga,mn,ny,nd,sd,ms,il,ne,ca')
     .split(',')
     .map((value) => value.trim().toLowerCase())
     .filter((value) => value in SOURCES);
@@ -918,7 +986,7 @@ export async function GET(request: Request) {
         count: features.length,
         fetchedAt: new Date().toISOString(),
         sources: statuses,
-        attribution: 'State DOT camera services (AR/TX/TN/MO/OK/IA/FL/KY/GA/MN/NY/ND/SD/MS/IL/NE); images and streams remain © their owners.',
+        attribution: 'State DOT camera services (AR/TX/TN/MO/OK/IA/FL/KY/GA/MN/NY/ND/SD/MS/IL/NE) and ALERTCalifornia (CA); images and streams remain © their owners.',
       },
     },
     { headers: { 'Cache-Control': 'public, max-age=120, stale-while-revalidate=300' } },

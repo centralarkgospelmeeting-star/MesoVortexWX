@@ -56,6 +56,9 @@ const IMAGE_HOSTS = new Set([
   'sd.cdn.iteris-atis.com',
   'cctv.travelmidwest.com',
   'www.lakecountypassage.com',
+  'traffic.houstontranstar.org',
+  'www.houstontranstar.org',
+  'cameras.alertcalifornia.org',
 ]);
 
 const PROVIDER_BY_HOST: Record<string, string> = {
@@ -74,6 +77,9 @@ const PROVIDER_BY_HOST: Record<string, string> = {
   'sd.cdn.iteris-atis.com': 'SD 511',
   'cctv.travelmidwest.com': 'IL IDOT (Travel Midwest)',
   'www.lakecountypassage.com': 'IL Lake County Passage',
+  'traffic.houstontranstar.org': 'TX DriveTexas (Houston TranStar)',
+  'www.houstontranstar.org': 'TX DriveTexas (Houston TranStar)',
+  'cameras.alertcalifornia.org': 'ALERTCalifornia (UCSD)',
 };
 
 export async function GET(req: NextRequest) {
@@ -90,8 +96,12 @@ export async function GET(req: NextRequest) {
   const isPreviewEndpoint =
     (url.hostname === 'public.carsprogram.org' && url.pathname.startsWith('/cameras/')) ||
     (url.hostname === 'nyctmc.org' && url.pathname.startsWith('/api/cameras/')) ||
-    (url.hostname === 'cctv.travelmidwest.com' && url.pathname.startsWith('/snapshots/'));
-  if (url.protocol !== 'https:' || !IMAGE_HOSTS.has(url.hostname) || !(hasImageExtension || isPreviewEndpoint)) {
+    (url.hostname === 'cctv.travelmidwest.com' && url.pathname.startsWith('/snapshots/')) ||
+    // MDOT snapshot refresher (extension-less /thumbnail?…&format=jpg),
+    // served from dynamically-allocated *.mdottraffic.com streaming hosts.
+    (url.hostname.endsWith('.mdottraffic.com') && url.pathname === '/thumbnail');
+  const hostAllowed = IMAGE_HOSTS.has(url.hostname) || url.hostname.endsWith('.mdottraffic.com');
+  if (url.protocol !== 'https:' || !hostAllowed || !(hasImageExtension || isPreviewEndpoint)) {
     return NextResponse.json({ error: 'DATA UNAVAILABLE - camera image host not allowed' }, { status: 403 });
   }
 
@@ -102,7 +112,9 @@ export async function GET(req: NextRequest) {
     staleTtlMs: 10 * 60_000,
     timeoutMs: 12_000,
     headers: { Accept: 'image/*' },
-    validateFinalUrl: (finalUrl) => finalUrl.protocol === 'https:' && IMAGE_HOSTS.has(finalUrl.hostname),
+    validateFinalUrl: (finalUrl) =>
+      finalUrl.protocol === 'https:' &&
+      (IMAGE_HOSTS.has(finalUrl.hostname) || finalUrl.hostname.endsWith('.mdottraffic.com')),
   });
   const headers = proxyInstrumentationHeaders(result);
 
