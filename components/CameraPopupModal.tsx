@@ -37,17 +37,66 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [rateLimited, setRateLimited] = useState(false);
   const [retryAttempt, setRetryAttempt] = useState(0);
+  // MDOT cameras publish locations only; the stream is resolved lazily from
+  // the official per-site page on popup open (see regional/ms-stream).
+  const [msMedia, setMsMedia] = useState<{ videoUrl: string; imageUrl: string | null; mediaClass: string } | null>(null);
+  // §17 nearby-weather overlay: nearest VERIFIED observation near the camera,
+  // always labeled with station + distance + time (never camera-measured).
+  const [nearbyWx, setNearbyWx] = useState<{
+    stationId: string; stationName: string; distanceKm: number; source: string;
+    observedAt: string; qc: string;
+    tempC: number | null; dewpointC: number | null; humidityPct: number | null;
+    windDirDeg: number | null; windKts: number | null; gustKts: number | null;
+    pressureHpa: number | null; precipMm: number | null;
+  } | null>(null);
+
+  useEffect(() => {
+    setNearbyWx(null);
+    const { latitude: wLat, longitude: wLon } = data;
+    if (wLat == null || wLon == null || !Number.isFinite(wLat) || !Number.isFinite(wLon)) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/cameras/weather?lat=${wLat}&lon=${wLon}`, { cache: 'no-store' });
+        if (!res.ok || cancelled) return;
+        const j = await res.json();
+        if (!cancelled && j?.available) setNearbyWx(j);
+      } catch { /* no strip when unavailable — honest by omission */ }
+    })();
+    return () => { cancelled = true; };
+  }, [data.latitude, data.longitude, data.name]);
+
+  useEffect(() => {
+    setMsMedia(null);
+    if (!data.msSiteId || data.videoUrl || data.imageUrl || data.faaCameraId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/cameras/regional/ms-stream?site=${data.msSiteId}`, { cache: 'no-store' });
+        if (!res.ok || cancelled) return;
+        const j = await res.json();
+        if (!cancelled && j?.videoUrl) {
+          setMsMedia({ videoUrl: j.videoUrl, imageUrl: j.imageUrl || null, mediaClass: j.mediaClass || 'LIVE_VIDEO' });
+        }
+      } catch { /* honest fallback: location-only card below */ }
+    })();
+    return () => { cancelled = true; };
+  }, [data.msSiteId, data.videoUrl, data.imageUrl, data.faaCameraId]);
 
   // Priority: live video stream first, then still image. FAA directional
   // cameras carry no imageUrl in the feed — the newest still is resolved
   // lazily server-side so the map stays light (FAA §4 integration).
   const resolvedImageUrl = data.imageUrl
-    || (data.faaCameraId ? `/api/cameras/faa/image?cameraId=${data.faaCameraId}` : null);
-  const hasVideo = Boolean(data.videoUrl);
+    || (data.faaCameraId ? `/api/cameras/faa/image?cameraId=${data.faaCameraId}` : null)
+    || msMedia?.imageUrl
+    || null;
+  const effectiveVideoUrl = data.videoUrl || msMedia?.videoUrl || null;
+  const effectiveVideoType = data.videoType || (msMedia ? 'hls' : null);
+  const hasVideo = Boolean(effectiveVideoUrl);
   const hasImage = Boolean(resolvedImageUrl);
   const hasAny = hasVideo || hasImage;
   const showVideo = hasVideo; // Prefer video over still image
-  const mediaClass = data.mediaClass || null;
+  const mediaClass = msMedia?.mediaClass || data.mediaClass || null;
   const isSnapshot = mediaClass === 'REFRESHING_SNAPSHOT';
   const [refreshNonce, setRefreshNonce] = useState(0);
 
@@ -61,8 +110,8 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
   }, [isSnapshot, hasVideo, data.faaCameraId, data.imageUrl]);
   // Axis MJPEG (.amp) is a multipart stream that <video> cannot play in
   // Chromium/Electron. It is rendered as a live <img> instead.
-  const isMjpeg = Boolean(data.videoUrl && (data.videoType === 'mjpeg' || /\.amp(\?|$)|media\.amp/i.test(data.videoUrl)));
-  const isHls = Boolean(data.videoUrl && (data.videoType === 'hls' || /\.m3u8(\?|$)/i.test(data.videoUrl)));
+  const isMjpeg = Boolean(effectiveVideoUrl && (effectiveVideoType === 'mjpeg' || /\.amp(\?|$)|media\.amp/i.test(effectiveVideoUrl)));
+  const isHls = Boolean(effectiveVideoUrl && (effectiveVideoType === 'hls' || /\.m3u8(\?|$)/i.test(effectiveVideoUrl)));
 
   // A retry nonce is appended to media URLs so a retry re-requests the proxy
   // (the proxy ignores it and still reads ?u=). The proxy cache then decides
@@ -71,7 +120,7 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
     if (!src) return undefined;
     return `${src}${src.includes('?') ? '&' : '?'}_r=${retryAttempt}_${refreshNonce}`;
   };
-  const videoSrc = withNonce(data.videoUrl);
+  const videoSrc = withNonce(effectiveVideoUrl);
   const imageSrc = withNonce(resolvedImageUrl);
 
   // Reset transient media state when the selected camera changes.
@@ -82,20 +131,20 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
     setRetryAttempt(0);
     setRefreshNonce(0);
     setIsPlaying(false);
-  }, [data.videoUrl, data.imageUrl, data.faaCameraId]);
+  }, [data.videoUrl, data.imageUrl, data.faaCameraId, data.msSiteId]);
 
   // Phase 34A: probe video manifests once. This detects provider rate limiting
   // before the <video> element swallows the HTTP status, and warms the proxy
   // cache so playback does not hit the provider cold.
   useEffect(() => {
-    if (!data.videoUrl) return;
-    const isManifest = data.videoType === 'hls' || data.videoType === 'dash'
-      || /\.(m3u8|mpd)(\?|$)/i.test(data.videoUrl);
+    if (!effectiveVideoUrl) return;
+    const isManifest = effectiveVideoType === 'hls' || effectiveVideoType === 'dash'
+      || /\.(m3u8|mpd)(\?|$)/i.test(effectiveVideoUrl);
     if (!isManifest) return;
     let cancelled = false;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 8_000);
-    fetch(data.videoUrl, { cache: 'no-store', signal: ctrl.signal })
+    fetch(effectiveVideoUrl, { cache: 'no-store', signal: ctrl.signal })
       .then((res) => {
         if (cancelled) return;
         if (res.status === 429 || res.headers.get('x-mesovortex-rate-limited') === '1') setRateLimited(true);
@@ -104,7 +153,7 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
       .catch(() => { /* probe failure is non-fatal */ })
       .finally(() => clearTimeout(timer));
     return () => { cancelled = true; ctrl.abort(); clearTimeout(timer); };
-  }, [data.videoUrl, data.videoType]);
+  }, [effectiveVideoUrl, effectiveVideoType]);
 
   // Phase 34A: automatic retry with exponential backoff (3s, 6s, 12s). Never
   // leaves the user on a hard-failed player if the provider recovers.
@@ -131,7 +180,7 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
   // direct MP4 use the element's own src. MJPEG is rendered as an <img>.
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !data.videoUrl || isMjpeg) return;
+    if (!video || !effectiveVideoUrl || isMjpeg) return;
     let disposed = false;
     let hls: any = null;
     const canNativeHls = video.canPlayType('application/vnd.apple.mpegurl') !== '';
@@ -177,7 +226,7 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
       try { hls?.destroy(); } catch { /* ignore teardown errors */ }
       if (hlsRef.current === hls) hlsRef.current = null;
     };
-  }, [videoSrc, data.videoUrl, data.videoType, retryAttempt, isHls, isMjpeg]);
+  }, [videoSrc, effectiveVideoUrl, effectiveVideoType, retryAttempt, isHls, isMjpeg]);
 
   // Auto-play video when it loads
   useEffect(() => {
@@ -211,8 +260,8 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
   const streamTypeLabel = () => {
     if (mediaClass === 'OFFLINE') return 'Offline';
     if (hasVideo && isMjpeg) return 'Live Stream (MJPEG)';
-    if (hasVideo && data.videoType) {
-      switch (data.videoType) {
+    if (hasVideo && effectiveVideoType) {
+      switch (effectiveVideoType) {
         case 'hls': return 'HLS Live Stream';
         case 'dash': return 'DASH Live Stream';
         case 'mp4': return 'Live Stream';
@@ -347,7 +396,7 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
 
         {/* Media content */}
         <div className="flex-1 flex items-center justify-center bg-[#020617] relative p-4 sm:p-6 overflow-hidden">
-          {hasVideo && !isMjpeg && data.videoUrl && (
+          {hasVideo && !isMjpeg && effectiveVideoUrl && (
             <div className="relative w-full max-w-full aspect-video overflow-hidden bg-black rounded-lg">
               <video
                 key={retryAttempt}
@@ -452,6 +501,27 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
             </div>
           )}
         </div>
+
+        {/* Nearby verified weather (§17) — clearly labeled as a nearby station, not camera-measured */}
+        {nearbyWx && (
+          <div className="border-t border-white/10 bg-slate-900/70 px-4 py-2" data-testid="camera-nearby-weather">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[10px]">
+              <span className="font-black uppercase tracking-wider text-sky-300">Nearest observation</span>
+              <span className="text-slate-200 font-bold">{nearbyWx.stationId} · {nearbyWx.stationName}</span>
+              <span className="text-slate-400">{nearbyWx.distanceKm} km away · {nearbyWx.observedAt} · {nearbyWx.qc} · {nearbyWx.source}</span>
+            </div>
+            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-300">
+              {nearbyWx.tempC != null && <span>🌡️ {nearbyWx.tempC.toFixed(1)}°C</span>}
+              {nearbyWx.dewpointC != null && <span>Dew {nearbyWx.dewpointC.toFixed(1)}°C</span>}
+              {nearbyWx.humidityPct != null && <span>RH {Math.round(nearbyWx.humidityPct)}%</span>}
+              {nearbyWx.windKts != null && (
+                <span>Wind {nearbyWx.windDirDeg != null ? `${Math.round(nearbyWx.windDirDeg)}° ` : ''}{nearbyWx.windKts.toFixed(0)} kt{nearbyWx.gustKts != null ? ` G${nearbyWx.gustKts.toFixed(0)}` : ''}</span>
+              )}
+              {nearbyWx.pressureHpa != null && <span>{nearbyWx.pressureHpa.toFixed(1)} hPa</span>}
+              {nearbyWx.precipMm != null && nearbyWx.precipMm > 0 && <span>Precip {nearbyWx.precipMm.toFixed(1)} mm</span>}
+            </div>
+          </div>
+        )}
 
         {/* Details */}
         <div className="grid grid-cols-2 gap-2 border-t border-white/10 bg-slate-900 px-4 py-3 sm:grid-cols-4">
