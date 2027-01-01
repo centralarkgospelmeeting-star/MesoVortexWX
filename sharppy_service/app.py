@@ -415,6 +415,42 @@ class SharppyCalculator:
         return params
 
     @staticmethod
+    def _analysis_ceiling_m(levels: List[SoundingLevel]) -> float:
+        """Troposphere ceiling for CAPE/CIN integration.
+
+        Mirrors the frontend analysis.ts analysisCeilingM(): starting from the
+        first level at or above 500 hPa, find the first layer at least 2 km
+        thick whose lapse rate falls below 2 K/km (the stable stratospheric
+        region) and end the analysis there. Without this cap, a sounding with
+        no LFC accumulates CIN all the way through the stratosphere and
+        produces physically impossible values (hundreds of kJ/kg observed on
+        real winter RAOB profiles before this fix).
+        """
+        usable = [
+            l for l in levels
+            if l.height is not None and l.tempC is not None and l.pressure is not None
+        ]
+        usable.sort(key=lambda l: l.height)
+        if not usable:
+            return 12000.0
+        top = usable[-1].height
+        start_index = next((i for i, l in enumerate(usable) if l.pressure <= 500.0), None)
+        if start_index is None:
+            return top
+        for i in range(start_index, len(usable)):
+            here = usable[i]
+            far = next((l for l in usable[i:] if (l.height - here.height) >= 2000.0), None)
+            if far is None:
+                return top
+            dz_km = (far.height - here.height) / 1000.0
+            if dz_km <= 0:
+                continue
+            rate = (here.tempC - far.tempC) / dz_km
+            if rate < 2.0:
+                return far.height
+        return top
+
+    @staticmethod
     def _lift_parcel(levels: List[SoundingLevel], p_start: float, t_start: float, td_start: float) -> Optional[Dict]:
         """Lift a parcel and calculate CAPE, CIN, LCL, LFC, EL.
 
@@ -425,6 +461,12 @@ class SharppyCalculator:
         Phase 40D: replaced the old pressure-based integration with constant-density
         height estimates (which produced large CIN/CAPE errors) with proper
         height-based integration using real geopotential heights from each level.
+
+        Repair (stabilization): integration is capped at the troposphere
+        ceiling (see _analysis_ceiling_m) so the stratosphere never
+        contributes to CAPE/CIN. CIN convention: negative buoyancy integrated
+        from the parcel origin up to the LFC; when no LFC exists, up to the
+        ceiling — the same convention as the frontend.
         """
         if not levels:
             return None
@@ -436,6 +478,12 @@ class SharppyCalculator:
             key=lambda l: l.pressure,
             reverse=True
         )
+        if not valid_levels:
+            return None
+
+        # Cap integration at the troposphere ceiling (frontend parity).
+        ceiling_m = SharppyCalculator._analysis_ceiling_m(levels)
+        valid_levels = [l for l in valid_levels if (l.height or 0.0) <= ceiling_m]
         if not valid_levels:
             return None
 
@@ -479,11 +527,15 @@ class SharppyCalculator:
             # Lift parcel: dry adiabat below LCL, moist adiabat above.
             # If the step crosses the LCL, split it at LCL for accuracy.
             if prev_height < lcl_asl:
-                # Step starts below LCL — dry adiabat up to LCL, then moist above.
-                dz_dry_km = max(0, lcl_asl - prev_height) / 1000.0
-                parcel_t = SharppyCalculator._dry_adiabat_step(parcel_t, prev_height, lcl_asl)
-                dz_moist_km = max(0, height - lcl_asl) / 1000.0
-                if dz_moist_km > 0:
+                # Step starts below LCL. Dry-adiabatic cooling MUST stop at the
+                # top of the step when the step ends below the LCL: cooling to
+                # the LCL on every sub-LCL step over-cooled the parcel by
+                # ~(9.8 K/km x gap) per step and produced physically impossible
+                # CIN (tens of kJ/kg) on stable soundings. Steps that cross the
+                # LCL cool dry to the LCL, then moist for the remainder.
+                dry_top = min(height, lcl_asl)
+                parcel_t = SharppyCalculator._dry_adiabat_step(parcel_t, prev_height, dry_top)
+                if height > lcl_asl:
                     parcel_t = SharppyCalculator._moist_adiabat_step(parcel_t, lcl_asl, height, p or 1000)
                     parcel_mixing_ratio = saturation_mixing_ratio(parcel_t, p or 1000)
             elif height <= lcl_asl:

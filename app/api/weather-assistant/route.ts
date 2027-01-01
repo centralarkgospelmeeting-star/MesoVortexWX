@@ -42,7 +42,7 @@ export async function POST(request: Request) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
-      { error: 'AI Weather Assistant is not configured. Add GEMINI_API_KEY to environment variables.' },
+      { error: 'VEXRA (AI Weather Assistant) is not configured. Add GEMINI_API_KEY to environment variables.' },
       { status: 503 }
     );
   }
@@ -127,6 +127,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ reply }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('Gemini request failed:', error);
-    return NextResponse.json({ error: 'Could not reach the AI assistant. Please try again.' }, { status: 502 });
+    return NextResponse.json({ error: 'Could not reach VEXRA. Please try again.' }, { status: 502 });
   }
 }

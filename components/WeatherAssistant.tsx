@@ -43,10 +43,10 @@ export function WeatherAssistant({ context, onClose }: { context: WeatherContext
   }
 
   return (
-    <section className="assistant-panel" aria-label="AI Weather Assistant">
+    <section className="assistant-panel" aria-label="VEXRA AI Weather Assistant">
       <header className="assistant-header">
-        <div><span className="eyebrow">MESOVORTEXWX</span><h2>AI Weather Assistant</h2><p>Weather context · not an official warning source</p></div>
-        <button type="button" className="feature-close" onClick={onClose} aria-label="Close AI Weather Assistant">×</button>
+        <div><span className="eyebrow">MESOVORTEXWX</span><h2>VEXRA · AI Weather Assistant</h2><p>Weather context · not an official warning source</p></div>
+        <button type="button" className="feature-close" onClick={onClose} aria-label="Close VEXRA assistant">×</button>
       </header>
       <div className="assistant-context">
         <strong>Current view</strong>

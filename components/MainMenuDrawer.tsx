@@ -20,6 +20,7 @@ type Props = {
   onOpenQuadView?: () => void;
   onOpenMetar?: () => void;
   onToggleCameras?: () => void;
+  onOpenObservedSoundings?: () => void;
 };
 
 export function MainMenuDrawer({
@@ -39,6 +40,7 @@ export function MainMenuDrawer({
   onOpenQuadView,
   onOpenMetar,
   onToggleCameras,
+  onOpenObservedSoundings,
 }: Props) {
   if (!isOpen) return null;
 
@@ -104,7 +106,7 @@ export function MainMenuDrawer({
                 onClick={() => { onOpenWeatherAssistant(); onClose(); }}
                 className="w-full text-left rounded-xl p-2 bg-cyan-950/20 hover:bg-cyan-900/40 text-cyan-200 font-bold transition cursor-pointer flex items-center gap-2 border border-cyan-500/20"
               >
-                <span>🤖</span> AI Weather Assistant
+                <span>🤖</span> VEXRA · AI Weather Assistant
               </button>
             )}
 
@@ -184,6 +186,15 @@ export function MainMenuDrawer({
                 className="w-full text-left rounded-xl p-2 hover:bg-slate-900 text-slate-300 font-medium transition cursor-pointer flex items-center gap-2"
               >
                 <span>🎨</span> Custom Color Palette Editor
+              </button>
+            )}
+
+            {onOpenObservedSoundings && (
+              <button
+                onClick={() => { onOpenObservedSoundings(); onClose(); }}
+                className="w-full text-left rounded-xl p-2 hover:bg-slate-900 text-slate-300 font-medium transition cursor-pointer flex items-center gap-2 border border-transparent hover:border-emerald-500/30"
+              >
+                <span>🎈</span> Observed Soundings Map
               </button>
             )}
           </div>

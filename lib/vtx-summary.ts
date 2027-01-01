@@ -1,9 +1,14 @@
 /**
- * Phase 30 VTX foundation: deterministic briefings built ONLY from
- * verified inputs already on screen (alert counts, SPC selection).
- * No AI, no generated meteorology: every line restates a supplied
- * value with its source, or says DATA UNAVAILABLE. Future VTX
- * summarizers must consume this same input contract.
+ * Phase 30 VEXRA foundation (formerly named VTX): deterministic briefings
+ * built ONLY from verified inputs already on screen (alert counts, SPC
+ * selection). No AI, no generated meteorology: every line restates a supplied
+ * value with its source, or says DATA UNAVAILABLE. Future VEXRA summarizers
+ * must consume this same input contract.
+ *
+ * Compatibility note: internal identifiers (VtxInputs, VtxBriefing,
+ * buildVerifiedBriefing, this filename, and the data-vtx-briefing hook)
+ * intentionally keep the former Vtx* names — they are referenced by tests and
+ * call sites; only user-facing branding changed to VEXRA.
  */
 
 export type VtxInputs = {

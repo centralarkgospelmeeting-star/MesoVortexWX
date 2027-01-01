@@ -21,7 +21,7 @@ export function ForecastWorkspace({ vtxInputs }: { vtxInputs?: VtxInputs | null 
           controls but did nothing (AI-generated-layout smell). The real
           model/run/hour/product selectors live in the panel below. */}
       <div data-vtx-briefing="true" className="rounded border border-cyan-900 bg-cyan-950/20 px-2 py-1.5">
-        <div className="text-[10px] font-black uppercase tracking-wider text-cyan-300">Verified-data briefing (VTX foundation)</div>
+        <div className="text-[10px] font-black uppercase tracking-wider text-cyan-300">Verified-data briefing (VEXRA foundation)</div>
         {briefing.lines.map((line) => (
           <div key={line} className="mt-0.5 text-[10px] leading-snug text-slate-200">{line}</div>
         ))}

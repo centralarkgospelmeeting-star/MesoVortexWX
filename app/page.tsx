@@ -53,6 +53,12 @@ import { getCompositeSource, COMPOSITE_SOURCES } from '../lib/radar/composite-so
 import { ProductInfoBanner } from '../components/ProductInfoBanner';
 import { ReportDetailPopup, type ReportDetail } from '../components/reports/ReportDetailPopup';
 import { AtmosphericAnalysisPanel } from '../components/sounding/AtmosphericAnalysisPanel';
+import dynamic from 'next/dynamic';
+
+const SoundingMapEntry = dynamic(() => import('../components/sounding/SoundingMapEntry').then(m => m.SoundingMapEntry), {
+  ssr: false,
+  loading: () => <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#050a12] text-slate-100">Loading soundings map…</div>,
+});
 import { analyzeSounding, type SoundingRequest } from '../lib/sounding/sharppy-types';
 import { HsiPanel } from '../components/hsi/HsiPanel';
 import { RadarWorkspace, type RadarOverlayKey } from '../components/RadarWorkspace';
@@ -353,6 +359,7 @@ const MENU_GROUPS: Array<{ label: string; items: Array<{ id: string; label: stri
     items: [
       { id: 'SOUNDING_HRRR', label: 'HRRR Pinpoint Sounding' },
       { id: 'SOUNDING_RAOB', label: 'Observed Soundings (RAOB)' },
+      { id: 'SOUNDING_MAP', label: 'Observed Soundings Map' },
     ],
   },
 ];
@@ -760,6 +767,7 @@ export default function MesoVortexWorkstation() {
   const [skewtData, setSkewtData] = useState<any>(null);
   const [skewtLoading, setSkewtLoading] = useState(false);
   const [soundingSource, setSoundingSource] = useState<'HRRR' | 'RAOB' | null>(null);
+  const [openSoundingMap, setOpenSoundingMap] = useState(false);
   const skipContextMenuForOutsideClickRef = useRef(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -4515,6 +4523,9 @@ export default function MesoVortexWorkstation() {
             )}
           </>
         )}
+        {openSoundingMap && !quadMode && !expertMode && (
+          <SoundingMapEntry isOpen={openSoundingMap} onClose={() => setOpenSoundingMap(false)} />
+        )}
         {stormXRayOpen && selectedStorm && !quadMode && !expertMode && tab === 'Radar' && (
           <StormXRay
             open={stormXRayOpen}
@@ -4936,6 +4947,11 @@ export default function MesoVortexWorkstation() {
                             setToolMode('none');
                             setExpertMode(false);
                             setQuadMode(false);
+                            setMenuOpen(false);
+                            return;
+                          }
+                          if (id === 'SOUNDING_MAP') {
+                            setOpenSoundingMap(true);
                             setMenuOpen(false);
                             return;
                           }
