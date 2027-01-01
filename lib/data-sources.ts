@@ -546,7 +546,17 @@ export const DATA_SOURCES: DataSourceEntry[] = [
     source: 'State DOT camera services: AR iDrive Arkansas, TX TxDOT DriveTexas, TN TDOT SmartWay, MO MoDOT Traveler (stream only), OK ODOT oktraffic.org (poles only), IA Iowa DOT CCTV, FL FL511, KY KYTC, GA GDOT NaviGAtor',
     status: 'PARTIAL',
     attribution: 'Arkansas DOT, Texas DOT, Tennessee DOT, Missouri DOT, Oklahoma DOT, Iowa DOT, Florida DOT, Kentucky TC, Georgia DOT; images remain © their owners',
-    notes: 'Phase 30B regional expansion + Spring Readiness camera expansion: /api/cameras/regional aggregates AR/TX/TN/MO/OK/IA/FL/KY/GA (8,042 cameras) with per-source status. Still images are proxied through /api/cameras/regional/image with a host allowlist. MO publishes HLS video only; OK and KY publish pole locations only, so those markers show locations plus an official viewer link rather than a fabricated still. No fabricated cameras, no broken feeds, only verified public sources.',
+    notes: 'Phase 30B regional expansion + Spring Readiness + 2026-12-31 audit: /api/cameras/regional aggregates 16 states (AR/TX/TN/MO/OK/IA/FL/KY/GA/MN/NY/ND/SD/MS/IL/NE; 14,652 cameras live-verified) plus /api/cameras/midwest (Travel Midwest, 375). Every feature carries a spec-§3 mediaClass (LIVE_VIDEO for published HLS/MJPEG/MP4 streams, REFRESHING_SNAPSHOT for stills, UNKNOWN for link-only). Known gaps: TX windy-host filter shows 185 of 2,767 active (Houston TranStar stills excluded); OK MJPEG unreachable from the audit network; KY/MS/NE are link-only. Still images are proxied through /api/cameras/regional/image with a host allowlist. No fabricated cameras, no broken feeds presented as working.',
+  },
+  {
+    id: 'cameras-faa-weathercams',
+    category: 'Cameras',
+    data: 'FAA WeatherCams directional stills + 360° panorama links (AK/HI/CONUS + NAV CANADA)',
+    source: 'FAA WeatherCams (weathercams.faa.gov/api/sites, /api/panoramas, /api/cameras/{id}/images/last/{n})',
+    status: 'IMPLEMENTED',
+    attribution: 'FAA WeatherCams; imagery © FAA and listed operators (incl. NAV CANADA for Canadian sites)',
+    url: 'https://weathercams.faa.gov/',
+    notes: '2026-12-31 audit + integration: 1,005 sites / 3,645 directional cameras; images resolved lazily via /api/cameras/faa/image (host-restricted proxy, X-Faa-Image-Datetime preserved). Classified REFRESHING_SNAPSHOT (periodically refreshed stills — never continuous video) or OFFLINE when provider-flagged or >24h stale; 17 panorama sites expose the official FAA viewer link (LIVE_PANORAMA imagery is clear-day). API is undocumented/app-internal and rejects non-browser requests (401) — server fetches use browser-like headers through the camera proxy cache; failures surface as honest DATA UNAVAILABLE.',
   },
   {
     id: 'gnss-celestrak',

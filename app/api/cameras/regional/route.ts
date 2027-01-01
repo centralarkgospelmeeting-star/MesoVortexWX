@@ -898,6 +898,17 @@ export async function GET(request: Request) {
 
   const results = await Promise.all(keys.map((key) => SOURCES[key]()));
   const features = results.flatMap((result) => result.features);
+  // Spec §3 media classification, derived from what each provider actually
+  // publishes: a published stream URL is a continuous feed (LIVE_VIDEO); a
+  // published still is a periodically refreshed snapshot; location-only
+  // cameras are UNKNOWN (media exists at the official viewer but is not
+  // verified embeddable here). Stills are never labeled as video.
+  for (const f of features) {
+    const p = f.properties as any;
+    if (!p.mediaClass) {
+      p.mediaClass = p.videoUrl ? 'LIVE_VIDEO' : p.imageUrl ? 'REFRESHING_SNAPSHOT' : 'UNKNOWN';
+    }
+  }
   const statuses = results.map((result) => result.status);
   return NextResponse.json(
     {

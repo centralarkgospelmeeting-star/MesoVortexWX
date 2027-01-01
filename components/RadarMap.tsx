@@ -79,6 +79,16 @@ import type { SurfaceLayerId, StationPlot } from '../lib/surface/types';
 maplibregl.setWorkerUrl('/maplibre/maplibre-gl-worker.mjs');
 
 export type ModeTab = 'Radar' | '3D Radar' | 'Composite' | 'Satellite' | 'Outlooks' | 'Models' | 'Soundings';
+export type MapContextFeatureType = 'warning' | 'camera' | 'storm-report' | 'spotter';
+
+export interface MapContextCandidate {
+  featureType: MapContextFeatureType;
+  featureId: string | null;
+  featureMeta: Record<string, any>;
+  featureCoordinates: [number, number] | null;
+  openDetails?: () => void;
+}
+
 export type BasemapType = 'satellite-streets' | 'custom-weather' | 'mapbox' | 'satellite' | 'hybrid' | 'light';
 export type BasemapId = BasemapType;
 
@@ -582,6 +592,12 @@ export type CameraProperties = {
   attribution: string;
   stillAvailable: boolean;
   lastUpdated?: string | null;
+  /** Spec §3 media taxonomy. Stills are REFRESHING_SNAPSHOT, never LIVE_VIDEO. */
+  mediaClass?: 'LIVE_VIDEO' | 'LIVE_PANORAMA' | 'REFRESHING_SNAPSHOT' | 'TIMELAPSE' | 'OFFLINE' | 'RESTRICTED' | 'UNKNOWN' | null;
+  /** FAA WeatherCams directional camera — image resolved lazily via /api/cameras/faa/image. */
+  faaCameraId?: number | null;
+  /** Official FAA 360° panorama viewer URL (clear-day imagery) when available. */
+  panoramaUrl?: string | null;
 };
 
 export function RadarMap({
@@ -1743,6 +1759,9 @@ export function RadarMap({
         attribution: p.attribution || 'State DOT camera',
         stillAvailable: p.stillAvailable === true,
         lastUpdated: p.lastUpdated || null,
+        mediaClass: p.mediaClass || null,
+        faaCameraId: p.faaCameraId != null && Number.isFinite(Number(p.faaCameraId)) ? Number(p.faaCameraId) : null,
+        panoramaUrl: p.panoramaUrl || null,
       });
     };
     map.on('click', LYR, onClick);

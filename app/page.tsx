@@ -1285,13 +1285,15 @@ export default function MesoVortexWorkstation() {
     let cancelled = false;
     const load = async () => {
       try {
-        const [midwest, regional] = await Promise.all([
+        const [midwest, regional, faa] = await Promise.all([
           fetch('/api/cameras/midwest', { cache: 'no-store' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
           fetch('/api/cameras/regional', { cache: 'no-store' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
+          fetch('/api/cameras/faa', { cache: 'no-store' }).then((res) => (res.ok ? res.json() : null)).catch(() => null),
         ]);
         const features = [
           ...(Array.isArray(midwest?.features) ? midwest.features : []),
           ...(Array.isArray(regional?.features) ? regional.features : []),
+          ...(Array.isArray(faa?.features) ? faa.features : []),
         ];
         if (!cancelled) {
           setCameraGeoJson({
@@ -1300,6 +1302,7 @@ export default function MesoVortexWorkstation() {
             meta: {
               midwest: midwest?.meta ?? null,
               regional: regional?.meta ?? null,
+              faa: faa?.meta ?? null,
               fetchedAt: new Date().toISOString(),
             },
           });
