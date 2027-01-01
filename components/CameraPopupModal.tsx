@@ -38,11 +38,27 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
   const [rateLimited, setRateLimited] = useState(false);
   const [retryAttempt, setRetryAttempt] = useState(0);
 
-  // Priority: live video stream first, then still image.
+  // Priority: live video stream first, then still image. FAA directional
+  // cameras carry no imageUrl in the feed — the newest still is resolved
+  // lazily server-side so the map stays light (FAA §4 integration).
+  const resolvedImageUrl = data.imageUrl
+    || (data.faaCameraId ? `/api/cameras/faa/image?cameraId=${data.faaCameraId}` : null);
   const hasVideo = Boolean(data.videoUrl);
-  const hasImage = Boolean(data.imageUrl);
+  const hasImage = Boolean(resolvedImageUrl);
   const hasAny = hasVideo || hasImage;
   const showVideo = hasVideo; // Prefer video over still image
+  const mediaClass = data.mediaClass || null;
+  const isSnapshot = mediaClass === 'REFRESHING_SNAPSHOT';
+  const [refreshNonce, setRefreshNonce] = useState(0);
+
+  // REFRESHING_SNAPSHOTs genuinely update every few minutes: re-request the
+  // still periodically so the frame advances honestly. Never applied to
+  // video, and the interval (2 min) stays well above provider cadence.
+  useEffect(() => {
+    if (!isSnapshot || hasVideo) return;
+    const t = setInterval(() => setRefreshNonce((n) => n + 1), 120_000);
+    return () => clearInterval(t);
+  }, [isSnapshot, hasVideo, data.faaCameraId, data.imageUrl]);
   // Axis MJPEG (.amp) is a multipart stream that <video> cannot play in
   // Chromium/Electron. It is rendered as a live <img> instead.
   const isMjpeg = Boolean(data.videoUrl && (data.videoType === 'mjpeg' || /\.amp(\?|$)|media\.amp/i.test(data.videoUrl)));
@@ -53,10 +69,10 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
   // whether to serve memory, stale, or go upstream again.
   const withNonce = (src: string | null | undefined): string | undefined => {
     if (!src) return undefined;
-    return `${src}${src.includes('?') ? '&' : '?'}_r=${retryAttempt}`;
+    return `${src}${src.includes('?') ? '&' : '?'}_r=${retryAttempt}_${refreshNonce}`;
   };
   const videoSrc = withNonce(data.videoUrl);
-  const imageSrc = withNonce(data.imageUrl);
+  const imageSrc = withNonce(resolvedImageUrl);
 
   // Reset transient media state when the selected camera changes.
   useEffect(() => {
@@ -64,8 +80,9 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
     setIsError(false);
     setRateLimited(false);
     setRetryAttempt(0);
+    setRefreshNonce(0);
     setIsPlaying(false);
-  }, [data.videoUrl, data.imageUrl]);
+  }, [data.videoUrl, data.imageUrl, data.faaCameraId]);
 
   // Phase 34A: probe video manifests once. This detects provider rate limiting
   // before the <video> element swallows the HTTP status, and warms the proxy
@@ -192,6 +209,7 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
   const handleError = () => setIsError(true);
 
   const streamTypeLabel = () => {
+    if (mediaClass === 'OFFLINE') return 'Offline';
     if (hasVideo && isMjpeg) return 'Live Stream (MJPEG)';
     if (hasVideo && data.videoType) {
       switch (data.videoType) {
@@ -201,7 +219,23 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
         default: return 'Live Stream';
       }
     }
-    return 'Live Image';
+    // Honest taxonomy (spec §3): a still is a refreshing snapshot, never
+    // described as continuous live video.
+    if (isSnapshot) return 'Refreshing snapshot';
+    if (mediaClass === 'LIVE_PANORAMA') return '360° Panorama';
+    return 'Still image';
+  };
+
+  const mediaClassLabel = () => {
+    switch (mediaClass) {
+      case 'LIVE_VIDEO': return 'Live video';
+      case 'LIVE_PANORAMA': return '360° panorama';
+      case 'REFRESHING_SNAPSHOT': return 'Refreshing snapshot';
+      case 'TIMELAPSE': return 'Timelapse';
+      case 'OFFLINE': return 'Offline';
+      case 'RESTRICTED': return 'Restricted';
+      default: return null;
+    }
   };
 
   return (
@@ -223,6 +257,20 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
             <span className={`rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-bold ${stateColor(data.state)}`}>
               {data.status || 'Live'}
             </span>
+            {(mediaClassLabel() || hasAny) && (
+              <span
+                className={`rounded border px-2 py-0.5 text-[10px] font-bold ${
+                  mediaClass === 'OFFLINE'
+                    ? 'border-red-900 bg-red-950/50 text-red-300'
+                    : mediaClass === 'LIVE_PANORAMA'
+                      ? 'border-violet-700 bg-violet-950/50 text-violet-200'
+                      : 'border-slate-700 bg-slate-900 text-slate-300'
+                }`}
+                title={mediaClass === 'REFRESHING_SNAPSHOT' ? 'Periodically refreshed still image — not continuous video' : undefined}
+              >
+                {mediaClassLabel() || streamTypeLabel()}
+              </span>
+            )}
             {data.cameraType && (
               <span className={`rounded border border-slate-700 bg-amber-900/40 px-2 py-0.5 text-[10px] font-bold text-amber-200`}>
                 {data.cameraType}
@@ -255,6 +303,16 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
                   {isPip ? '✕ Exit PiP' : '📺 PiP'}
                 </button>
               </>
+            )}
+            {data.panoramaUrl && (
+              <button
+                type="button"
+                onClick={() => { data.panoramaUrl && window.open(data.panoramaUrl, '_blank'); }}
+                className="rounded border border-violet-700 bg-violet-950/40 px-2 py-1 text-[10px] font-bold text-violet-200 hover:bg-violet-900/40"
+                title="Open official FAA 360° panorama viewer (clear-day imagery)"
+              >
+                360°
+              </button>
             )}
             {data.externalUrl && (
               <button
@@ -299,7 +357,7 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
                 onError={handleError}
                 playsInline
                 muted
-                poster={data.imageUrl || undefined}
+                poster={resolvedImageUrl || undefined}
               >
                 Your browser does not support the video tag.
               </video>
@@ -313,7 +371,7 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
                       ? 'Serving cached frames when available. Retrying automatically…'
                       : retryAttempt < 3 ? `Retrying automatically (attempt ${retryAttempt + 1}/3)…` : 'The live feed could not be loaded.'}
                   </span>
-                  {data.imageUrl && (
+                  {resolvedImageUrl && (
                     <button
                       type="button"
                       onClick={() => setIsError(false)}
@@ -350,7 +408,7 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
                   <span className="text-[9px] text-slate-500 mt-1">
                     {retryAttempt < 3 ? `Retrying automatically (attempt ${retryAttempt + 1}/3)…` : 'The live feed could not be loaded.'}
                   </span>
-                  {data.imageUrl && (
+                  {resolvedImageUrl && (
                     <button
                       type="button"
                       onClick={() => setIsError(false)}
@@ -377,7 +435,11 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
           {!hasAny && (
             <div className="flex flex-col items-center justify-center w-full h-full bg-black/50 rounded-lg text-center p-8">
               <span className="text-[10px] font-bold text-amber-300 mb-2">📹</span>
-              <span className="text-[10px] text-slate-400">No camera image available</span>
+              <span className="text-[10px] text-slate-400">
+                {mediaClass === 'OFFLINE'
+                  ? 'Camera offline — the provider reports no current image'
+                  : 'No camera image available'}
+              </span>
               {data.externalUrl && (
                 <button
                   type="button"
@@ -411,6 +473,12 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
               <div className="text-sm font-bold text-white">{data.lastUpdated}</div>
             </div>
           )}
+          {mediaClassLabel() && (
+            <div className="rounded-lg border border-slate-800 bg-slate-900 p-2">
+              <div className="text-[10px] uppercase text-slate-500">Media</div>
+              <div className="text-sm font-bold text-white">{mediaClassLabel()}</div>
+            </div>
+          )}
           <div className="rounded-lg border border-slate-800 bg-slate-900 p-2">
             <div className="text-[10px] uppercase text-slate-500">Source</div>
             <div className="text-sm font-bold text-white truncate">{data.attribution}</div>
@@ -420,6 +488,12 @@ export function CameraPopupModal({ data, onClose, onOpen3D }: Props) {
         {/* Footer */}
         <div className="border-t border-white/10 bg-slate-900 px-4 py-3 text-[10px] leading-relaxed text-slate-500">
           {data.attribution}
+          {isSnapshot && !hasVideo && (
+            <span className="block mt-0.5 text-slate-400">
+              Refreshing snapshot — a still image updated periodically by the provider, not continuous video.
+              {data.lastUpdated ? ` Last capture: ${data.lastUpdated}.` : ''}
+            </span>
+          )}
           {data.externalUrl && (
             <a
               href={data.externalUrl}

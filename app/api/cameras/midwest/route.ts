@@ -57,6 +57,7 @@ export async function GET() {
           name: dir ? `${loc} (${dir})` : loc,
           imageUrl: `/api/cameras/midwest/image?u=${encodeURIComponent(snap)}`,
           ageMinutes: Number.isFinite(age) ? age : null,
+          mediaClass: 'REFRESHING_SNAPSHOT',
           attribution: 'Travel Midwest',
         },
       }];
