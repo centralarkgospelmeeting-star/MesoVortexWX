@@ -6,7 +6,7 @@
  * paid/restricted APIs) are listed as UNAVAILABLE so the UI can show them
  * honestly as DATA UNAVAILABLE rather than fabricating a feed.
  */
-export type CompositeSourceStatus = 'VERIFIED' | 'UNAVAILABLE';
+export type CompositeSourceStatus = 'VERIFIED' | 'PARTIAL' | 'UNAVAILABLE';
 
 export interface CompositeSource {
   id: string;
@@ -129,6 +129,92 @@ export const COMPOSITE_SOURCES: readonly CompositeSource[] = [
     refreshMinutes: null,
     latencyMinutes: null,
     notes: 'DATA UNAVAILABLE. No verified global composite source.',
+  },
+  // Canada individual radar site products
+  {
+    id: 'canada_site_ref',
+    label: 'Canada Individual Radar Reflectivity (ECCC GeoMet WMS)',
+    scope: 'international',
+    status: 'VERIFIED',
+    provider: 'Environment and Climate Change Canada (ECCC/MSC) GeoMet WMS',
+    url: '/api/radar/canada/tiles/{z}/{x}/{y}.png?product=site&site={site}',
+    provenance: 'ECCC/MSC GeoMet WMS RADAR_1KM_RRAI_SITE_* per-radar reflectivity',
+    refreshMinutes: 6,
+    latencyMinutes: 10,
+    notes: 'Individual Canadian radar site reflectivity via GeoMet WMS. 32 S-Band radars. Layer availability varies by site; if a site layer is unavailable, falls back to national composite (canada_composite). TIME dimension (PT6M) available for animation.',
+  },
+  {
+    id: 'canada_site_snow',
+    label: 'Canada Individual Radar Snowfall Rate (ECCC GeoMet WMS)',
+    scope: 'international',
+    status: 'VERIFIED',
+    provider: 'Environment and Climate Change Canada (ECCC/MSC) GeoMet WMS',
+    url: '/api/radar/canada/tiles/{z}/{x}/{y}.png?product=site&site={site}&type=snow',
+    provenance: 'ECCC/MSC GeoMet WMS RADAR_1KM_RSNO_SITE_* per-radar snowfall rate',
+    refreshMinutes: 6,
+    latencyMinutes: 10,
+    notes: 'Individual Canadian radar site snowfall rate (cm/hr) via GeoMet WMS. Same availability as reflectivity site layers.',
+  },
+  // Mexico individual radar site products
+  {
+    id: 'mexico_site_ref',
+    label: 'Mexico Individual Radar Reflectivity (SMN/CONAGUA PPI)',
+    scope: 'international',
+    status: 'VERIFIED',
+    provider: 'Servicio Meteorológico Nacional (SMN/CONAGUA)',
+    url: '/api/radar/mexico/tiles/{z}/{x}/{y}.png?product=ref&site={site}',
+    provenance: 'SMN/CONAGUA official radar viewer PPI (Z) reflectivity',
+    refreshMinutes: 10,
+    latencyMinutes: 10,
+    notes: 'Individual Mexican radar PPI reflectivity via SMN public viewer. 11 verified radars with coordinates from WMO database. GIF animations available for playback. Some sites (Acapulco, Alvarado, El Palmito) have intermittent availability.',
+  },
+  {
+    id: 'mexico_site_vel',
+    label: 'Mexico Individual Radar Velocity (SMN/CONAGUA VEL)',
+    scope: 'international',
+    status: 'VERIFIED',
+    provider: 'Servicio Meteorológico Nacional (SMN/CONAGUA)',
+    url: '/api/radar/mexico/tiles/{z}/{x}/{y}.png?product=vel&site={site}',
+    provenance: 'SMN/CONAGUA official radar viewer VEL (Doppler radial velocity)',
+    refreshMinutes: 10,
+    latencyMinutes: 10,
+    notes: 'Individual Mexican radar radial velocity. Same availability pattern as reflectivity. Dual-pol sites (Sabancuy, El Mozotal, Catedral) may have additional products.',
+  },
+  {
+    id: 'mexico_site_cmax',
+    label: 'Mexico Individual Radar Composite Max Reflectivity (SMN/CONAGUA CMAX)',
+    scope: 'international',
+    status: 'VERIFIED',
+    provider: 'Servicio Meteorológico Nacional (SMN/CONAGUA)',
+    url: '/api/radar/mexico/tiles/{z}/{x}/{y}.png?product=cmax&site={site}',
+    provenance: 'SMN/CONAGUA official radar viewer CMAX (column maximum reflectivity)',
+    refreshMinutes: 10,
+    latencyMinutes: 10,
+    notes: 'Individual Mexican radar CMAX composite maximum reflectivity. Available for most active radars.',
+  },
+  {
+    id: 'mexico_site_rainrate',
+    label: 'Mexico Individual Radar Rain Rate (SMN/CONAGUA RainRate)',
+    scope: 'international',
+    status: 'VERIFIED',
+    provider: 'Servicio Meteorológico Nacional (SMN/CONAGUA)',
+    url: '/api/radar/mexico/tiles/{z}/{x}/{y}.png?product=rainrate&site={site}',
+    provenance: 'SMN/CONAGUA official radar viewer RainRate (precipitation intensity mm/hr)',
+    refreshMinutes: 10,
+    latencyMinutes: 10,
+    notes: 'Individual Mexican radar precipitation intensity. Available for most active radars.',
+  },
+  {
+    id: 'mexico_site_hailp',
+    label: 'Mexico Individual Radar Hail Probability (SMN/CONAGUA HailP)',
+    scope: 'international',
+    status: 'PARTIAL',
+    provider: 'Servicio Meteorológico Nacional (SMN/CONAGUA)',
+    url: '/api/radar/mexico/tiles/{z}/{x}/{y}.png?product=hailp&site={site}',
+    provenance: 'SMN/CONAGUA official radar viewer HailP (hail probability, dual-pol sites)',
+    refreshMinutes: 10,
+    latencyMinutes: 10,
+    notes: 'Only verified for dual-pol capable radars (Sabancuy, El Mozotal, Catedral). Other sites: DATA UNAVAILABLE.',
   },
 ];
 

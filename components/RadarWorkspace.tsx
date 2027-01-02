@@ -39,13 +39,15 @@ type Level2FeedHealth = {
   sites: Array<{ id: string; lastError: string | null; lastFailureAt: string | null; avgLatencyMs: number | null }>;
 };
 
+import type { RadarNetwork } from '@/lib/radar-config';
+
 export type RadarWorkspaceProps = {  open: boolean;
   onClose: () => void;
   /** Section to reveal when the workspace opens (Settings deep-links). */
   section?: string | null;
   /** Which surface the control bar addresses (single view or the focused pane). */
   mode: PaneMode;
-  site: { id: string; radarId: string; name: string; network: 'NEXRAD' | 'TDWR' };
+  site: { id: string; radarId: string; name: string; network: RadarNetwork };
   /* Site */
   autoRadar: boolean;
   /** Phase 24B: explicit lock; when true the addressed site never follows the camera. */

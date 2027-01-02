@@ -1,4 +1,12 @@
-export type RadarNetwork = 'NEXRAD' | 'TDWR';
+export type RadarNetwork = 'NEXRAD' | 'TDWR' | 'CANADA' | 'MEXICO';
+
+/** Default coverage radius per network (km) - used for coverage circles */
+export const RADAR_RANGE_KM: Record<RadarNetwork, number> = {
+  NEXRAD: 460,
+  TDWR: 90,
+  CANADA: 250, // ECCC S-Band radars
+  MEXICO: 300, // SMN radars vary 120-450 km
+};
 
 export type RadarSite = {
   id: string;
@@ -8,6 +16,8 @@ export type RadarSite = {
   lon: number;
   elevation: number;
   network: RadarNetwork;
+  province?: string;
+  country?: string;
 };
 
 export const RADAR_SITES: RadarSite[] = [
@@ -217,10 +227,61 @@ export const RADAR_SITES: RadarSite[] = [
   { id: 'TSTL', radarId: 'STL', name: 'St. Louis, MO (TDWR)', lat: 38.805, lon: -90.489, elevation: 647, network: 'TDWR' },
   { id: 'TTPA', radarId: 'TPA', name: 'Tampa, FL (TDWR)', lat: 27.86, lon: -82.518, elevation: 93, network: 'TDWR' },
   { id: 'TTUL', radarId: 'TUL', name: 'Tulsa, OK (TDWR)', lat: 36.071, lon: -95.827, elevation: 823, network: 'TDWR' },
+
+  // Canada - Environment and Climate Change Canada (ECCC/MSC) - 32 S-Band radars
+  // Source: ECCC Open Data / MSC radar network documentation (verified 2026-2027)
+  { id: 'CASAG', radarId: 'CASAG', name: 'Aldergrove (Vancouver, BC)', lat: 49.01644, lon: -122.48736, elevation: 93, network: 'CANADA', province: 'BC', country: 'Canada' },
+  { id: 'CASHP', radarId: 'CASHP', name: 'Halfmoon Peak (Sunshine Coast, BC)', lat: 49.527017, lon: -123.853583, elevation: 350, network: 'CANADA', province: 'BC', country: 'Canada' },
+  { id: 'CASPG', radarId: 'CASPG', name: 'Prince George (BC)', lat: 53.61539, lon: -122.95469, elevation: 1114, network: 'CANADA', province: 'BC', country: 'Canada' },
+  { id: 'CASSS', radarId: 'CASSS', name: 'Silver Star Mountain (Vernon, BC)', lat: 50.369109, lon: -119.064196, elevation: 1884, network: 'CANADA', province: 'BC', country: 'Canada' },
+  { id: 'CASSR', radarId: 'CASSR', name: 'Spirit River (Grande Prairie, AB)', lat: 55.694942, lon: -119.230432, elevation: 1015, network: 'CANADA', province: 'AB', country: 'Canada' },
+  { id: 'CASCV', radarId: 'CASCV', name: 'Carvel (Edmonton, AB)', lat: 53.56061, lon: -114.14447, elevation: 782, network: 'CANADA', province: 'AB', country: 'Canada' },
+  { id: 'CASSM', radarId: 'CASSM', name: 'Strathmore (Calgary, AB)', lat: 51.20613, lon: -113.399366, elevation: 969, network: 'CANADA', province: 'AB', country: 'Canada' },
+  { id: 'CASFM', radarId: 'CASFM', name: 'Fort McMurray (AB)', lat: 56.375628, lon: -111.21515, elevation: 756, network: 'CANADA', province: 'AB', country: 'Canada' },
+  { id: 'CASSU', radarId: 'CASSU', name: 'Schuler (Medicine Hat, AB)', lat: 50.312503, lon: -110.195362, elevation: 864, network: 'CANADA', province: 'AB', country: 'Canada' },
+  { id: 'CASCL', radarId: 'CASCL', name: 'Cold Lake (AB/SK)', lat: 54.37888, lon: -110.06138, elevation: 634, network: 'CANADA', province: 'AB', country: 'Canada' },
+  { id: 'CASMA', radarId: 'CASMA', name: 'Mont Apica (QC)', lat: 47.977908, lon: -71.430833, elevation: 800, network: 'CANADA', province: 'QC', country: 'Canada' },
+  { id: 'CASBV', radarId: 'CASBV', name: 'Blainville (Montreal, QC)', lat: 45.70628, lon: -73.85892, elevation: 70, network: 'CANADA', province: 'QC', country: 'Canada' },
+  { id: 'CASSF', radarId: 'CASSF', name: 'Ste-Francoise (Quebec City, QC)', lat: 46.449476, lon: -71.913832, elevation: 106, network: 'CANADA', province: 'QC', country: 'Canada' },
+  { id: 'CASLA', radarId: 'CASLA', name: 'Landrienne (Val d\'Or, QC)', lat: 48.551355, lon: -77.808086, elevation: 394, network: 'CANADA', province: 'QC', country: 'Canada' },
+  { id: 'CASVD', radarId: 'CASVD', name: 'Val d\'Irène (Lower St. Lawrence, QC)', lat: 48.480468, lon: -67.601036, elevation: 713, network: 'CANADA', province: 'QC', country: 'Canada' },
+  { id: 'CASRA', radarId: 'CASRA', name: 'Radisson (Saskatoon/North Battleford, SK)', lat: 52.52048, lon: -107.44269, elevation: 532, network: 'CANADA', province: 'SK', country: 'Canada' },
+  { id: 'CASBE', radarId: 'CASBE', name: 'Bethune (Regina/Moose Jaw, SK)', lat: 50.571232, lon: -105.182848, elevation: 586, network: 'CANADA', province: 'SK', country: 'Canada' },
+  { id: 'CASFW', radarId: 'CASFW', name: 'Foxwarren (Brandon, MB)', lat: 50.548748, lon: -101.08563, elevation: 552, network: 'CANADA', province: 'MB', country: 'Canada' },
+  { id: 'CASWL', radarId: 'CASWL', name: 'Woodlands (Winnipeg, MB)', lat: 50.153001, lon: -97.780482, elevation: 274, network: 'CANADA', province: 'MB', country: 'Canada' },
+  { id: 'CASDR', radarId: 'CASDR', name: 'Dryden (ON)', lat: 49.858047, lon: -92.797566, elevation: 411, network: 'CANADA', province: 'ON', country: 'Canada' },
+  { id: 'CASSN', radarId: 'CASSN', name: 'Shuniah (Thunder Bay, ON)', lat: 48.596001, lon: -89.100038, elevation: 504, network: 'CANADA', province: 'ON', country: 'Canada' },
+  { id: 'CASMR', radarId: 'CASMR', name: 'Montreal River Harbour (Sault Ste Marie, ON)', lat: 47.247807, lon: -84.596686, elevation: 527, network: 'CANADA', province: 'ON', country: 'Canada' },
+  { id: 'CASRF', radarId: 'CASRF', name: 'Smooth Rock Falls (Timmins, ON)', lat: 49.28126, lon: -81.79385, elevation: 244, network: 'CANADA', province: 'ON', country: 'Canada' },
+  { id: 'CASET', radarId: 'CASET', name: 'Exeter (London, ON)', lat: 43.372425, lon: -81.380698, elevation: 303, network: 'CANADA', province: 'ON', country: 'Canada' },
+  { id: 'CASBI', radarId: 'CASBI', name: 'Britt (Sudbury, ON)', lat: 45.79309, lon: -80.53414, elevation: 190, network: 'CANADA', province: 'ON', country: 'Canada' },
+  { id: 'CASKR', radarId: 'CASKR', name: 'King City (Toronto, ON)', lat: 43.96366, lon: -79.57288, elevation: 358, network: 'CANADA', province: 'ON', country: 'Canada' },
+  { id: 'CASFT', radarId: 'CASFT', name: 'Franktown (Ottawa, ON)', lat: 45.04115, lon: -76.11638, elevation: 145, network: 'CANADA', province: 'ON', country: 'Canada' },
+  { id: 'CASCM', radarId: 'CASCM', name: 'Chipman (Fredericton, NB)', lat: 46.222378, lon: -65.699294, elevation: 100, network: 'CANADA', province: 'NB', country: 'Canada' },
+  { id: 'CASGO', radarId: 'CASGO', name: 'Gore (Halifax, NS)', lat: 45.09818, lon: -63.70494, elevation: 214, network: 'CANADA', province: 'NS', country: 'Canada' },
+  { id: 'CASMB', radarId: 'CASMB', name: 'Marion Bridge (Cape Breton, NS)', lat: 45.949718, lon: -60.205246, elevation: 102, network: 'CANADA', province: 'NS', country: 'Canada' },
+  { id: 'CASMM', radarId: 'CASMM', name: 'Marble Mountain (Western NL)', lat: 48.930228, lon: -57.834579, elevation: 542, network: 'CANADA', province: 'NL', country: 'Canada' },
+  { id: 'CASHR', radarId: 'CASHR', name: 'Holyrood (Eastern NL)', lat: 47.326604, lon: -53.12667, elevation: 293, network: 'CANADA', province: 'NL', country: 'Canada' },
+
+  // Mexico - Servicio Meteorológico Nacional (SMN/CONAGUA) - Verified from WMO Radar Database & SMN official viewer
+  // Source: TropicalGlobe/WMO radar database (verified 2026), SMN visor_radares_v2/v3
+  { id: 'MXALT', radarId: 'ALTAMIRA', name: 'Altamira (Tamaulipas)', lat: 22.387647, lon: -97.925488, elevation: 30, network: 'MEXICO', province: 'Tamaulipas', country: 'Mexico' },
+  { id: 'MXCAT', radarId: 'CATEDRAL', name: 'Cerro la Catedral (Estado de México / CDMX)', lat: 19.550151, lon: -99.520706, elevation: 3790, network: 'MEXICO', province: 'México', country: 'Mexico' },
+  { id: 'MXMOZ', radarId: 'MOZOTAL', name: 'El Mozotal (Chiapas)', lat: 15.426078, lon: -92.342992, elevation: 1200, network: 'MEXICO', province: 'Chiapas', country: 'Mexico' },
+  { id: 'MXSAB', radarId: 'SABANCUY', name: 'Sabancuy (Campeche)', lat: 18.972479, lon: -91.172679, elevation: 50, network: 'MEXICO', province: 'Campeche', country: 'Mexico' },
+  { id: 'MXCUN', radarId: 'CANCUN', name: 'Cancún (Quintana Roo)', lat: 21.074444, lon: -86.775833, elevation: 20, network: 'MEXICO', province: 'Quintana Roo', country: 'Mexico' },
+  { id: 'MXACA', radarId: 'ACAPULCO', name: 'Acapulco (Guerrero)', lat: 16.763266, lon: -99.749453, elevation: 50, network: 'MEXICO', province: 'Guerrero', country: 'Mexico' },
+  { id: 'MXALV', radarId: 'ALVARADO', name: 'Alvarado (Veracruz)', lat: 18.715972, lon: -95.632622, elevation: 20, network: 'MEXICO', province: 'Veracruz', country: 'Mexico' },
+  { id: 'MXUDG', radarId: 'UDG', name: 'Guadalajara / IAM-UDG (Jalisco)', lat: 20.674843, lon: -103.384331, elevation: 1550, network: 'MEXICO', province: 'Jalisco', country: 'Mexico' },
+  { id: 'MXGUA', radarId: 'GUASAVE', name: 'Guasave (Sinaloa)', lat: 25.567451, lon: -108.463307, elevation: 30, network: 'MEXICO', province: 'Sinaloa', country: 'Mexico' },
+  { id: 'MXELP', radarId: 'ELPALMITO', name: 'El Palmito (Durango)', lat: 25.755628, lon: -104.904733, elevation: 2500, network: 'MEXICO', province: 'Durango', country: 'Mexico' },
+  { id: 'MXCAB', radarId: 'CABOS', name: 'Los Cabos (Baja California Sur)', lat: 22.881219, lon: -109.926753, elevation: 50, network: 'MEXICO', province: 'Baja California Sur', country: 'Mexico' },
 ];
 
 export const NEXRAD_SITE_LIST = RADAR_SITES.filter((s) => s.network === 'NEXRAD');
 export const TDWR_SITE_LIST = RADAR_SITES.filter((s) => s.network === 'TDWR');
+export const CANADA_SITE_LIST = RADAR_SITES.filter((s) => s.network === 'CANADA');
+export const MEXICO_SITE_LIST = RADAR_SITES.filter((s) => s.network === 'MEXICO');
 
 /** Find a radar site by its 4-letter ID (case-insensitive). */
 export function getRadarSiteById(siteId: string): RadarSite | null {

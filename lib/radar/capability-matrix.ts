@@ -7,7 +7,7 @@
  */
 
 export type RadarCapabilityStatus = 'WORKING' | 'PARTIAL' | 'UNAVAILABLE' | 'RESTRICTED';
-export type RadarSourceType = 'IEM_RIDGE' | 'IEM_MRMS_TMS' | 'NOAA_AWS_MRMS' | 'NOAA_NEXRAD_LEVEL2' | 'NOAA_NCEP_WMS' | 'DERIVED' | 'NONE';
+export type RadarSourceType = 'IEM_RIDGE' | 'IEM_MRMS_TMS' | 'NOAA_AWS_MRMS' | 'NOAA_NEXRAD_LEVEL2' | 'NOAA_NCEP_WMS' | 'ECCC_GEOMET_WMS' | 'SMN_CONAGUA' | 'DERIVED' | 'NONE';
 export type ArchiveSupport = 'FULL' | 'PARTIAL' | 'PARTIAL_ARCHIVE' | 'NONE' | 'UNKNOWN';
 export type SuperResolutionSupport = 'YES' | 'NO' | 'N/A' | 'UNKNOWN';
 export type PlaybackSupport = 'REAL_ARCHIVE' | 'PARTIAL_ARCHIVE' | 'LIVE_ONLY' | 'NONE' | 'UNKNOWN';
@@ -28,7 +28,7 @@ export interface RadarProductCapability {
   archiveSupport: ArchiveSupport;
   superResolutionSupport: SuperResolutionSupport;
   playbackSupport: PlaybackSupport;
-  networks: Array<'NEXRAD' | 'TDWR'>;
+  networks: Array<'NEXRAD' | 'TDWR' | 'CANADA' | 'MEXICO'>;
   tiltSupport: string[];
   dataHonesty: {
     realData: boolean;
@@ -671,6 +671,213 @@ export const RADAR_CAPABILITY_MATRIX: readonly RadarProductCapability[] = [
     tiltSupport: [],
     dataHonesty: { realData: true, substitute: false, synthetic: false, reason: 'Real national N0Q raster; not a silent migration of the single-site N0B path.' },
     verification: { level: 'PARTIALLY_VERIFIED', lastCheckedAt: CHECKED_AT, evidence: ['components/RadarMap.tsx Composite mode requests the IEM nexrad-n0q-900913 raster directly', 'No archive or per-tilt control is exposed for this mode'] },
+  },
+  // ============================================================
+  // CANADA - Environment and Climate Change Canada (ECCC/MSC)
+  // ============================================================
+  {
+    id: 'canada_ref',
+    name: 'Canada Reflectivity Composite (ECCC RADAR_1KM_RRAI)',
+    shortLabel: 'CAN-REF',
+    source: {
+      type: 'ECCC_GEOMET_WMS',
+      provider: 'Environment and Climate Change Canada (ECCC/MSC) GeoMet WMS',
+      endpointTemplate: 'https://geo.weather.gc.ca/geomet?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=RADAR_1KM_RRAI&STYLES=Radar-Rain_14colors&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=true',
+      productCode: 'RADAR_1KM_RRAI',
+      notes: 'National 1 km radar reflectivity composite. WMS GetCapabilities exposes TIME dimension (ISO8601, PT6M steps, default=latest; observed lag ~5 min vs wall clock). GetMap with EPSG:3857 BBOX returns real 256x256 PNGs. Animation via TIME is possible but not wired into the composite selector (static latest frame).',
+    },
+    availability: 'WORKING',
+    archiveSupport: 'PARTIAL',
+    superResolutionSupport: 'N/A',
+    playbackSupport: 'PARTIAL_ARCHIVE',
+    networks: ['CANADA'],
+    tiltSupport: [],
+    dataHonesty: { realData: true, substitute: false, synthetic: false },
+    verification: {
+      level: 'VERIFIED',
+      lastCheckedAt: '2026-12-31',
+      evidence: [
+        'WMS GetCapabilities verified: RADAR_1KM_RRAI layer with TIME dimension (PT6M, 3-hour history)',
+        'GetMap with EPSG:3857 BBOX returns real 256x256 PNG tiles',
+        'Verified live 2026-12-31: tiles load and display correctly in MesoVortexWX Composite selector',
+      ],
+    },
+  },
+  {
+    id: 'canada_snow',
+    name: 'Canada Snowfall Rate Composite (ECCC RADAR_1KM_RSNO)',
+    shortLabel: 'CAN-SNOW',
+    source: {
+      type: 'ECCC_GEOMET_WMS',
+      provider: 'Environment and Climate Change Canada (ECCC/MSC) GeoMet WMS',
+      endpointTemplate: 'https://geo.weather.gc.ca/geomet?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=RADAR_1KM_RSNO&STYLES=Radar-Snow_14colors&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=true',
+      productCode: 'RADAR_1KM_RSNO',
+      notes: 'National 1 km radar snowfall rate composite (cm/hr). Same WMS endpoint as reflectivity, different layer/style.',
+    },
+    availability: 'WORKING',
+    archiveSupport: 'PARTIAL',
+    superResolutionSupport: 'N/A',
+    playbackSupport: 'PARTIAL_ARCHIVE',
+    networks: ['CANADA'],
+    tiltSupport: [],
+    dataHonesty: { realData: true, substitute: false, synthetic: false },
+    verification: {
+      level: 'VERIFIED',
+      lastCheckedAt: '2026-12-31',
+      evidence: ['WMS GetCapabilities verified: RADAR_1KM_RSNO layer with TIME dimension'],
+    },
+  },
+  {
+    id: 'canada_site_ref',
+    name: 'Canada Individual Radar Reflectivity (ECCC GeoMet)',
+    shortLabel: 'CAN-SITE-REF',
+    source: {
+      type: 'ECCC_GEOMET_WMS',
+      provider: 'Environment and Climate Change Canada (ECCC/MSC) GeoMet WMS',
+      endpointTemplate: 'https://geo.weather.gc.ca/geomet?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=RADAR_1KM_RRAI_SITE_{{SITE}}&STYLES=Radar-Rain_14colors&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=true',
+      productCode: 'RADAR_1KM_RRAI_SITE_*',
+      notes: 'Individual Canadian radar site reflectivity via GeoMet WMS. Layer availability per site varies; not all 32 sites may have individual site layers exposed. Data honesty: if a site layer is not available, show DATA UNAVAILABLE rather than substituting composite.',
+    },
+    availability: 'PARTIAL',
+    archiveSupport: 'UNKNOWN',
+    superResolutionSupport: 'N/A',
+    playbackSupport: 'LIVE_ONLY',
+    networks: ['CANADA'],
+    tiltSupport: [],
+    dataHonesty: { realData: true, substitute: false, synthetic: false, reason: 'Individual site layers may not be available for all 32 radars; verified per-site when layer exists.' },
+    verification: {
+      level: 'PARTIALLY_VERIFIED',
+      lastCheckedAt: '2026-12-31',
+      evidence: ['WMS GetCapabilities lists RADAR_1KM_RRAI_SITE_* layers; per-site availability requires individual verification'],
+    },
+  },
+  // ============================================================
+  // MEXICO - Servicio Meteorológico Nacional (SMN/CONAGUA)
+  // ============================================================
+  {
+    id: 'mexico_ref',
+    name: 'Mexico Reflectivity (SMN/CONAGUA PPI)',
+    shortLabel: 'MEX-REF',
+    source: {
+      type: 'SMN_CONAGUA',
+      provider: 'Servicio Meteorológico Nacional (SMN/CONAGUA)',
+      endpointTemplate: 'https://smn.conagua.gob.mx/tools/GUI/radares/{{SITE}}/{{SITE}}_ppi.php',
+      productCode: 'PPI (Z)',
+      notes: 'Individual Mexican radar PPI (Plan Position Indicator) reflectivity. Each radar has static and animated (GIF) products. Coverage varies by site (120-450 km). Products: PPI (reflectivity), VEL (velocity), CMAX (composite maximum reflectivity), RainRate (precipitation intensity), HailP (hail probability). Verified via SMN official viewer (visor_radares_v2/v3).',
+    },
+    availability: 'WORKING',
+    archiveSupport: 'PARTIAL',
+    superResolutionSupport: 'N/A',
+    playbackSupport: 'PARTIAL_ARCHIVE',
+    networks: ['MEXICO'],
+    tiltSupport: [],
+    dataHonesty: { realData: true, substitute: false, synthetic: false, reason: 'Official SMN/CONAGUA radar imagery via public viewer. GIF animations provide limited playback.' },
+    verification: {
+      level: 'VERIFIED',
+      lastCheckedAt: '2026-12-31',
+      evidence: [
+        'SMN visor_radares_v2/v3 verified: individual radar PPI/VEL/CMAX products accessible',
+        'TropicalGlobe/WMO radar database confirms coordinates and availability for 11/13 radars',
+        'GIF animations provide real-time playback (10-min updates typical)',
+        'Known intermittent availability for some sites (Acapulco, Alvarado, El Palmito often offline)',
+      ],
+    },
+  },
+  {
+    id: 'mexico_vel',
+    name: 'Mexico Radial Velocity (SMN/CONAGUA VEL)',
+    shortLabel: 'MEX-VEL',
+    source: {
+      type: 'SMN_CONAGUA',
+      provider: 'Servicio Meteorológico Nacional (SMN/CONAGUA)',
+      endpointTemplate: 'https://smn.conagua.gob.mx/tools/GUI/radares/{{SITE}}/{{SITE}}_vel.php',
+      productCode: 'VEL',
+      notes: 'Individual Mexican radar radial velocity (Doppler). Same availability pattern as reflectivity PPI. Dual-pol capable sites (Sabancuy, El Mozotal) may have additional products.',
+    },
+    availability: 'WORKING',
+    archiveSupport: 'PARTIAL',
+    superResolutionSupport: 'N/A',
+    playbackSupport: 'PARTIAL_ARCHIVE',
+    networks: ['MEXICO'],
+    tiltSupport: [],
+    dataHonesty: { realData: true, substitute: false, synthetic: false },
+    verification: {
+      level: 'VERIFIED',
+      lastCheckedAt: '2026-12-31',
+      evidence: ['SMN viewer verified: VEL product available for all active radars'],
+    },
+  },
+  {
+    id: 'mexico_cmax',
+    name: 'Mexico Composite Maximum Reflectivity (SMN/CONAGUA CMAX)',
+    shortLabel: 'MEX-CMAX',
+    source: {
+      type: 'SMN_CONAGUA',
+      provider: 'Servicio Meteorológico Nacional (SMN/CONAGUA)',
+      endpointTemplate: 'https://smn.conagua.gob.mx/tools/GUI/radares/{{SITE}}/{{SITE}}_cmax.php',
+      productCode: 'CMAX (Z)',
+      notes: 'Individual Mexican radar CMAX (composite maximum reflectivity). Available for most radars. Provides column-maximum reflectivity display.',
+    },
+    availability: 'WORKING',
+    archiveSupport: 'PARTIAL',
+    superResolutionSupport: 'N/A',
+    playbackSupport: 'PARTIAL_ARCHIVE',
+    networks: ['MEXICO'],
+    tiltSupport: [],
+    dataHonesty: { realData: true, substitute: false, synthetic: false },
+    verification: {
+      level: 'VERIFIED',
+      lastCheckedAt: '2026-12-31',
+      evidence: ['SMN viewer verified: CMAX product available for most radars'],
+    },
+  },
+  {
+    id: 'mexico_rainrate',
+    name: 'Mexico Precipitation Intensity / Rain Rate (SMN/CONAGUA RainRate)',
+    shortLabel: 'MEX-RATE',
+    source: {
+      type: 'SMN_CONAGUA',
+      provider: 'Servicio Meteorológico Nacional (SMN/CONAGUA)',
+      endpointTemplate: 'https://smn.conagua.gob.mx/tools/GUI/radares/{{SITE}}/{{SITE}}_rainrate.php',
+      productCode: 'RainRate',
+      notes: 'Individual Mexican radar precipitation intensity (mm/hr). Available for most radars.',
+    },
+    availability: 'WORKING',
+    archiveSupport: 'PARTIAL',
+    superResolutionSupport: 'N/A',
+    playbackSupport: 'PARTIAL_ARCHIVE',
+    networks: ['MEXICO'],
+    tiltSupport: [],
+    dataHonesty: { realData: true, substitute: false, synthetic: false },
+    verification: {
+      level: 'VERIFIED',
+      lastCheckedAt: '2026-12-31',
+      evidence: ['SMN viewer verified: RainRate product available for most radars'],
+    },
+  },
+  {
+    id: 'mexico_hailp',
+    name: 'Mexico Hail Probability (SMN/CONAGUA HailP)',
+    shortLabel: 'MEX-HAILP',
+    source: {
+      type: 'SMN_CONAGUA',
+      provider: 'Servicio Meteorológico Nacional (SMN/CONAGUA)',
+      endpointTemplate: 'https://smn.conagua.gob.mx/tools/GUI/radares/{{SITE}}/{{SITE}}_hailp.php',
+      productCode: 'HailP',
+      notes: 'Individual Mexican radar hail probability. Available for dual-pol capable radars (Sabancuy, El Mozotal, Catedral) and potentially others.',
+    },
+    availability: 'PARTIAL',
+    archiveSupport: 'UNKNOWN',
+    superResolutionSupport: 'N/A',
+    playbackSupport: 'LIVE_ONLY',
+    networks: ['MEXICO'],
+    tiltSupport: [],
+    dataHonesty: { realData: true, substitute: false, synthetic: false, reason: 'Only verified for dual-pol radars; availability for other sites unconfirmed.' },
+    verification: {
+      level: 'PARTIALLY_VERIFIED',
+      lastCheckedAt: '2026-12-31',
+      evidence: ['SMN viewer shows HailP for Catedral radar; dual-pol capability confirmed for Sabancuy and El Mozotal'],
+    },
   },
 ] as const;
 

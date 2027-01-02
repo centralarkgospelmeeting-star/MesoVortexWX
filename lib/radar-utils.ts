@@ -1,5 +1,5 @@
 import type { RadarSite, RadarNetwork } from './radar-config';
-import { RADAR_SITES } from './radar-config';
+import { RADAR_SITES, RADAR_RANGE_KM } from './radar-config';
 
 export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number) {
   const R = 6371;
@@ -21,11 +21,6 @@ export function nearestRadarSite(lat: number, lon: number, opts?: { network?: Ra
   }
   return best ? { site: best, distanceKm: bestD } : null;
 }
-
-export const RADAR_RANGE_KM: Record<RadarNetwork, number> = {
-  NEXRAD: 460, // approx max reflectivity range
-  TDWR: 90,    // approx long-range
-};
 
 export function radarCoverageCircle(site: RadarSite, steps = 72) {
   const radiusKm = RADAR_RANGE_KM[site.network] ?? 460;
